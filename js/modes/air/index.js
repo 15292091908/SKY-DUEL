@@ -12,8 +12,8 @@
 //   net.js     联机契约（组队/地面载具/同步字段）
 //   maps.js + maps/  本模式的地图目录与地形文件
 //   lobby.css  本模式的大厅皮肤（切到本模式时动态注入）
-import { AirBot } from './ai.js?v=1588';
-import { partDamageAir } from '../../damage.js?v=1588';   // 全游戏部位倍率表（v3.32.9 合表）
+import { AirBot } from './ai.js?v=1589';
+import { partDamageAir } from '../../damage.js?v=1589';   // 全游戏部位倍率表（v3.32.9 合表）
 
 export const MODE = {
 

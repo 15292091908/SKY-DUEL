@@ -7,7 +7,7 @@
 //
 // 破坏与火焰的游戏逻辑在模式包 index.js 里；本文件只负责「建模型 + 登记 RIGS」。
 import * as THREE from 'three';
-import { rand, setupSun } from '../../../world/common.js?v=1588';
+import { rand, setupSun } from '../../../world/common.js?v=1589';
 
 /* 平台状态表：模式包直接引用这个数组（同一个模块实例，双方共享引用）。
    build() 会清空并重新填充 —— 换图/重开一局都从干净状态开始。 */

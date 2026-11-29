@@ -6,8 +6,8 @@
 //   · 全程带提前量（目标 100 m/s 横向机动，1 秒飞行时间就是 100m 偏移）；
 //   · 不做喷气机那种"脱离再进入"，直升机没有能量优势，脱离只会白挨打。
 import * as THREE from 'three';
-import { Bot } from '../../ai.js?v=1588';
-import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1588';
+import { Bot } from '../../ai.js?v=1589';
+import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1589';
 
 const _hv = new THREE.Vector3();   // 本模块专用（不复用 ai.js 的内部向量）
 

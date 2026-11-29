@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1588';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1589';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
@@ -9,26 +9,26 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch,
-} from './state.js?v=1588';
-import { playerMagSelect } from './magazine.js?v=1588';
+} from './state.js?v=1589';
+import { playerMagSelect } from './magazine.js?v=1589';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1588';
-import { effects, audio, scene } from './core.js?v=1588';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1588';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1588';
-import { forwardOf } from './plane.js?v=1588';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1588';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1588';
-import { showKillcam, clearKillcam } from './killcam.js?v=1588';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1588';
-import { nextRound } from './match.js?v=1588';
+} from './config.js?v=1589';
+import { effects, audio, scene } from './core.js?v=1589';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1589';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1589';
+import { forwardOf } from './plane.js?v=1589';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1589';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1589';
+import { showKillcam, clearKillcam } from './killcam.js?v=1589';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1589';
+import { nextRound } from './match.js?v=1589';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1588';
+import { deathPos, setFiring } from './loop.js?v=1589';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -1280,8 +1280,11 @@ export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr,
     let df = Number(dfRaw);
     if (!Number.isFinite(df)) df = 1;
     df = Math.max(0.2, Math.min(BULLET_DMG_MAX, df));
-    /* v3.31：伤害倍率由当前模式的 damage.js 提供（前四个模式各自拥有倍率表）；
-       坦克没有 partDamage 钩子，改查模式自己的固定伤害表（炮盾 90），其余用上报值。 */
+    /* v3.32.9 起五个模式都走同一个钩子：伤害 = 射手上报的基础伤害 base × 模式倍率表
+       （js/damage.js；坦克也是这张表 —— 车体 0.70 / 炮塔 0.32 / 炮盾 0.60…，
+       炮盾 0.60 → 24 点，不再是 v3.31 那个"炮盾固定 90"的专用表）。
+       ★ 坦克的 base 里已经含"距离 / 穿墙"的残余动能比，倍率仍由房主这边乘。
+       下面的 partFixedDmg 分支是 v3.31 及以前的遗留兼容口，现在没有模式再挂它。 */
     const wps = tgtIsMe
       ? (tgtAg ? (myAAGun && myAAGun.weakPoints) : (myPlane && myPlane.weakPoints))
       : (ent ? (tgtAg ? (ent.aagun && ent.aagun.weakPoints) : (ent.plane && ent.plane.weakPoints)) : null);

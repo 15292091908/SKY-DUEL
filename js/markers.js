@@ -1,12 +1,12 @@
 // js/markers.js — IFF 敌我标记（DOM 投影）+ 最近敌人血条（v3.4.1 从 main.js 抽出）
 // 机体上方的敌红/友蓝菱形标记：屏幕内跟随机体、屏幕外吸附到屏幕边缘；同时统计最近敌人血量驱动顶部血条。
 import * as THREE from 'three';
-import { planes, aaguns, markerPool, myTeam, mode, meIsAAGun, myAAGun, myPlane } from './state.js?v=1588';
-import { MAX_MARKERS, AAGUN_HP } from './config.js?v=1588';
-import { modeField } from './mode.js?v=1588';
-import { camera } from './core.js?v=1588';
-import { foeHpFill, nameOfPlayer } from './hud.js?v=1588';
-import { spec, specTargetObj } from './spectate.js?v=1588';
+import { planes, aaguns, markerPool, myTeam, mode, meIsAAGun, myAAGun, myPlane } from './state.js?v=1589';
+import { MAX_MARKERS, AAGUN_HP } from './config.js?v=1589';
+import { modeField } from './mode.js?v=1589';
+import { camera } from './core.js?v=1589';
+import { foeHpFill, nameOfPlayer } from './hud.js?v=1589';
+import { spec, specTargetObj } from './spectate.js?v=1589';
 
 /* ================= IFF 标记池（DOM投影，敌红/友蓝菱形） ================= */
 const markersContainer = document.getElementById('markers');

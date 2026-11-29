@@ -10,24 +10,24 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1588';
+import { scene, camera, effects, audio } from '../../core.js?v=1589';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1588';
+} from '../../state.js?v=1589';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1588';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1588';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1588';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1588';
-import { TankBot } from './ai.js?v=1588';
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1588';   // 全游戏部位倍率表
+} from '../../combat.js?v=1589';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1589';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1589';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1589';
+import { TankBot } from './ai.js?v=1589';
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1589';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1588';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1588';
+} from './maps/farm.js?v=1589';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1589';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -35,15 +35,14 @@ import { netBroadcast, netSendEventTo } from '../../netev.js?v=1588';
    · 空气阻力用"2000m 存速 ≈1500 m/s"反推的有效阻力系数 k = 5.36e-5 /m：
        v(x) = v0 · exp(-k·x)   →   780m 处 1602 m/s（动能剩 92%）
      真实的杆式弹在 780m 内几乎不掉速 —— 这就是为什么"打一堵木墙就打不穿装甲"
-     在物理上不成立：木头对动能弹的阻力小到可以忽略（见 PIERCE 的比能）。
+     在物理上不成立：木头对动能弹的阻力小到可以忽略（见 woodEnergy 的比能）。
    · 穿透木材按破碎比能 2 MJ/m³ × 弹芯扫过的体积算：一堵 0.13m 厚的木板墙
-     只吃掉约 0.25 kJ（万分之四），穿三座木屋后仍然是一击必杀。
-   · 因此跳弹只有两个真实成因：
-       ① 着角 > 72°（长杆弹对均质钢的实测跳弹角，掠射才会跳）
-       ② 动能低于"击穿 500mm 等效装甲"的门限：P = P0·(v/v0)^0.5，
-          P0 = 700mm @1670m/s → 门限 852 m/s → 1.67 MJ。
-          这张图上永远达不到（780m 时还有 5.9 MJ），所以实际不会出现，
-          但机制保留 —— 换更大的地图或加厚装甲时它会自动生效。 */
+     只吃掉约 0.1 kJ（炮口动能的万分之 1.5），穿三座木屋后仍然是一击必杀。
+   · v3.41：这两件事（飞了多远 / 穿了几堵墙）重新折算成**伤害衰减**，
+     用的是同一个物理量 —— 打到装甲那一刻的残余动能比 ke/ke0，见 shellDamageFactor()。
+   · 跳弹只看着角（长杆弹对均质钢的实测跳弹角，掠射才跳），按部位给不同阈值：
+     TANK_RICOCHET（炮塔 46° / 车体 64° / 履带 84°）。旧版的"穿深不足"门限
+     随倍率制一起删掉了 —— 现在没有"打不穿"这回事，只有"打中了掉多少血"。 */
 export const DUEL = {
   apMass: 4.6,                // 弹芯质量（kg）
   apV0: 1670,                 // 炮口初速（m/s）
@@ -60,13 +59,34 @@ export const DUEL = {
   heatRadius: 10,             // 多近算"被火烤到"
 };
 
-/* 炮口动能（弹道 / 穿木的物理基准，不再参与伤害计算） */
+/* 炮口动能（弹道 / 穿木的物理基准） */
 DUEL.apKe0 = 0.5 * DUEL.apMass * DUEL.apV0 * DUEL.apV0;
 /* v3.32.9：单发基础伤害 —— 所有部位伤害 = 这个值 × 部位倍率（js/damage.js 的 TANK_MULT）。
    40 正好是房主侧 wd 的夹紧上限（1~40），改大也只会在联机时被夹回去。 */
 DUEL.shellDmg = 40;
 DUEL.blastR = 22;            // 弹药架殉爆：波及半径（m）
 DUEL.blastDmg = 62;          // 殉爆中心伤害（按距离衰减，边缘仍有 6 点）
+/* v3.41：伤害衰减的**下限**（残余动能比）。现实里打空弹仓的杆弹确实会失去杀伤力，
+   但游戏里不能让一发"穿了四堵墙"的炮弹只掉 1 点血，所以夹在 0.55：
+   全图最远的直射（约 3km）只到 0.72，这个下限实际碰不到，是给极端情况兜底。 */
+DUEL.shellMinEnergy = 0.55;
+
+/* ===== 伤害衰减：残余动能比（v3.41）=====
+   APFSDS 的杀伤来自弹芯**带到装甲那一刻**的动能，所以"飞了多远"和"穿了几堵墙"
+   在物理上是同一件事 —— 都体现在 ke/ke0 这一个比值里：
+
+     · 距离：空气阻力 v(x) = v0·e^(-k·x) → 动能 e^(-2k·x)
+         200m 97.9% / 500m 94.8% / 780m 92.0% / 1500m 85.1% / 3000m 72.5%
+       本地图交火距离普遍 <800m，所以是一条温和的斜坡（车体 28 → 26），不是断崖。
+     · 穿墙：穿透木材的破碎功（2 MJ/m³ × 弹芯扫过的体积）直接从 ke 里扣。
+       一堵 0.13m 木板墙 ≈ 0.1 kJ，只有炮口动能 6.42 MJ 的万分之 1.5 ——
+       现实中木头对长杆弹几乎无阻力，所以这项在数值上极小（这是对的，不是没接上）；
+       真正拦停炮弹的是打中承重梁后倒塌的瓦砾堆（handlePropHit 里 AP 也停）。
+   燃烧弹（HEAT）不吃这个系数：成型装药的穿透与弹速无关，距离只影响命中率。 */
+export function shellDamageFactor(ke, ke0) {
+  if (!(ke0 > 0)) return 1;
+  return Math.max(DUEL.shellMinEnergy, Math.min(1, ke / ke0));
+}
 
 /* 命中点到车体中心的水平法线 → 着角（0 = 垂直命中，90° = 掠射） */
 function obliquity(pt, center, dir) {
@@ -499,6 +519,9 @@ function fireShell(ent, kind, ctx, src, team) {
   }
   const s = spawnShell(_o, _dir, kind, src || 'me', fid, false, sideTeam);
   s.vel.add(_bodyV);
+  /* v3.41：ke0 以"出膛瞬间"为基准（含车体自身速度）—— 否则边跑边打的炮弹
+     会被算成"凭空多了/少了一截能量"，衰减系数就不是 1 了。 */
+  s.ke = s.ke0 = 0.5 * (kind === 'ap' ? DUEL.apMass : 18) * s.vel.lengthSq();
 
   // 后坐：炮组向后一顶，tick 里回弹
   model.guns.position.z = 0.42;
@@ -524,15 +547,17 @@ function fireShell(ent, kind, ctx, src, team) {
 }
 
 /* =====================================================================
-   装甲结算（v3.26）
+   装甲结算（v3.41）
    ---------------------------------------------------------------------
-   穿深 P = P0 · √(ke/ke0)（长杆弹 P ∝ √动能 → 780m 仍有 403mm）
-   有效装甲 = armor / cos(着角)（掠射时急剧变厚）
-       P ≥ 有效装甲 → 击穿：26~40 伤害（富余越多伤害越高）
-         履带 / 发动机 → 较低伤害，不再锁死移动
-         弹药箱 → 只有这一发会清空血量时才殉爆（v3.29）
-       P < 有效装甲 → 未击穿：只有火星，不掉血
-   着角 > 72° 直接跳弹（长杆弹的掠射极限）。
+   伤害 = 基础 40 × 部位倍率（js/damage.js 的 TANK_MULT）× 残余动能比
+   部位倍率：车体 0.70 / 炮塔 0.32（正面 ±60° 内 = 0 未击穿）/ 炮盾 0.60 /
+             履带 0.45 / 发动机 0.55 / 弹药箱 1.00
+   残余动能比：ke/ke0，距离（空气阻力）与穿墙（木材破碎功）都折在里面，
+             见本文件顶部的 shellDamageFactor()
+   两种 0 伤害：着角超部位阈值（TANK_RICOCHET）→ 跳弹；
+             炮塔正面 ±TANK_TURRET_FRONT_DEG → 未击穿
+   旧版的「穿深 P vs 有效装甲 armor/cos(着角)」整套已经删掉（v3.32.9），
+   现在没有"打不穿"，只有"打中掉多少血"。
    ===================================================================== */
 const _blastC = new THREE.Vector3();
 
@@ -621,9 +646,12 @@ function hitTankWithShell(s, hit) {
       return;
     }
 
-    /* 伤害 = 40 × 部位倍率：车体 28 / 炮塔 13 / 炮盾 24 / 履带 18 / 发动机 22 / 弹药箱 40。
+    /* 伤害 = 40 × 部位倍率 × 残余动能比（v3.41：距离 / 穿墙重新接回伤害）。
+       贴脸：车体 28 / 炮塔 13 / 炮盾 24 / 履带 18 / 发动机 22 / 弹药箱 40；
+       780m：动能剩 92% → 车体 26 / 炮塔 12；2000m：80.7% → 车体 23。
        履带、发动机仍是"击穿即瘫痪"，弹药箱只有这一发把血打空才殉爆。 */
-    const dmg = Math.max(1, Math.round(DUEL.shellDmg * mult));
+    const baseDmg = DUEL.shellDmg * shellDamageFactor(s.ke, s.ke0);
+    const dmg = Math.max(1, Math.round(baseDmg * mult));
 
     if (s.src === 'me') showPart('命中 ' + partName);
     effects.explosion(s.pos, 2.1);
@@ -660,12 +688,13 @@ function hitTankWithShell(s, hit) {
         }
       }
     } else if (iAmHost) {
-      /* ★ 传**基础伤害**（不是算好的 dmg）：房主会用 MODE.partDamage 再乘一次部位倍率 */
-      hostSettleHit(s.src === 'bot' ? 'bot' : myPeerId, hit.id, partName, false, 0, posArr, s.fid, 1, DUEL.shellDmg, effect || '');
+      /* ★ 传**基础伤害**（不是算好的 dmg）：房主会用 MODE.partDamage 再乘一次部位倍率。
+         v3.41：这里的 baseDmg 已经含残余动能比（距离 + 穿墙），倍率仍由房主乘。 */
+      hostSettleHit(s.src === 'bot' ? 'bot' : myPeerId, hit.id, partName, false, 0, posArr, s.fid, 1, baseDmg, effect || '');
     } else if (s.src === 'me') {
       netSendEventTo(hostPeerId, {
         t: 'hitRep', fid: s.fid, id: hit.id, part: partName, dmg: 0, p: posArr,
-        wd: DUEL.shellDmg, dis: effect || '',
+        wd: baseDmg, dis: effect || '',
       });
     }
     return;
@@ -853,8 +882,12 @@ function updateShells(dt) {
         else {
           /* 穿甲弹穿透木质物：继续飞，动能按"破碎功"扣减。
              体积 = 弹芯截面 × 穿透厚度（斜穿按段长放大），木材比能 2 MJ/m³。
-             一堵 0.13m 厚的墙只吃掉约 0.25 kJ —— 万分之四，符合现实。 */
-          const q = prop.partHit || null;
+             一堵 0.13m 厚的墙只吃掉约 0.1 kJ（炮口动能的万分之 1.5），符合现实。
+             v3.41：扣掉的动能直接进 shellDamageFactor —— 穿墙之后打到装甲的那一发更软。
+             ★ 厚度取**本次真正命中的那块**（raycast 回来的 prop.part）；
+               旧代码读 prop.partHit，而它只在草垛/栅栏分支里赋值，打房屋时拿到的是
+               上一个木制品的残留值（甚至 null 走 0.3 默认），厚度算错。 */
+          const q = prop.part || null;
           const thick = q ? (q.hx < q.hz ? q.hx : q.hz) * 2 : 0.3;
           const cosA = Math.max(0.25, Math.abs(s.vel.clone().normalize().dot(s.dir)));
           const vol = Math.PI * DUEL.coreR * DUEL.coreR * (thick / cosA);
@@ -955,7 +988,6 @@ function handlePropHit(s, hit, pt) {
     /* 草垛/栅栏：木头很薄，AP 穿过去继续飞（只掉一点动能）。 */
     const wasDead = prop.dead;
     breakProp(prop, pt, 1.0);
-    prop.partHit = hit.part;
     if (!wasDead) {
       if (mode !== 'practice') sendEvt({ k: 'break', id: prop.id, p: pt.toArray() });
     }

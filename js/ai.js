@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1588';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1588';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1589';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1589';
 
 /* v3.17：子弹有重力和阻力，AI 必须自己抬枪 ——
    否则 500m 外弹着点会低 3m，AI 一发都打不中（练习模式直接变沙包）。

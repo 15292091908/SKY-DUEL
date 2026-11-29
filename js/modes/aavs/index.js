@@ -4,8 +4,8 @@
 // 放这里的 = 只有本模式才需要的东西：阵营卡片 / 大厅文案 / 模式名 / 可选地图集 / 默认地图 /
 //   菜单 3D 展示参数（防空车停跑道 + 天上飞机悬停）。
 // 模式包结构见 docs/modes.md（mode.json / net.js / maps.js / maps/ / lobby.css）。
-import { AavsBot } from './ai.js?v=1588';
-import { partDamageAAVS } from '../../damage.js?v=1588';   // 全游戏部位倍率表（v3.32.9 合表）
+import { AavsBot } from './ai.js?v=1589';
+import { partDamageAAVS } from '../../damage.js?v=1589';   // 全游戏部位倍率表（v3.32.9 合表）
 
 export const MODE = {
 

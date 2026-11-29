@@ -1,7 +1,7 @@
 // js/modes/air/maps/island.js — 太平洋海岛地图（千岛环礁）
 // 地图元数据（名字/八字介绍）由选图界面直接读取展示；新增地图只需在本目录加一个同结构文件
 import * as THREE from 'three';
-import { rand, nearSpawn, setupSun } from '../../../world/common.js?v=1589';
+import { rand, nearSpawn, setupSun } from '../../../world/common.js?v=1590';
 
 const SPAWNS = [{ x: 0, z: 850 }, { x: 0, z: -850 }];
 

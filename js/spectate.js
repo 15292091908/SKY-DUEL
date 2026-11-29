@@ -2,10 +2,10 @@
 /* 死亡观战：联机 + 已开局 + 我死亡 + 比赛未结束 → 轨道环绕存活单位（优先队友），
    鼠标增量=环视 / 滚轮=距离 / 左键=切换目标；目标阵亡自动换人；复活/终局自动退出。
    多人状态栏：两队队员血量，死亡变灰。 */
-import { planes, aaguns, myTeam, me, meAAGun, meIsAAGun, mode, STATE } from './state.js?v=1589';
-import { rosterPanel, rosterMineUnits, rosterFoeUnits } from './hud.js?v=1589';
-import { AAGUN_HP } from './config.js?v=1589';
-import { modeField } from './mode.js?v=1589';
+import { planes, aaguns, myTeam, me, meAAGun, meIsAAGun, mode, STATE } from './state.js?v=1590';
+import { rosterPanel, rosterMineUnits, rosterFoeUnits } from './hud.js?v=1590';
+import { AAGUN_HP } from './config.js?v=1590';
+import { modeField } from './mode.js?v=1590';
 
 // 观战状态：模块先于 main.js 求值 → 天然避开输入监听器的 TDZ（原 main.js 顶部声明已迁移至此）
 export const spec = { active: false, killcam: false, yaw: 0.6, pitch: 0.32, dist: 30, targetId: null };

@@ -1,9 +1,9 @@
 // js/scores.js — 赛后战绩（v3.4 从 main.js 抽出）
 // 房主用权威击杀台账构建排名并广播，两端渲染同一张表；支持导出为等宽 txt。
-import { modeDef } from './mode.js?v=1572';
-import { roster, myPeerId, myName, myTeam, gamemode, killLedger, sbRows, setSbRows, STATE, mode } from './state.js?v=1572';
-import { $, menuToast } from './hud.js?v=1572';
-import { sideLabelOf } from './pick.js?v=1572';   // 阵营命名
+import { modeDef } from './mode.js?v=1588';
+import { roster, myPeerId, myName, myTeam, gamemode, killLedger, sbRows, setSbRows, STATE, mode } from './state.js?v=1588';
+import { $, menuToast } from './hud.js?v=1588';
+import { sideLabelOf } from './pick.js?v=1588';   // 阵营命名
 
 /* ================= 赛后战绩 =================
    房主用权威击杀台账构建排名并广播，两端渲染同一张表，可导出 txt。 */
@@ -67,17 +67,8 @@ export function fileStamp() {
   const d = new Date(), pad = (n) => String(n).padStart(2, '0');
   return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes());
 }
-// 下载：网页走 Blob；安卓走原生桥（分块写入下载目录，避免超大字符串卡顿）
+// 下载：一律走 Blob + <a download>（v3.32.7 安卓版下线，原生的分块写文件桥一并移除）
 export function downloadFile(name, text) {
-  if (window.SkyDuelNative && window.SkyDuelNative.beginFile) {
-    try {
-      window.SkyDuelNative.beginFile(name);
-      const CH = 262144;
-      for (let i = 0; i < text.length; i += CH) window.SkyDuelNative.appendChunk(text.substr(i, CH));
-      window.SkyDuelNative.endFile();
-      return true;
-    } catch (e) { /* 桥不可用则退回 Blob */ }
-  }
   try {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
     const a = document.createElement('a');

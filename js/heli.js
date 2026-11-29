@@ -14,6 +14,7 @@
 //   · 相机跟"视角"而不是"炮塔"→ 机体追赶时画面不再被拽回（修复一抽一抽）
 //   · 所有角度差都做 ±π 归一 → 不会绕远路 / 下一回合原地狂转
 import * as THREE from 'three';
+import { ensureScopeSkin } from './hud.js?v=1588';   // 开镜外框皮肤（四台载具共用，v3.32.6）
 
 export const HELI = {
   speedMax: 108, speedBack: -40,
@@ -341,10 +342,13 @@ export function makeHeli(plane, opts) {
     bombR = buildBomb(); bombR.position.set(1.18, -0.56, 0.45);
     plane.mesh.add(bombL); plane.mesh.add(bombR);
   }
+  /* v3.34：挂弹也挂到模型上 —— AI 直升机的"实体"就是模型本身（不像玩家有 makeHeli 的
+     独立状态对象），投弹后要能隐藏对应一侧的挂弹模型。 */
+  plane.bombRack = bombL ? { left: bombL, right: bombR } : null;
   return {
     plane, yaw: 0, pitch: 0, roll: 0, yawVel: 0,
     speed: 0, targetSpeed: 0, vSpeed: 0, strafe: 0,
-    hp: 100, alive: true, gunSide: false, kind: 'heli',
+    hp: 100, alive: true, gunSide: false, rocketSide: 0, kind: 'heli',
     viewYaw: 0, viewPitch: 0, mgYaw: 0, mgPitch: 0,
     vel: new THREE.Vector3(),
     bombs: bombL ? { left: true, right: true } : null,
@@ -442,22 +446,14 @@ export function flightHeli(f, dt, ctx) {
   f.yaw = wrapPi(f.yaw + step);
   f.yawVel = step / Math.max(dt, 1e-4);
 
-  /* ---- W/S 前后；A/D 纯横移；Q/E 升降 ----
-     Android：左摇杆 = 前后 / 左右平移（模拟量），加速/减速按钮改作 上升 / 下降 ---- */
-  const android = !!(ctx && ctx.isAndroid);
-  const fwdIn = android
-    ? THREE.MathUtils.clamp(-(ctx.joyY || 0), -1, 1)
-    : (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  /* ---- W/S 前后；A/D 纯横移；Q/E 升降（v3.32.7：触屏/摇杆输入已随安卓版下线） ---- */
+  const fwdIn = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const want = fwdIn >= 0 ? fwdIn * HELI.speedMax : fwdIn * (-HELI.speedBack);
   const prevSpeed = f.speed;
   f.speed += (want - f.speed) * Math.min(1, dt * HELI.accel);
-  const strafeIn = android
-    ? THREE.MathUtils.clamp(ctx.joyX || 0, -1, 1)
-    : (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const strafeIn = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   f.strafe += (strafeIn * HELI.strafeMax - f.strafe) * Math.min(1, dt * HELI.strafeAccel);
-  const up = android
-    ? (ctx.throttle || 0)
-    : (keys.KeyQ ? 1 : 0) - (keys.KeyE ? 1 : 0);
+  const up = (keys.KeyQ ? 1 : 0) - (keys.KeyE ? 1 : 0);
   f.vSpeed += (up * HELI.climbMax - f.vSpeed) * Math.min(1, dt * HELI.climbAccel);
 
   /* ---- 世界速度（投弹继承 / 物理一致） ---- */
@@ -512,43 +508,84 @@ export function viewDirection(f, out) {
   return out.set(0, 0, -1).applyEuler(_me2);
 }
 
-/* ================= 机头枪镜 / 投弹视角 HUD（body 级动态创建，不依赖 index.html）=================
-   v3.20.1：从 heli 模式包移到载具内核，heli（直升机突袭）与 heli2（直升机对决）共用同一套枪镜效果。
-   kind: null 关闭 / 'gun' 机炮枪镜 / 'bomb' 投弹视角 / 'shot' 双管霰弹枪镜（hel i2）*/
+/* ================= 机头枪镜 / 投弹视角（body 级动态创建，不依赖 index.html）=================
+   v3.20.1：从 heli 模式包移到载具内核，heli（直升机突袭）与 heli2（直升机对决）共用同一套。
+   v3.32.6：枪镜改用和飞机/防空车/坦克同一套外框（js/hud.js 的 ensureScopeSkin）；
+          **分划仍是本机自己的 SVG**（只同步 UI 壳，不动中心准星）。
+   投弹视角（bomb）不是瞄准镜，保持原来的四角框 + 扫描线那套。
+   kind: null 关闭 / 'gun' 机炮枪镜 / 'shot' 双管霰弹枪镜 / 'bomb' 投弹视角 */
+
+// 枪镜分划（原样保留）：中心小环 + 十字 + 内外短刻 + 000/180 方位字
+const GUN_SIGHT_SVG = `
+      <g fill="none" stroke="currentColor">
+        <circle cx="400" cy="400" r="58" opacity=".55" stroke-width="1.6"/>
+        <path d="M400 296v56M400 448v56M296 400h56M448 400h56" stroke-width="1.6"/>
+        <path d="M400 342v18M400 440v18M342 400h18M440 400h18" opacity=".65" stroke-width="1.6"/>
+        <path d="M352 400h-30M448 400h30M400 352v-30M400 448v30" opacity=".35" stroke-width="1.6"/>
+        <path d="M400 176v22M400 602v22M176 400h22M602 400h22" opacity=".45" stroke-width="1.2"/>
+      </g>
+      <g fill="currentColor" opacity=".75" font-family="monospace" font-size="13">
+        <text x="404" y="286">000</text><text x="404" y="528">180</text>
+      </g>
+      <circle cx="400" cy="400" r="4" fill="currentColor"/>`;
+
+let heliScopeEl = null;
+function ensureScopeUi() {
+  if (heliScopeEl) return heliScopeEl;
+  ensureScopeSkin();
+  const d = document.createElement('div');
+  d.id = 'heliScope';
+  d.className = 'asBox';
+  d.style.setProperty('--sc', '#a9f5cd');
+  d.innerHTML = `
+    <div class="asVig"></div>
+    <div class="asGlare"></div>
+    <div class="asRing"><svg viewBox="0 0 800 800" aria-hidden="true">${GUN_SIGHT_SVG}</svg></div>
+    <div class="asTop"><b>MH-6</b> · 机头枪镜<em>GUN CAMERA</em></div>
+    <div class="asStat"><i></i><span id="hsStat">光电稳像 · 30MM</span></div>
+    <div class="asData">
+      <div class="c"><em class="lb">高度</em><b><span id="hsAlt">0</span><i>m</i></b></div>
+      <div class="c"><em class="lb">空速</em><b><span id="hsSpd">0</span><i>km/h</i></b></div>
+    </div>
+    <div class="asAmmo"><span id="hsWp">机枪</span><b id="hsAmmo">100</b><i id="hsRes">/ ∞</i></div>
+    <div class="asReload"><i></i></div>
+    <div class="asHint">右键 收起枪镜 · 左键 开火</div>`;
+  document.body.appendChild(d);
+  d.__ref = {
+    alt: d.querySelector('#hsAlt'), spd: d.querySelector('#hsSpd'), stat: d.querySelector('#hsStat'),
+    wp: d.querySelector('#hsWp'), ammo: d.querySelector('#hsAmmo'), res: d.querySelector('#hsRes'),
+    rl: d.querySelector('.asReload'), rlf: d.querySelector('.asReload > i'),
+  };
+  heliScopeEl = d;
+  return d;
+}
+
+function hsText(el, v) {
+  if (!el) return;
+  const s = String(v);
+  if (el.__v !== s) { el.__v = s; el.textContent = s; }
+}
+
+/* 投弹视角：四角框 + 扫描线（原样保留 —— 它不是瞄准镜，是炸弹落点视角） */
 let camUi = null;
 export function ensureCamUi() {
   if (camUi) return camUi;
   const css = `
   #heliCamUi{position:fixed;inset:0;z-index:45;pointer-events:none;display:none;overflow:hidden;
-    font:700 11px/1.5 'Noto Sans SC','PingFang SC',sans-serif;color:#a8ffd2;letter-spacing:2px;
-    background:radial-gradient(ellipse at center,rgba(0,0,0,0) 46%,rgba(0,12,9,.42) 100%)}
+    font:700 11px/1.5 'Noto Sans SC','PingFang SC',sans-serif;color:#ffd9a0;letter-spacing:2px;
+    background:radial-gradient(ellipse at center,rgba(0,0,0,0) 46%,rgba(12,8,0,.42) 100%)}
   #heliCamUi.on{display:block}
-  #heliCamUi .scan{position:absolute;inset:0;opacity:.10;
-    background:repeating-linear-gradient(0deg,rgba(160,255,210,.55) 0 1px,transparent 1px 4px)}
-  #heliCamUi .bk{position:absolute;width:58px;height:58px;border:2px solid rgba(150,255,205,.62)}
+  #heliCamUi .scan{position:absolute;inset:0;opacity:.06;
+    background:repeating-linear-gradient(90deg,rgba(255,220,150,.5) 0 1px,transparent 1px 5px)}
+  #heliCamUi .bk{position:absolute;width:58px;height:58px;border:2px solid rgba(255,215,150,.62)}
   #heliCamUi .bk.tl{left:26px;top:26px;border-right:0;border-bottom:0}
   #heliCamUi .bk.tr{right:26px;top:26px;border-left:0;border-bottom:0}
   #heliCamUi .bk.bl{left:26px;bottom:26px;border-right:0;border-top:0}
   #heliCamUi .bk.br{right:26px;bottom:26px;border-left:0;border-top:0}
-  #heliCamUi .rec{position:absolute;right:34px;top:96px;color:#ff7a6b;letter-spacing:3px}
-  #heliCamUi .rec i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#ff5b4a;
-    margin-right:6px;animation:hcamBlink 1.1s steps(1) infinite}
-  @keyframes hcamBlink{50%{opacity:.15}}
-  #heliCamUi .tag{position:absolute;left:34px;top:96px;color:#b6ffd9;text-shadow:0 0 10px rgba(60,255,170,.35)}
+  #heliCamUi .tag{position:absolute;left:34px;top:96px;color:#ffe6bf;text-shadow:0 0 10px rgba(255,180,80,.4)}
   #heliCamUi .tag b{font-size:13px;letter-spacing:3px}
   #heliCamUi .foot{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);
-    color:#8ff0c0;letter-spacing:4px;font-size:10px;opacity:.85;white-space:nowrap}
-  /* 分划盘 SVG：必须以屏幕中心为中心的正方形盒子（viewBox 800×800 → meet 无偏移映射，
-     中心圆 = 枪镜光轴）。旧版 top:50% + height:100% 把内容中心推到 100vh（屏幕下边缘），
-     准星整个掉到屏幕下方。 */
-  #heliCamUi .sv{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(78vw,780px);
-    height:min(78vw,780px);pointer-events:none}
-  #heliCamUi.bomb .tag{color:#ffd9a0;text-shadow:0 0 10px rgba(255,180,80,.4)}
-  #heliCamUi.bomb .rec{color:#ffd9a0}
-  #heliCamUi.shot .tag{color:#ffe0a8;text-shadow:0 0 10px rgba(255,190,90,.35)}
-  #heliCamUi.shot .rec{color:#ffcf7a}
-  #heliCamUi.bomb .sv{display:none}
-  #heliCamUi.bomb .scan{opacity:.05;background:repeating-linear-gradient(90deg,rgba(255,220,150,.5) 0 1px,transparent 1px 5px)}
+    color:#ffd9a0;letter-spacing:4px;font-size:10px;opacity:.85;white-space:nowrap}
   `;
   const st = document.createElement('style'); st.id = 'heliCamUiCss'; st.textContent = css;
   document.head.appendChild(st);
@@ -557,53 +594,51 @@ export function ensureCamUi() {
   el.innerHTML = `
     <div class="scan"></div>
     <div class="bk tl"></div><div class="bk tr"></div><div class="bk bl"></div><div class="bk br"></div>
-    <svg class="sv" viewBox="0 0 800 800" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      <g fill="none" stroke="rgba(160,255,210,.85)" stroke-width="1.6">
-        <circle cx="400" cy="400" r="58" opacity=".55"/>
-        <circle cx="400" cy="400" r="4" fill="rgba(190,255,220,.95)" stroke="none"/>
-        <path d="M400 296v56M400 448v56M296 400h56M448 400h56"/>
-        <path d="M400 342v18M400 440v18M342 400h18M440 400h18" opacity=".65"/>
-        <path d="M352 400h-30M448 400h30M400 352v-30M400 448v30" opacity=".35"/>
-      </g>
-      <g fill="rgba(160,255,210,.75)" stroke="none" font-family="monospace" font-size="13">
-        <text x="404" y="286">000</text><text x="404" y="528">180</text>
-      </g>
-      <g stroke="rgba(160,255,210,.45)" stroke-width="1.2" fill="none">
-        <path d="M400 176v22M400 602v22M176 400h22M602 400h22"/>
-      </g>
-    </svg>
-    <div class="tag"><b>MH-6</b> · GUN CAM<br><span class="alt">ALT --- m</span></div>
-    <div class="rec"><i></i>REC · 30MM</div>
-    <div class="foot">右键退出枪镜 · 左键开火</div>`;
+    <div class="tag"><b>MH-6</b> · BOMB CAM<br><span class="alt">落点投影</span></div>
+    <div class="foot">左键投弹 · 按 1 切回机枪</div>`;
   document.body.appendChild(el);
   camUi = el;
   return el;
 }
 
-export function setCamUi(kind, alt) {
+/**
+ * @param {string} kind  null / 'gun' / 'shot' / 'bomb'
+ * @param {number} alt   高度（枪镜 / 投弹都要）
+ * @param {object} extra { spd, weapon, ammo, res, reload } —— 枪镜读数
+ */
+export function setCamUi(kind, alt, extra) {
   if (!kind) {
-    if (!camUi) return;
-    if (camUi.dataset.kind) { camUi.classList.remove('on', 'bomb', 'shot'); camUi.dataset.kind = ''; }
+    if (camUi && camUi.dataset.kind) { camUi.classList.remove('on'); camUi.dataset.kind = ''; }
+    if (heliScopeEl && heliScopeEl.classList.contains('on')) heliScopeEl.classList.remove('on');
+    if (typeof document !== 'undefined') document.body.classList.remove('aimScope');
     return;
   }
-  const el = ensureCamUi();
-  const changed = el.dataset.kind !== kind;
-  if (changed) {
-    el.classList.add('on');
-    el.classList.toggle('bomb', kind === 'bomb');
-    el.classList.toggle('shot', kind === 'shot');
-    el.querySelector('.tag').innerHTML = kind === 'bomb'
-      ? '<b>MH-6</b> · BOMB CAM<br><span class="alt">落点投影</span>'
-      : '<b>MH-6</b> · ' + (kind === 'shot' ? 'SG CAM' : 'GUN CAM')
-        + '<br><span class="alt">ALT ' + Math.round(alt || 0) + ' m</span>';
-    el.querySelector('.rec').innerHTML = kind === 'bomb' ? '<i></i>BOMB · 500LB'
-      : (kind === 'shot' ? '<i></i>DUAL SG · 12G' : '<i></i>REC · 30MM');
-    el.querySelector('.foot').textContent = kind === 'bomb'
-      ? '左键投弹 · 按 1 切回机枪'
-      : (kind === 'shot' ? '右键退出 · 左键开火' : '右键退出 · 左键开火');
-    el.dataset.kind = kind;
-  } else if (kind === 'gun' || kind === 'shot') {
-    const a = el.querySelector('.alt');
-    if (a) a.textContent = 'ALT ' + Math.round(alt || 0) + ' m';
+  if (kind === 'bomb') {
+    if (heliScopeEl && heliScopeEl.classList.contains('on')) heliScopeEl.classList.remove('on');
+    document.body.classList.remove('aimScope');
+    const el = ensureCamUi();
+    if (el.dataset.kind !== 'bomb') { el.classList.add('on'); el.dataset.kind = 'bomb'; }
+    return;
+  }
+  // ---- 枪镜（gun / shot）----
+  if (camUi && camUi.dataset.kind) { camUi.classList.remove('on'); camUi.dataset.kind = ''; }
+  const el = ensureScopeUi();
+  const R = el.__ref, i = extra || {};
+  if (!el.classList.contains('on')) el.classList.add('on');
+  document.body.classList.add('aimScope');
+  hsText(R.alt, Math.round(alt || 0));
+  hsText(R.spd, Math.round(i.spd || 0));
+  hsText(R.stat, kind === 'shot' ? '光电稳像 · 12G' : '光电稳像 · 30MM');
+  hsText(R.wp, i.weapon || (kind === 'shot' ? '双管霰弹' : '机枪'));
+  hsText(R.ammo, i.ammo == null ? '—' : i.ammo);
+  hsText(R.res, '/ ' + (i.res == null ? '∞' : i.res));
+  const p = (typeof i.reload === 'number' && i.reload >= 0) ? Math.min(1, i.reload) : -1;
+  if (p >= 0) {
+    if (!R.rl.classList.contains('on')) R.rl.classList.add('on');
+    R.rlf.style.width = (p * 100).toFixed(1) + '%';
+    if (!el.classList.contains('reloading')) el.classList.add('reloading');
+  } else {
+    if (R.rl.classList.contains('on')) R.rl.classList.remove('on');
+    if (el.classList.contains('reloading')) el.classList.remove('reloading');
   }
 }

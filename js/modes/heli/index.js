@@ -5,13 +5,13 @@
 //   一号武器 机枪（右键 = 机头枪镜：隐藏常规准星，改用摄像机准星，能看到枪口火焰）
 //   二号武器 航空炸弹（继承载机速度的抛物线，顶部投弹视角 + 大号落点投影，不穿模）
 import * as THREE from 'three';
-import { scene, camera, effects } from '../../core.js?v=1572';
-import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch } from '../../state.js?v=1572';
-import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1572';
-import { showPart, setReticleVisible } from '../../hud.js?v=1572';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1572';
-import { HeliBot } from './ai.js?v=1572';
-import { partDamage } from './damage.js?v=1572';
+import { scene, camera, effects } from '../../core.js?v=1588';
+import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1588';
+import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1588';
+import { showPart, setReticleVisible } from '../../hud.js?v=1588';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1588';
+import { HeliBot } from './ai.js?v=1588';
+import { partDamageHeli } from '../../damage.js?v=1588';   // 全游戏部位倍率表（v3.32.9 合表）
 
 // ── 本模式参数 ──
 export const HELI_MODE = {
@@ -45,9 +45,10 @@ export const MODE = {
   matchName: '直升机突袭',
 
   planeLoadout: 'bomb',
+  aiNoRocket: true,       // v3.34：AI 的 2 号武器也是航空炸弹（以前走 firePlaneRocket，玩家却只有炸弹）
   magReload: 5,
-  /* v3.31：本模式的部位倍率（直升机 3/2/1.5 + 防空车 2/1.3/1），由本文件夹的 damage.js 拥有 */
-  partDamage,
+  /* v3.32.9：部位倍率（直升机 3/2/1.5 + 防空车 2/1.3/1）—— 数据统一在 js/damage.js */
+  partDamage: partDamageHeli,
   gunSplash: 4,
   spawn: { airY: 120, airZ: 330 },
   spawnSpeed: 0,          // 直升机开局悬停（飞机是 95 巡航速度）
@@ -69,6 +70,7 @@ export const MODE = {
   flight: flightHeli,
   aim: aimHeli,
   fire: fireHeli,
+  botFire: botBomb,       // v3.34：AI 副武器 = 航空炸弹（与玩家同一套抛物线 / 同一份弹体参数）
   camera: cameraHeli,
   hud: hudHeli,
   update: updateHeli,
@@ -240,6 +242,57 @@ export function predictImpact(f, out) {
   return out.set(p.x + v.x * t, 0, p.z + v.z * t);
 }
 
+/* ================= AI 投弹（v3.34）=================
+   旧版 AI 的"对地武器"走的是 firePlaneRocket（近炸 10m 的火箭），而玩家只有自由落体炸弹 ——
+   同一个副武器位，AI 拿的是另一种弹。现在 AI 用玩家 HUD 落点环的同一个 predictImpact()
+   判断落点，弹体参数（弹射初速 / 重力 / 爆炸半径 / 致死半径）与玩家完全一致，
+   每回合也是 2 枚（HeliBot.reset 补满）。投弹航线由 js/modes/heli/ai.js 的 bombRunT 控制。 */
+const _aiImp = new THREE.Vector3();
+const _bombDown = new THREE.Vector3(0, -1, 0);
+
+function aiDropBomb(f, ctx) {
+  if (!f.bombs || (!f.bombs.left && !f.bombs.right)) return null;
+  const side = f.bombs.left ? 'left' : 'right';
+  f.bombs[side] = false;
+  if (f.plane.bombRack && f.plane.bombRack[side]) f.plane.bombRack[side].visible = false;
+  const v0 = (f.vel ? f.vel.clone() : new THREE.Vector3()).setY((f.vel ? f.vel.y : 0) - HELI_MODE.bombEject);
+  const pos = releasePos(f, side, new THREE.Vector3());
+  const r = spawnRocketFx(pos, _bombDown, 'bot', 'bot');
+  if (!r) {
+    f.bombs[side] = true;
+    if (f.plane.bombRack && f.plane.bombRack[side]) f.plane.bombRack[side].visible = true;
+    return null;
+  }
+  r.fuelT = 0; r.grav = HELI_MODE.bombFallAccel; r.dragQ = 0;
+  r.blastR = HELI_MODE.bombBlastR; r.lethalR = HELI_MODE.bombLethalR;
+  r.isBomb = true; r.life = 30; r.vel.copy(v0); r.releaseY = pos.y;
+  if (r.mesh) r.mesh.visible = false;
+  const bm = buildBomb();
+  bm.position.copy(pos);
+  bm.userData.dropped = true;
+  scene.add(bm);
+  bombMeshes.set(r, bm);
+  if (ctx && ctx.audio) ctx.audio.shoot();
+  return { origin: pos.clone(), dir: _bombDown.clone() };
+}
+
+/* loop.js 的 botFire 钩子：返回 { origin, dir } = 本帧已投弹；null = 没投（回落到机炮）。 */
+export function botBomb(botEnt, id, dist, target) {
+  if (!botEnt || !botEnt.plane || !botEnt.bombs) return null;
+  if (!botEnt.bombs.left && !botEnt.bombs.right) return null;
+  if (!(botEnt.bombRunT > 0)) return null;              // 不在投弹航线：不投
+  if (dist > 700 || botEnt.plane.group.position.y < 30) return null;
+  const tgt = target && target.plane ? target.plane.group.position : null;
+  if (!tgt) return null;
+  predictImpact(botEnt, _aiImp);                        // 与玩家落点环同一条公式
+  /* 落点在致死半径（20m）内就投。别收紧到 0.9×：实测 18.5m 的那一帧会被判"不够近"，
+     下一帧弹着点已经扫到 200m 外，AI 整条航线一颗都投不出来。 */
+  if (Math.hypot(_aiImp.x - tgt.x, _aiImp.z - tgt.z) > HELI_MODE.bombLethalR) return null;
+  const shot = aiDropBomb(botEnt, null);
+  if (shot) botEnt.bombRunT = 0;                        // 投完结束本次航线，回到悬停压制
+  return shot;
+}
+
 /* ================= 落点投影（现代战舰式大号投影，不穿模）================= */
 let marker = null;
 function ensureMarker() {
@@ -347,7 +400,13 @@ export function updateHeli(dt, ctx0) {
     setCamUi('bomb', p.y);
   } else {
     mk.visible = false;
-    if (gunCam) { showBoth(false); setCamUi('gun', f.plane.group.position.y); }
+    if (gunCam) {
+      showBoth(false);
+      setCamUi('gun', f.plane.group.position.y, {
+        spd: (f.speed || 0) * 3.6, weapon: '机枪', ammo: magAmmo, res: '∞',
+        reload: magReload > 0 ? 1 - magReload / Math.max(0.001, MODE.magReload) : -1,
+      });
+    }
     else { showBoth(true); setCamUi(null); }
   }
 }
@@ -411,13 +470,8 @@ export function cameraHeli(c) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();
   }
-  // 模式相机在 camera.js 的通用震屏之前 return，这里自己补一次（爆炸/开火手感）
-  if (effects && effects.shakeAmp > 0.005) {
-    const a = effects.shakeAmp * 0.9;
-    camera.position.x += (Math.random() - 0.5) * a;
-    camera.position.y += (Math.random() - 0.5) * a;
-    camera.position.z += (Math.random() - 0.5) * a;
-  }
+  // 模式相机在 camera.js 的通用震屏之前 return，这里自己补一次（v3.32.8 起统一走 applyShake：只转镜头）
+  if (effects) effects.applyShake(camera, dt);
   return true;
 }
 

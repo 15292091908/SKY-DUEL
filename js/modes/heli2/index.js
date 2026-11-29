@@ -7,21 +7,21 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1572';
+import { scene, camera, effects, audio } from '../../core.js?v=1588';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
-  planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom,
-} from '../../state.js?v=1572';
+  planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
+} from '../../state.js?v=1588';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1572';
-import { showPart, setReticleVisible } from '../../hud.js?v=1572';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1572';
-import { HeliDuelBot } from './ai.js?v=1572';
-import { partDamage } from './damage.js?v=1572';
-import { RIGS } from './maps/oilrig.js?v=1572';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1572';
+} from '../../combat.js?v=1588';
+import { showPart, setReticleVisible } from '../../hud.js?v=1588';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1588';
+import { HeliDuelBot } from './ai.js?v=1588';
+import { partDamageHeli2 } from '../../damage.js?v=1588';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1588';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1588';
 
 // ── 本模式参数 ──
 export const DUEL = {
@@ -58,8 +58,8 @@ export const MODE = {
   magSize: 100,
   shotMag: 6,
   magReload: 5,
-  /* v3.31：本模式的部位倍率（直升机 3/2/1.5），由本文件夹的 damage.js 拥有 */
-  partDamage,
+  /* v3.32.9：部位倍率（直升机 3/2/1.5）—— 数据统一在 js/damage.js */
+  partDamage: partDamageHeli2,
   aiNoRocket: true,           // AI 没有火箭弹（否则 200~800m 就会发射，玩家根本没这武器）
   gunSplash: 0,               // 机炮无溅射
   rotor: true,                // 直升机：HUD 的上升/下降按钮文案
@@ -100,6 +100,7 @@ export const MODE = {
   rigSync,                    // 客户端：应用房主广播的平台血量
   menuProp,
   menuCleanup,
+  respawnReset,               // 单命重生：只补本命，不动地图（v3.32.2）
   roundReset,
   sessionEnd,
   spawnPractice,
@@ -194,9 +195,17 @@ let botSgT = 0;
 const _bSgFwd = new THREE.Vector3(), _bSgRight = new THREE.Vector3(), _bSgE = new THREE.Euler();
 export function botFire(botEnt, id, dist) {
   if (!botEnt || !botEnt.plane) return null;
-  if (dist > 130) return null;                       // 只有贴脸才用霰弹
+  /* v3.34：双管霰弹与玩家同规则 —— 6 发弹夹 + 打空换弹。
+     v3.38：改用 js/magazine.js 的共享规则（与玩家同一份实现）：
+       · magPick('shot') = 玩家按 2 切霰弹（不同枪管立刻换仓，机炮的换弹会被打断）
+       · magGate()       = 能不能开火（空夹自动开始换弹并返回 false）
+       · 霰弹仓自己在换弹 → magGate 返回 false，本帧别切枪、别开火 */
+  if (dist > 130) return null;                       // 超出霰弹射程 → 用机炮（不同枪管，可切）
   const now = performance.now();
   if (now < botSgT) return null;                     // 全局 1.4s 冷却（AI 之间也不会连喷）
+  if (!botEnt.magPick('shot')) return false;
+  if (!botEnt.magGate()) return false;
+  botEnt.magSpend();
   botSgT = now + 1400;
 
   const pl = botEnt.plane;
@@ -262,12 +271,7 @@ export function cameraHeli2(c) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
     camera.updateProjectionMatrix();
   }
-  if (effects && effects.shakeAmp > 0.005) {
-    const a = effects.shakeAmp * 0.9;
-    camera.position.x += (Math.random() - 0.5) * a;
-    camera.position.y += (Math.random() - 0.5) * a;
-    camera.position.z += (Math.random() - 0.5) * a;
-  }
+  if (effects) effects.applyShake(camera, dt);   // v3.32.8：统一震屏（只转镜头，视点不动 → 不穿模）
   return true;
 }
 
@@ -290,7 +294,14 @@ export function updateHeli2(dt, ctx0) {
   const gunCam = alive && !!ctx.zoom;   // 右键开镜 = 机头枪镜（与直升机突袭完全同一套 HUD）
   if (ch) ch.style.display = (alive && !gunCam) ? '' : 'none';
   if (pr) pr.style.display = (alive && !gunCam) ? '' : 'none';
-  if (gunCam) setCamUi(planeWeapon === 'shot' ? 'shot' : 'gun', f.plane.group.position.y);
+  if (gunCam) {
+    setCamUi(planeWeapon === 'shot' ? 'shot' : 'gun', f.plane.group.position.y, {
+      spd: (f.speed || 0) * 3.6,
+      weapon: planeWeapon === 'shot' ? '双管霰弹' : '机炮',
+      ammo: magAmmo, res: '∞',
+      reload: magReload > 0 ? 1 - magReload / Math.max(0.001, MODE.magReload) : -1,
+    });
+  }
   else setCamUi(null);
 }
 
@@ -537,7 +548,17 @@ export function tickDuel(dt) {
 }
 
 /* ================= 回合 / 会话清理 ================= */
+/* v3.32.2：死斗**单命重生**只补直升机（炸弹/视角），绝不能重置钻井平台。
+   旧版 applyRespawnLocal 直接调 roundReset → resetRigs() 把已炸的平台满血复活、火也灭了，
+   玩家活着的时候打爆的平台，自己一复活就"复原"了（用户反馈）。 */
+export function respawnReset() {
+  shotSide = 0;   // v3.39：双管霰弹的左右侧序每命归零（否则上一命最后一枪在右管，下一命从左边开始）
+  const f = me;
+  if (f && f.kind === 'heli') resetHeli(f, f.yaw);
+}
+
 export function roundReset() {
+  shotSide = 0;   // v3.39：同上，每回合归零
   const f = me;
   if (f && f.kind === 'heli') resetHeli(f, f.yaw);
   resetRigs();

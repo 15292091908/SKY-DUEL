@@ -44,6 +44,7 @@ function scan(opts) {
       id: String(meta.id),
       name: String(meta.name),
       order: Number(meta.order) || 0,
+      tagline: String(meta.tagline || ''),   // 大厅卡片副标题（v3.32.9）
       accent: meta.accent || '#2563eb',
       lobbyCss: meta.lobbyCss || '',
       defaultMap: meta.defaultMap || '',

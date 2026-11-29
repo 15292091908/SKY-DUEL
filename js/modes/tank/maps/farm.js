@@ -8,7 +8,7 @@
 //       不做淡出、不做删除（质量守恒）。
 // 其它：草垛（可撞散）、木栅栏（可撞断）、麦田（冲击后倒伏）、稻草人、树、土路。
 import * as THREE from 'three';
-import { setupSun } from '../../../world/common.js?v=1572';
+import { setupSun } from '../../../world/common.js?v=1588';
 
 /* ================= 地形 ================= */
 export const FARM_SIZE = 900;

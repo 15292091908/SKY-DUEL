@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 
+/* 镜头震屏参数（v3.32.8）：shakeAmp = 1 时最大偏角（度）。
+   0.9° 在 16:9 / 900px 高、FOV70 下约 11px，比旧版的 30px 小一个档，但爆炸仍明显有感。 */
+const SHAKE_DEG = 0.9;
+const _shE = new THREE.Euler(0, 0, 0, 'YXZ');
+const _shQ = new THREE.Quaternion();
+
 // 发光贴图（用于冲击波/枪口闪光 Sprite）
 function makeGlowTexture() {
   const c = document.createElement('canvas');
@@ -20,12 +26,42 @@ export class Effects {
     this.bursts = [];   // 粒子组
     this.sprites = [];  // 冲击波 / 枪口闪光
     this.shakeAmp = 0;
+    this.shakeT = 0;              // 震屏相位（只由 applyShake 累加，见 methods）
     this.glowTex = makeGlowTexture();
     this.flashLight = new THREE.PointLight(0xffa040, 0, 90, 2);
     scene.add(this.flashLight);
   }
 
-  shake(a) { this.shakeAmp = Math.min(1.4, this.shakeAmp + a); }
+  /* 震屏强度（v3.32.8）：a 是"这一次事件有多猛"，累加后统一交给 applyShake。
+     上限从 1.4 收到 1.0、增益 0.75 —— 用户反馈整体抖动太大。 */
+  shake(a) { this.shakeAmp = Math.min(1.0, this.shakeAmp + a * 0.75); }
+
+  /* ================= 镜头震屏（v3.32.8 重写）=================
+     旧版：camera.position += (random-0.5) * shakeAmp * 0.9（三个轴各自独立）。
+     三个致命问题 ——
+       ① 每帧独立取随机数 = 60Hz 白噪声：画面上"所有载具在抖、准星纹丝不动"，
+          看起来不像镜头在抖，而像模型在自己抽搐；
+       ② 平移的是**视点**：开镜时相机本来就在机身/炮盾内部（飞机座舱、直升机机头枪镜、
+          坦克车长镜、高炮指挥镜），一平移就钻进几何里 → 离谱的穿模；
+       ③ 幅度太大：shakeAmp 1.4 时单轴 ±0.63m，14m 外的机身能抖出 30px。
+     现在：**只转镜头、绝不动视点**，按时间连续的低频摆动（两个正弦叠加，不会像单正弦那样
+     变成规律点头）。视点钉在原位 → 任何开镜视角都不可能穿模；镜头与世界一起摆 →
+     "视角和载具同频"；偏角 = SHAKE_DEG × shakeAmp（度）。 */
+  applyShake(cam, dt) {
+    const a = this.shakeAmp;
+    if (a <= 0.004) return;
+    this.shakeT += dt || 0.016;
+    const t = this.shakeT;
+    const k = a * SHAKE_DEG * Math.PI / 180;
+    _shE.set(
+      k * (Math.sin(t * 97) * 0.6 + Math.sin(t * 57) * 0.4),          // 俯仰
+      k * (Math.sin(t * 87 + 1.7) * 0.6 + Math.sin(t * 49) * 0.4),    // 偏航
+      k * 0.45 * Math.sin(t * 67 + 0.9),                              // 轻微横滚
+      'YXZ'
+    );
+    _shQ.setFromEuler(_shE);
+    cam.quaternion.multiply(_shQ);    // 相机本地轴旋转：位置不变，只有朝向摆
+  }
 
   _spawnParticles(pos, opts) {
     const {

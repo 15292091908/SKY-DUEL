@@ -2,6 +2,7 @@
   "id": "heli",
   "name": "直升机突袭",
   "order": 30,
+  "tagline": "低空压制 · 机枪 + 航弹",
   "accent": "#059669",
   "lobbyCss": "lobby.css",
   "defaultMap": "base"

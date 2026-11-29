@@ -1,10 +1,11 @@
 // js/killcam.js — 死斗击杀镜头（v3.15）
 /* 死斗没有歼灭模式的自由观战：阵亡后只做两件事 ——
    ① 相机短暂跟随击杀者（由 spectate.js 提供目标、camera.js 负责运镜）；
-   ② 屏幕上方一张小卡显示「被谁击落 / 所属阵营 / 致命武器」+ 重生倒计时。
+   ② 屏幕上方一张小卡显示「被谁击落/击毁 + 所属阵营」+ 重生倒计时；
+      武器名默认不显示（v3.32.2），只有撞击/环境死亡才附死因。
    状态统一放在 STATE.killcam，重生报文到达时由 combat.applyRespawnLocal 清掉。 */
-import { STATE } from './state.js?v=1572';
-import { DM_RESPAWN_MS, DM_KILLCAM_HARD_MS } from './config.js?v=1572';
+import { STATE } from './state.js?v=1588';
+import { DM_RESPAWN_MS, DM_KILLCAM_HARD_MS } from './config.js?v=1588';
 
 let box = null, titleEl = null, metaEl = null, cdEl = null;
 
@@ -33,7 +34,8 @@ export function showKillcam(info) {
   const verb = o.verb || '击落';
   if (o.by) {
     titleEl.textContent = '💥 被 ' + (o.name || '未知玩家') + ' ' + verb;
-    metaEl.textContent = (o.teamLabel || '敌方') + ' · ' + (o.weapon || '机炮');
+    /* v3.32.2：只显示阵营；武器名默认不显示（撞击/环境死亡才有死因） */
+    metaEl.textContent = (o.teamLabel || '敌方') + (o.weapon ? ' · ' + o.weapon : '');
   } else {
     titleEl.textContent = verb === '击落' ? '💥 你 坠毁了' : '💥 你 阵亡了';
     metaEl.textContent = o.weapon || '撞地 / 出界';

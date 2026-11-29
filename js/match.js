@@ -2,28 +2,28 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1572';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1588';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
   setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows,
-  setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, clearMagSwap,
-} from './state.js?v=1572';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1572';
-import { scene, canvas, IS_ANDROID_APP } from './core.js?v=1572';
-import { buildPlane, makeFighter } from './plane.js?v=1572';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1572';
-import { Bot, AAGunBot } from './ai.js?v=1572';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1572';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1572';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState } from './combat.js?v=1572';
-import { clearRespawnTimers } from './combat.js?v=1572';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
-import { clearKillcam } from './killcam.js?v=1572';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1572';
-import { netBroadcast } from './netev.js?v=1572';
-import { beginMatch } from './sdp.js?v=1572';
-import { DM_KILL_TARGET } from './config.js?v=1572';
+  setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
+} from './state.js?v=1588';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1588';
+import { scene, canvas } from './core.js?v=1588';
+import { buildPlane, makeFighter } from './plane.js?v=1588';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1588';
+import { Bot, AAGunBot } from './ai.js?v=1588';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1588';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1588';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1588';
+import { clearRespawnTimers } from './combat.js?v=1588';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
+import { clearKillcam } from './killcam.js?v=1588';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1588';
+import { netBroadcast } from './netev.js?v=1588';
+import { beginMatch } from './sdp.js?v=1588';
+import { DM_KILL_TARGET } from './config.js?v=1588';
 
 export function resetState() {
   STATE.started = false;
@@ -112,6 +112,7 @@ export function nextRound(targetRn) {
     meAAGun.hp = _ghp; meAAGun.alive = true;
     meAAGun.turretYaw = (myTeam === 0) ? 0 : Math.PI; meAAGun.turretPitch = _grp;
     meAAGun.bodyYaw = (myTeam === 0) ? 0 : Math.PI; meAAGun.speed = 0; meAAGun.targetSpeed = 0;
+    resetMuzzleSide(meAAGun);   // v3.39：每回合机炮从左管、火箭从左挂架重新开始
     myAAGun.group.position.copy(aagunSpawnPos(mySlot, aaSpawns, myTeam));
     myAAGun.group.visible = true;
     applyAAGun(meAAGun);
@@ -127,6 +128,7 @@ export function nextRound(targetRn) {
     if (me.vel && me.vel.set) me.vel.set(0, 0, 0);
     if (me.plane && me.plane.mgPod) me.plane.mgPod.rotation.set(0, 0, 0);
     setAimYaw(0); setAimPitch(0);
+    resetMuzzleSide(me);   // v3.39：每回合机炮从左管、火箭从左挂架重新开始
     myPlane.group.position.copy(spawnPos(myTeam, mySlot, ts));
     myPlane.group.visible = true;
     myPlane.group.quaternion.setFromEuler(new THREE.Euler(0, me.yaw, 0, 'YXZ'));
@@ -138,7 +140,7 @@ export function nextRound(targetRn) {
   for (const id in planes) {
     const pl = planes[id];
     pl.hp = 100; pl.alive = true;
-    pl.rocketSide = 0;                              // v3.17：每回合从左侧第一个挂架重新开始
+    resetMuzzleSide(pl.bot);                        // v3.39：AI 飞机的侧序在 bot 上（pl.rocketSide 没人读）
     pl.plane.group.position.copy(spawnPos(pl.team, pl.slot, ts));
     pl.plane.group.visible = true;
     const _pyaw = pl.team === 0 ? 0 : Math.PI;
@@ -150,13 +152,15 @@ export function nextRound(targetRn) {
     pl.tQuat.copy(pl.plane.group.quaternion);
     if (pl.isBot && pl.bot) {
       pl.bot.reset(pl.plane.group.position, _pyaw);
-      delete pl.__rocketUsed; pl.__heAmmo = modeField('heAmmo', HE_AMMO);   // v3.3：AI 2 号武器每回合重置（v3.22 按模式备弹）
+      /* v3.3 / v3.32.9：AI 2 号武器每回合重置（备弹按模式给；火箭 2 发 + 冷却归零）
+         v3.34：高爆弹不再有独立的 __heAmmo —— bot.reset() 会清空弹夹，AI 与玩家同吃 heMag。 */
+      delete pl.__rocketUsed; delete pl.__rocketAmmo; pl.__rocketCd = 0;
     }
   }
   for (const id in aaguns) {
     const ag = aaguns[id];
     ag.hp = modeField('groundHp', AAGUN_HP); ag.alive = true;
-    ag.rocketSide = 0;                              // v3.17：同上
+    resetMuzzleSide(ag.ent);                        // v3.39：防空车的侧序在实体上（ag.rocketSide 没人读）
     ag.aagun.group.position.copy(aagunSpawnPos(ag.slot, aaSpawns, ag.team));
     ag.aagun.group.visible = true;
     ag.ent.turretYaw = (ag.team === 0) ? 0 : Math.PI; ag.ent.turretPitch = modeField('groundPitchRest', 0.35);
@@ -169,6 +173,7 @@ export function nextRound(targetRn) {
   // 新回合重置防空车武器与火箭弹（每回合 2 发，保证各回合起点公平）
   setAagunWeapon('mg'); setRocketAmmo(ROCKETS_PER_AAGUN);
   setPlaneWeapon('gun'); setHeAmmo(modeField('heAmmo', HE_AMMO));
+  setMagLoaded(meIsAAGun ? 'mg' : 'gun');   // v3.35：新回合弹夹里装的就是当前载具的 1 号弹
   clearMagSwap();                                                            // v3.24：清空多武器弹夹分仓
   /* v3.28：新回合清空部位结构值与失效标志（发动机/机翼/尾梁/炮塔/弹药箱） */
   for (const id in planes) resetPartState(planes[id]);
@@ -177,7 +182,8 @@ export function nextRound(targetRn) {
   if (meAAGun) resetPartState(meAAGun);
   setMagAmmo(modeField('magSize', meIsAAGun ? 300 : 100)); setMagReload(0);   // v3.23 弹夹：每回合满夹
   for (const r of rockets) { r.active = false; r.mesh.visible = false; }
-  for (const id in aaguns) delete aaguns[id].__rocketUsed;   // AI 防空车火箭：每回合重置
+  /* AI 防空车火箭：每回合重置备弹与冷却（v3.33：不再是"一局一发"的布尔锁） */
+  for (const id in aaguns) { delete aaguns[id].__rocketUsed; delete aaguns[id].__rocketAmmo; aaguns[id].__rocketCd = 0; }
   updateWeaponHud();
   for (const b of bullets) { b.active = false; b.mesh.visible = false; }
   if (STATE.matchType === 'dm') {
@@ -192,7 +198,6 @@ export function nextRound(targetRn) {
 /* matchOver/applyMatchEnd 已移至 js/combat.js（v3.4）
    → 注意 matchOver 由 settleRound 调用、applyMatchEnd 由 matchEnd 消息处理调用 */
 export function lockPointer() {
-  if (IS_ANDROID_APP) return;
   // v3.14.2：锁失败**不能静默**。Chrome/Edge 111+ 的 requestPointerLock() 返回 Promise，
   // 在"没有用户手势 / 窗口不在前台 / iframe 未授权 pointer-lock"时是异步 reject ——
   // try/catch 抓不到，只挂 .catch(() => {}) 又会让玩家"鼠标转不动但没有提示"。

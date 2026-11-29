@@ -1,33 +1,34 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1572';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1588';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
   sbRows, setSbRows, setLastDmgFrom, setKillCount, world, crashPairs,
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
-  magAmmo, magReload, setMagAmmo, setMagReload, clearMagSwap,
+  magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch,
-} from './state.js?v=1572';
+} from './state.js?v=1588';
+import { playerMagSelect } from './magazine.js?v=1588';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
-  BULLET_INHERIT_MAX, BULLET_DMG_MIN,
-} from './config.js?v=1572';
-import { effects, audio, scene, IS_ANDROID_APP } from './core.js?v=1572';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1572';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1572';
-import { forwardOf } from './plane.js?v=1572';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1572';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1572';
-import { showKillcam, clearKillcam } from './killcam.js?v=1572';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1572';
-import { nextRound } from './match.js?v=1572';
+  BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
+} from './config.js?v=1588';
+import { effects, audio, scene } from './core.js?v=1588';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1588';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1588';
+import { forwardOf } from './plane.js?v=1588';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1588';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1588';
+import { showKillcam, clearKillcam } from './killcam.js?v=1588';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1588';
+import { nextRound } from './match.js?v=1588';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1572';
+import { deathPos, setFiring } from './loop.js?v=1588';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -44,14 +45,16 @@ for (let i = 0; i < 480; i++) {
 }
 export const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
-/* 子弹的伤害衰减系数（v3.17）：按命中瞬间速度与初速之比的平方（动能 ∝ v²）。
-   600m 处约 0.74、900m 处约 0.63，下限 BULLET_DMG_MIN 防止远距离完全挠痒。
+/* 子弹的伤害系数（v3.17 / v3.32.4）：按命中瞬间的**绝对弹速**与枪口初速之比的平方（动能 ∝ v²）。
+   ★ 分母是这门武器自己的枪口初速（b.v0），不含载机速度 —— 所以载机越快，弹越猛：
+     悬停 880 → 1.00×、飞机巡航 975 → 1.23×、飞机满速 1050 → 1.51×（贴脸）。
+   远距离仍按阻力掉速衰减（悬停 600m 剩 65%，巡航 600m 约 80%，但绝对值更高）。
    这个值由**射手端**算好，通过 hitRep 的 df 字段交给房主复算（房主没有这颗子弹的弹道，
-   不传就只能按满伤害结算；夹紧在 0.2~1，改包也拿不到超额伤害）。 */
+   不传就只能按满伤害结算；夹紧在 0.2~BULLET_DMG_MAX，改包也拿不到超额伤害）。 */
 export function bulletDmgFactor(b) {
   if (!b || !b.v0) return 1;
   const r = b.vel.length() / b.v0;
-  return Math.max(BULLET_DMG_MIN, Math.min(1, r * r));
+  return Math.max(BULLET_DMG_MIN, Math.min(BULLET_DMG_MAX, r * r));
 }
 
 // 子弹网络参数（弹道一致性）：fire/blt 必须携带实际速度/伤害/溅射标志。
@@ -88,10 +91,10 @@ export function bulletNetParams(shot) {
 
      v(0) = dir · 枪口初速 + 载具世界速度         （伽利略速度叠加）
      dv/dt = -c·|v|·v - g·ŷ                     （真实二次阻力 + 重力）
-     伤害系数 = (|v_hit| / |v0|)²                （动能 ∝ v²）
+     伤害系数 = (|v_hit| / 枪口初速)²             （动能 ∝ v²，v3.32.4 起按绝对弹速）
 
    前进时向下射：载具的前进速度自然进入 v(0)，弹道斜向前下；
-   后退时前射：载具速度反向，v(0) 变小 → 弹速下降、后坐方向偏移；
+   后退时前射：载具速度反向，v(0) 变小 → 弹速下降、伤害也下降（子弹真的更慢）；
    侧飞/升降/任意组合：都只是同一个矢量加法，不需要任何特判。
    联机只传「枪口初速标量 s」+「载具速度矢量 iv」，接收端按同一公式重建。 */
 export function spawnBullet(origin, dir, speed, src, dmg, splashR, carrier, pen0) {
@@ -102,6 +105,11 @@ export function spawnBullet(origin, dir, speed, src, dmg, splashR, carrier, pen0
   b.pen0 = pen0 || 26;                        // v3.28：部位装甲判定用的基准穿深（mm）
   // 复用防残留：弹池对象跨发复用，上一发的归属/编号/擦身标记必须清零（否则命中广播会销毁错误的弹道）
   b.fid = 0; b.fFrom = null; b._whiz = 0;
+  /* v3.32.8：`explosive` 也必须在这里清 —— 它是"这一发是不是高爆弹头"的命中提示标记
+     （loop.js 据此决定要不要写「+爆炸」）。旧版只在 fireGun 里给高爆弹置 true、从不复位，
+     于是打过一发高爆之后，这个池对象再被普通机炮复用时仍然是 true
+     → 普通弹药也显示「命中 +爆炸」（飞机那边看着修好了，换个模式又冒出来就是这个）。 */
+  b.explosive = false;
   b.muzzle = speed;                           // 纯枪口初速（报文 s 用，接收端靠它重建）
   b.iv.set(0, 0, 0);                          // 发射瞬间的载具速度快照（报文 iv / 调试用，不参与逐帧积分）
   if (carrier) {
@@ -110,7 +118,9 @@ export function spawnBullet(origin, dir, speed, src, dmg, splashR, carrier, pen0
   }
   b.pos.copy(origin); b.prev.copy(origin);
   b.vel.copy(dir).multiplyScalar(speed).add(b.iv);   // ★ 唯一的速度矢量：枪口 + 载具
-  b.v0 = b.vel.length();                      // 合初速模长（伤害衰减基准）
+  /* v3.32.4：伤害基准 = **纯枪口初速**（不含载机）——
+     载机速度只抬高命中瞬间的绝对速度，不加分母，于是"飞得越快、子弹越疼"。 */
+  b.v0 = speed > 0 ? speed : b.vel.length();
   b.mesh.visible = true;
   b.mesh.material = (src === 'me') ? tracerMatMe : tracerMatFoe;
   b.mesh.position.copy(origin);
@@ -130,9 +140,29 @@ function carrierVelocity(fighter, noseDir) {
   if (fighter.vel) return _carrierV.copy(fighter.vel);
   return _carrierV.copy(noseDir).multiplyScalar(fighter.speed || 0);
 }
+/* ================= 左右交替侧序（v3.40 修正） =================
+   侧序字段 gunSide / rocketSide 的含义统一为「**下一发**用哪一侧」：
+     gunSide = false → guns[0] / gunMuzzles[0]（左管，x 为负）
+     gunSide = true  → guns[1] / gunMuzzles[1]（右管，x 为正）
+     rocketSide = 0  → rocketMuzzles[0]（左挂架）
+   ★ v3.39 的写法是「先翻转 gunSide、再按翻转后的值取枪口」，于是复位成 false 之后
+     第一枪取到的反而是 [1]（右管）—— 用户反馈的"每回合第一枪从右边出"就是这么来的。
+     v3.40 改为「先取本发用哪一侧、再推进到下一侧」，复位 false = 第一枪固定左管。
+   这两个是**载具的射击状态**，必须跟回合 / 重生一起复位。
+   传进来的必须是"开火时那个对象"：
+     飞机   = 玩家 me / AI pl.bot
+     防空车 = makeAAGun 实体（玩家 meAAGun / AI ag.ent） */
+export function resetMuzzleSide(e) {
+  if (!e) return;
+  e.gunSide = false;     // 下一发 = 左管
+  e.rocketSide = 0;      // 下一发 = 左挂架
+}
+
 export function fireGun(fighter, src, opts) {
-  fighter.gunSide = !fighter.gunSide;
-  const off = fighter.plane.guns[fighter.gunSide ? 1 : 0] || fighter.plane.guns[0];   // 单炮口载具（直升机吊舱）兜底
+  // ★先取侧序，再推进：复位后的第一发取 [0]（左管），第二发才轮到 [1]（右管）
+  const side = fighter.gunSide ? 1 : 0;
+  fighter.gunSide = !fighter.gunSide;     // 推进：下一发换另一根枪管
+  const off = fighter.plane.guns[side] || fighter.plane.guns[0];   // 单炮口载具（直升机吊舱）兜底
   // 关键：枪口/弱点坐标是相对 mesh（机翼随 roll 滚转），必须用 mesh.matrixWorld（含 roll），
   // 不能用 group.matrixWorld（group 只有 yaw/pitch，无 roll）——否则转弯时机身倾斜而子弹从水平位置射出
   fighter.plane.group.updateMatrixWorld(true);
@@ -148,6 +178,10 @@ export function fireGun(fighter, src, opts) {
   const splR = (modeField('planeLoadout', 'rocket') === 'he') ? (he ? SPLASH_R * HE_SPLASH_MULT : SPLASH_R) : modeField('gunSplash', 0);
   const b = spawnBullet(_gunPos, _fireDir, BULLET_MUZZLE, src, dmg, splR,
     carrierVelocity(fighter, _noseV), he ? 16 : 30);   // 高爆弹穿深低（靠溅射），普通机炮 30mm
+  /* v3.32.7：命中提示用 —— 只有高爆弹头才写「+爆炸」，普通机炮虽然也有对地溅射半径，
+     但那是「近失/落地波及」用的，直接命中只是打穿蒙皮，不该显示成爆炸。
+     v3.32.8：两个方向都要写（spawnBullet 已经清成 false），避免池复用留下上一发的值。 */
+  b.explosive = !!he;
   effects.muzzle(_gunPos, (opts && opts.muzzleScale) || 1);
   return { origin: _gunPos.clone(), dir: _fireDir.clone(), bullet: b, he };
 }
@@ -371,11 +405,17 @@ export function detonateRocket(r, mainPl, blastPos) {
 /* 切换武器的提示色：用 HUD 的浅蓝（不再是暖橙），与整体界面统一 */
 const SW_COLOR = '#cfe8ff';
 
-// 武器切换（键盘 1/2；安卓触屏按钮也调它）+ HUD 显示
+// 武器切换（键盘 1/2）+ HUD 显示
 export function switchAAGunWeapon(w) {
   if (!meIsAAGun || !meAAGun || !meAAGun.alive) return;
   if (w === 'rocket' && rocketAmmo <= 0) { showPart('火箭弹已用尽'); return; }
   if (aagunWeapon === w) return;
+  /* v3.36：坦克只有一根炮管、一套装填 —— 装填中不能按 1/2 换弹种，
+     否则"装填到一半改成另一发"就成了变相取消装填。等装完再切。 */
+  if (meAAGun.tankLoaded && meAAGun.tankReload > 0) {
+    showPart('装填中 · 无法切换弹种', '#ffd27a');
+    return;
+  }
   setAagunWeapon(w);
   updateWeaponHud();
   /* 文案交给模式：防空车是"高射机枪/火箭炮（剩 N 发）"，
@@ -384,17 +424,42 @@ export function switchAAGunWeapon(w) {
   if (_wt) showPart(_wt(w), SW_COLOR);
   else showPart(w === 'rocket' ? '切换：火箭炮' : '切换：高射机枪', SW_COLOR);
 }
-// 统一武器选择入口（键盘 1/2、安卓触屏按钮共用）：n = 1 主武器 / 2 副武器
+/* 飞机武器显示名（v3.32.3）：模式可以覆盖 —— 防空车突袭的两门机炮有型号文案
+   （机炮-普通子弹 / 机炮-高爆子弹）。图标由调用方按武器类型补，这里只给名字。
+   v3.32.6 起对外导出：瞄准镜读数（plane.js 的机炮镜）也要用同一套名字。 */
+export function planeWeaponLabel(w) {
+  const fn = modeField('planeWeaponName', null);
+  if (fn) { const s = fn(w); if (s) return s; }
+  if (w === 'he') return '高爆子弹';
+  if (w === 'rocket') return '火箭炮';
+  if (w === 'bomb') return '航空炸弹';
+  if (w === 'shot') return '双管霰弹';
+  return '机炮';
+}
+// 统一武器选择入口（键盘 1/2）：n = 1 主武器 / 2 副武器
 export function selectWeapon(n) {
   if (meIsAAGun) { switchAAGunWeapon(n === 2 ? 'rocket' : 'mg'); return; }
   if (!me || !me.alive || STATE.roundOver) return;
   if (n === 1) {
-    if (planeWeapon !== 'gun') { setPlaneWeapon('gun'); updateWeaponHud(); showPart('切换：机炮', SW_COLOR); }
+    if (planeWeapon !== 'gun') {
+      /* v3.38：能不能切由 js/magazine.js 统一判定（与 AI 同一份规则）——
+         同枪管 + 装填中 = 拒绝；不同枪管（heli2 霰弹、火箭/炸弹）= 随时可切。 */
+      if (!playerMagSelect('gun')) {
+        showPart('装填中 · 无法切换弹种', '#ffd27a');
+        return;
+      }
+      setPlaneWeapon('gun');
+      updateWeaponHud();
+      /* v3.35：同枪管（aavs 普通↔高爆）只换"下一夹装什么"，弹夹里现存的高爆还得打完 */
+      const _hint = (modeField('planeLoadout', 'rocket') === 'he' && magLoaded === 'he') ? '（打空后装填）' : '';
+      showPart('切换：' + planeWeaponLabel('gun') + _hint, SW_COLOR);
+    }
     return;
   }
   // 2 号武器由「游戏内」模式模块指定：'rocket' → 机载火箭炮；'he' → 高爆子弹；'bomb' → 航空炸弹；'shot' → 双管霰弹
   if (modeField('planeLoadout', 'rocket') === 'shot') {
     if (planeWeapon === 'shot') return;
+    if (!playerMagSelect('shot')) { showPart('装填中 · 无法切换弹种', '#ffd27a'); return; }
     setPlaneWeapon('shot');
     showPart('切换：双管霰弹', SW_COLOR);
     updateWeaponHud();
@@ -410,15 +475,21 @@ export function selectWeapon(n) {
     return;
   }
   if (modeField('planeLoadout', 'rocket') === 'he') {
-    if (heAmmo <= 0) { showPart('高爆子弹已用尽'); return; }
+    // v3.32.3：高爆子弹是弹夹武器（30 发 + 备弹 ∞），打空只会换弹，不会"用尽"
     if (planeWeapon === 'he') return;
+    /* v3.38：同枪管 + 装填中不能切弹种 —— 正在装的是哪一发就等它装完（规则在 magazine.js）。 */
+    if (!playerMagSelect('he')) {
+      showPart('装填中 · 无法切换弹种', '#ffd27a');
+      return;
+    }
     setPlaneWeapon('he');
-    showPart('切换：高爆子弹', SW_COLOR);
+    /* v3.35：当前弹夹不是高爆 → 这一夹打完才装高爆；提示里说清楚，否则玩家会以为子弹没换。 */
+    showPart('切换：' + planeWeaponLabel('he') + (magLoaded === 'he' ? '' : '（打空后装填）'), SW_COLOR);
   } else {
     if (rocketAmmo <= 0) { showPart('火箭弹已用尽'); return; }
     if (planeWeapon === 'rocket') return;
     setPlaneWeapon('rocket');
-    showPart('切换：火箭炮', SW_COLOR);
+    showPart('切换：' + planeWeaponLabel('rocket'), SW_COLOR);
   }
   updateWeaponHud();
 }
@@ -435,38 +506,35 @@ export function updateWeaponHud() {
   }
   if (!STATE.started || STATE.roundOver) {
     weaponHudEl.style.display = 'none';
-    const bw0 = $('btnWeapon'); if (bw0) bw0.style.display = 'none';
-    hideThrottleBtns();
     return;
   }
   weaponHudEl.style.display = 'block';
   let txt;
-  if (meIsAAGun) txt = (modeField('hud', null) && modeField('hud')({ weapon: aagunWeapon }))
-    || (aagunWeapon === 'rocket' ? '🚀 火箭炮' : '🔫 高射机枪');
+  if (meIsAAGun) {
+    /* v3.35：坦克炮膛里可能还装着"上一发"的弹种 —— 武器条显示实际装着的（tankLoaded），
+       而不是玩家刚按 1/2 选的下一发。 */
+    const _lw = (meAAGun && meAAGun.tankLoaded) ? meAAGun.tankLoaded : aagunWeapon;
+    txt = (modeField('hud', null) && modeField('hud')({ weapon: _lw }))
+      || (_lw === 'rocket' ? '🚀 火箭炮' : '🔫 高射机枪');
+    if (meAAGun && meAAGun.tankLoaded) {
+      const _sel = aagunWeapon === 'rocket' ? 'rocket' : 'mg';
+      if (_sel !== _lw) txt += '　下一发：' + (_sel === 'rocket' ? '燃烧弹' : '穿甲弹');
+    }
+  }
   else if (modeField('hud', null)) txt = modeField('hud')({ weapon: planeWeapon }) || '';   // 模式自定义武器文案（直升机）
-  else if (modeField('planeLoadout', 'rocket') === 'he') txt = (planeWeapon === 'he' ? '💥 高爆子弹' : '🔫 机炮');
-  else txt = (planeWeapon === 'rocket' ? '🚀 火箭炮' : '🔫 机炮');
+  else if (modeField('planeLoadout', 'rocket') === 'he') {
+    /* v3.35：显示弹夹里实际装的弹种；玩家选的下一夹与它不同时，补一句"下一夹"。 */
+    const _lw = magLoaded === 'he' ? 'he' : 'gun';
+    txt = (_lw === 'he' ? '💥 ' : '🔫 ') + planeWeaponLabel(_lw);
+    if (planeWeapon !== _lw) txt += '　下一夹：' + planeWeaponLabel(planeWeapon);
+  }
+  else txt = planeWeapon === 'rocket' ? '🚀 ' + planeWeaponLabel('rocket') : '🔫 ' + planeWeaponLabel('gun');
   weaponHudEl.textContent = txt + '　[1 / 2 切换]';
   /* 观察窗这类"自带 HUD"的视角：切武器会调用本函数把 display 改回 block，
      造成底下多出一条武器条（一帧闪）。模式说隐藏就隐藏。 */
   const _hw = modeField('hideWeaponHud', null);
   if (typeof _hw === 'function' ? _hw() : !!_hw) weaponHudEl.style.display = 'none';
-  const bw = $('btnWeapon');   // 安卓触屏：对局中显示武器切换按钮（防空车/飞机通用）
-  if (bw) bw.style.display = IS_ANDROID_APP ? 'flex' : 'none';
-  // 油门按钮（v3.5.2 皇牌空战式操控）：只在操控飞机时显示——防空车用摇杆上下直接挪车，不需要油门键
-  const showThr = IS_ANDROID_APP && !meIsAAGun;
-  const isHeli = !!modeField('rotor', gamemode === 'heli');
-  for (const id of ['btnFast', 'btnSlow']) {
-    const b = $(id); if (!b) continue;
-    b.style.display = showThr ? 'flex' : 'none';
-    const label = id === 'btnFast' ? (isHeli ? '上升' : '加速') : (isHeli ? '下降' : '减速');
-    if (b.textContent !== label) b.textContent = label;
-  }
-  const bz = $('btnZoom');
-  if (bz) { const lb = modeField('zoomLabel', isHeli ? '枪镜' : '瞄准'); if (bz.textContent !== lb) bz.textContent = lb; }
-}
-function hideThrottleBtns() {
-  for (const id of ['btnFast', 'btnSlow']) { const b = $(id); if (b) b.style.display = 'none'; }
+  /* v3.32.7：安卓版下线，触屏按钮（武器/油门/开镜）随 #touchUI 一起移除 —— 操作统一为键鼠。 */
 }
 
 // 防空车高射机枪（低伤害高射速 + 散布）
@@ -477,9 +545,12 @@ export const _agBody = new THREE.Vector3();       // 车体朝向（移动方向
 export const _agCarrier = new THREE.Vector3();    // 车体速度里垂直于炮口方向的分量
 export const _botAim = new THREE.Vector3();   // v3.2：防空车 AI 火箭瞄准用
 export function fireGunAAGun(ag, src) {
+  /* v3.40：与 fireGun 同规则 —— 先取本发用哪一侧、再推进。
+     gunMuzzles[0] = 左管（x=-0.3），复位后的第一发固定左管。 */
+  const side = ag.gunSide ? 1 : 0;
   ag.gunSide = !ag.gunSide;
   ag.aagun.group.updateMatrixWorld(true);
-  const mz = ag.aagun.gunMuzzles[ag.gunSide ? 1 : 0];
+  const mz = ag.aagun.gunMuzzles[side] || ag.aagun.gunMuzzles[0];
   _agMuzzle.copy(mz).applyMatrix4(ag.aagun.guns.matrixWorld);
   forwardOfTurret(ag, _agDir);
   // 机枪散布
@@ -849,18 +920,11 @@ export function startKillcam(killer) {
   if (killer === myPeerId) { showKillcam({ by: '', weapon: '误伤自己（爆炸 / 撞击）' }); return; }
   const hit = STATE.lastHit;
   const fresh = !!hit && performance.now() - hit.t < 2600 && (!killer || hit.by === killer);
+  /* v3.32.2：死斗卡片只保留「谁 + 阵营」。武器名经常与真实弹种不符（坦克曾显示高射机枪），
+     干脆不显示；只有撞击与环境死亡保留死因，否则玩家不知道是怎么死的。 */
   let weapon = '';
-  /* 模式可以决定「致命武器」怎么写（坦克：穿甲弹 / 燃烧弹 / 弹药殉爆）。
-     旧版只按"击杀者在不在 aaguns 里"判断 → 坦克也被写成「高射机枪」。 */
-  const _kw = modeField('killcamWeapon', null);
   if (!killer) weapon = '坠毁 / 出界';
-  else if (fresh && hit.part === '航空炸弹') weapon = '航空炸弹';
-  else if (fresh && hit.part === '火箭弹') weapon = '火箭弹';
-  else if (_kw) weapon = _kw(killer, fresh ? hit : null) || '坦克炮';
-  else if (aaguns[killer]) weapon = '高射机枪';
-  else if (fresh && hit.splash) weapon = '爆炸波及';
-  else if (fresh) weapon = '机炮';
-  else weapon = '撞击';
+  else if (fresh && hit.part === '撞击') weapon = '撞击';
   const team = killer ? teamOf(killer) : null;
   const label = modeField('sideLabel', null) || ((t) => (t === 1 ? '蓝队' : '红队'));
   showKillcam({
@@ -920,12 +984,14 @@ export function applyRespawnLocal(id, posArr, yaw) {
       meAAGun.hp = modeField('groundHp', AAGUN_HP); meAAGun.alive = true;
       meAAGun.turretYaw = yaw; meAAGun.turretPitch = modeField('groundPitchRest', 0.35);
       meAAGun.bodyYaw = yaw; meAAGun.speed = 0; meAAGun.targetSpeed = 0;
-      meAAGun.rocketSide = 0;   // v3.17：重生后从左侧第一个挂架重新开始
+      resetMuzzleSide(meAAGun);   // v3.39：机炮左右枪管 + 火箭左右挂架一起归零（以前只复位了挂架，且下一条会覆盖）
       meAAGun.immobilized = null;   // 坦克死斗重生：履带/发动机恢复
       myAAGun.group.position.copy(p);
       myAAGun.group.visible = true;
       resetPartState(meAAGun);  // v3.31：履带/发动机/炮塔卡死随重生一起清掉
       applyAAGun(meAAGun);
+      const _rsp = modeField('respawnReset', null);
+      if (_rsp) _rsp(myPeerId);   // v3.32.2：坦克身上的燃烧火随本命重生清掉
     } else {
       if (!me || !myPlane) return;
       me.hp = 100; me.alive = true;
@@ -940,13 +1006,17 @@ export function applyRespawnLocal(id, posArr, yaw) {
       myPlane.group.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
       if (myPlane.mesh) myPlane.mesh.rotation.set(0, 0, 0);   // 坠毁时的侧翻不能带进新一命
       setAimYaw(0); setAimPitch(0);
-      me.rocketSide = 0;   // v3.17：重生后从左侧第一个挂架重新开始
+      resetMuzzleSide(me);   // v3.39：重生后机炮从左管、火箭从左挂架重新开始
       setPlaneWeapon('gun'); setHeAmmo(modeField('heAmmo', HE_AMMO)); setRocketAmmo(ROCKETS_PER_AAGUN);
+      setMagLoaded('gun');   // v3.35：重生从"普通子弹满夹"开始（与 nextRound 一致）
       clearMagSwap();                                                          // v3.24：重生清空分仓
       resetPartState(me); resetPartState(meAAGun);                              // v3.28：重生修复所有部位
       setMagAmmo(modeField('magSize', meIsAAGun ? 300 : 100)); setMagReload(0);   // v3.23 弹夹：重生满夹
-      const rr = modeDef() && modeDef().roundReset;
-      if (typeof rr === 'function') rr();   // 直升机：航空炸弹每命补满
+      /* v3.32.2：单命重置优先用 respawnReset（只补本命的东西），没有再退回 roundReset。
+         heli2 的 roundReset 会重置整张地图的钻井平台 —— 死斗里每次复活都把已炸的平台/火恢复，用户反馈。 */
+      const _rp = modeDef() && modeDef().respawnReset;
+      if (typeof _rp === 'function') _rp();
+      else { const rr = modeDef() && modeDef().roundReset; if (typeof rr === 'function') rr(); }
       updateWeaponHud();
     }
     clearKillcam();
@@ -955,7 +1025,8 @@ export function applyRespawnLocal(id, posArr, yaw) {
   }
   const pl = planes[id];
   if (pl) {
-    pl.hp = 100; pl.alive = true; pl.respawnAt = now; pl.rocketSide = 0;
+    pl.hp = 100; pl.alive = true; pl.respawnAt = now;
+    resetMuzzleSide(pl.bot);   // v3.39：AI 飞机的侧序在 bot 上（pl.rocketSide 从来没人读）
     pl.plane.group.position.copy(p);
     pl.plane.group.visible = true;
     pl.plane.group.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
@@ -968,7 +1039,8 @@ export function applyRespawnLocal(id, posArr, yaw) {
   }
   const ag = aaguns[id];
   if (ag) {
-    ag.hp = modeField('groundHp', AAGUN_HP); ag.alive = true; ag.respawnAt = now; ag.rocketSide = 0;
+    ag.hp = modeField('groundHp', AAGUN_HP); ag.alive = true; ag.respawnAt = now;
+    resetMuzzleSide(ag.ent);   // v3.39：防空车的侧序在实体上（fireGunAAGun / fireRocket 都收 ent）
     ag.aagun.group.position.copy(p);
     ag.aagun.group.visible = true;
     ag.ent.turretYaw = yaw; ag.ent.turretPitch = modeField('groundPitchRest', 0.35); ag.ent.bodyYaw = yaw;
@@ -977,6 +1049,8 @@ export function applyRespawnLocal(id, posArr, yaw) {
     resetPartState(ag);
     ag.tPos.copy(p); ag.tTurretYaw = yaw; ag.tBodyYaw = yaw;
     applyAAGun(ag.ent);
+    const _rsp = modeField('respawnReset', null);
+    if (_rsp) _rsp(id);   // v3.32.2：远端坦克复活也要清掉身上的火
   }
 }
 // 碰撞去重：同一对实体（双方各自检测/上报）只允许权威结算一次（1.5s 窗口）
@@ -1010,6 +1084,7 @@ export function presentHit(d) {
     // 我是被打者：受击反馈（火箭=大爆炸，溅射=小爆炸，直击=火花）；v3.0 不预判，这里是权威到账的第一时间
     if (isAmmoBlow) { effects.explosion(pos, 4.2); audio.explosionAt(pos); effects.shake(0.9); dmgFlashEl.style.opacity = 1; }
     else if (isRocket) { effects.explosion(pos, 2.4); audio.explosionAt(pos); effects.shake(0.7); dmgFlashEl.style.opacity = 1; }
+    else if (part === '撞击') { effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.6); dmgFlashEl.style.opacity = 0.9; }
     else if (isSplash) { effects.explosion(pos, 0.7); effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.4); dmgFlashEl.style.opacity = 0.9; }
     else { effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.4); dmgFlashEl.style.opacity = 0.9; }
     /* v3.30：空中载具不再有特殊死亡；只有坦克的履带/发动机/炮塔瘫痪会带 dis。 */
@@ -1018,6 +1093,8 @@ export function presentHit(d) {
       if (_gd) _gd(meAAGun || null, d.dis);
       const t = partText(d.dis);
       if (t) showPart(t);
+    } else if (part === '撞击') {
+      showPart('被撞击');
     } else if (isRocket || isAmmoBlow || part === '溅射' || part === '爆炸' || part === '殉爆') {
       showPart('受到爆炸伤害');
     } else {
@@ -1134,13 +1211,15 @@ export function partBlast(posArr, shooterId, excludeId) {
    血量归零的那声爆炸也会烧伤周围单位（飞机 / 直升机 / 防空车 / 坦克），
    但比火箭弹弱得多：半径 14m（火箭 40m）、中心 22（火箭 150）→ 边缘 2。
    只在权威端结算：练习模式本地、联机房主；其他端等 hit 报文（part='爆炸'）。
-   击杀归因为空（环境爆炸）—— 与坠毁/自毁的台账语义一致，不额外送人头。 */
+   击杀归因为**阵亡者本人**（v3.32.2）：对手的坦克炸死你 = 对手的人头，死斗照常计数；
+   只有队友被炸才是误杀。旧版写空字符串 → 播报「坠毁」、死斗不加人头，还会被误判成误伤。 */
 const DEATH_BLAST_R = 14;
 const DEATH_BLAST_DMG = 22;
 function deathBlast(posArr, deadId) {
   if (STATE.roundOver) return;
   if (mode !== 'practice' && !iAmHost) return;
   const c = new THREE.Vector3().fromArray(posArr || [0, 0, 0]);   // 独立向量，理由同 partBlast
+  const killer = deadId || '';
   const hits = [];
   if (meIsAAGun) { if (meAAGun && meAAGun.alive && myPeerId !== deadId) hits.push({ id: myPeerId, pos: myAAGun.group.position, me: true }); }
   else if (me && me.alive && myPlane && myPeerId !== deadId) hits.push({ id: myPeerId, pos: myPlane.group.position, me: true });
@@ -1151,19 +1230,30 @@ function deathBlast(posArr, deadId) {
     if (d > DEATH_BLAST_R) continue;
     const dmg = Math.max(2, Math.round(DEATH_BLAST_DMG * (1 - d / DEATH_BLAST_R)));
     if (mode === 'practice') {
-      setLastDmgFrom(null);
+      setLastDmgFrom(killer);
       if (h.me) { if (meIsAAGun) applyMeAAGunDamage(dmg); else applyMeDamage(dmg); }
       else { const t = planes[h.id] || aaguns[h.id]; if (t) { t.hp = Math.max(0, t.hp - dmg); if (t.hp <= 0) peerDie(h.id); } }
       setLastDmgFrom(null);
     } else {
-      hostSettleHit('', h.id, '爆炸', true, dmg, [h.pos.x, h.pos.y + 0.8, h.pos.z], 0, 1);
+      hostSettleHit(killer, h.id, '爆炸', true, dmg, [h.pos.x, h.pos.y + 0.8, h.pos.z], 0, 1);
     }
   }
 }
 
+/* 撞击致死：房主已经用 peerDie 结算了被撞的一方，但远端只会从 20Hz sync 里看到 al:false ——
+   没有致命命中报文 → 没有「被撞击」提示、没有击杀镜头（房主自己走 selfDestruct 所以有）。
+   这里补一条纯呈现用的致命 hit（伤害已在 peerDie 里结算，客户端 presentHit 对已死目标只做表现）。 */
+export function broadcastCrashHit(targetId, killerId) {
+  if (mode === 'practice' || !iAmHost) return;
+  const pl = planes[targetId], ag = aaguns[targetId];
+  const p = pl ? pl.plane.group.position : (ag ? ag.aagun.group.position : null);
+  if (!p) return;
+  netBroadcast({ t: 'hit', s: killerId || '', v: targetId, part: '撞击', pos: [p.x, p.y, p.z], dmg: 9999, hp: 0, fatal: 1, fid: 0, splash: 0, dis: '' });
+}
+
 // 房主：一次命中的权威结算（含伤害计算 + 广播）。伤害不信任上报值：
 // 直击 = 开火者武器基础伤害 × 房主按目标弱点表复核的部位倍率；溅射 = 上报伤害（夹紧 2~40）
-export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr, fid, dfRaw, baseDmg, dis, penRaw) {
+export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr, fid, dfRaw, baseDmg, dis, penRaw, exRaw) {
   if (!iAmHost || STATE.roundOver) return;
   const tgtIsMe = targetId === myPeerId;
   const ent = tgtIsMe ? null : (planes[targetId] || aaguns[targetId]);
@@ -1183,12 +1273,13 @@ export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr,
     const wd = Number(baseDmg);
     const base = Number.isFinite(wd) && wd > 0 ? Math.max(1, Math.min(40, Math.round(wd)))
       : (shooterIsAAGun ? AAGUN_DMG : BASE_DMG);
-    /* 伤害衰减（v3.17）：射手端按自己的弹道算出速度比，随 hitRep 一起送来。
-       房主端没有这颗子弹，只能信这个系数 —— 所以夹在 0.2~1，改包最多也只能拿满伤害，
-       不可能靠伪造 df 打出超额伤害。缺省（旧客户端）按 1 处理。 */
+    /* 伤害系数（v3.17 / v3.32.4）：射手端按自己的弹道算好绝对弹速比，随 hitRep 一起送来。
+       房主端没有这颗子弹，只能信这个系数 —— 所以夹在 0.2~BULLET_DMG_MAX（1.6：
+       满速 170 的机炮贴脸 1.51×），改包最多也只能拿 1.6 倍，不可能无限叠。
+       缺省（旧客户端）按 1 处理。 */
     let df = Number(dfRaw);
     if (!Number.isFinite(df)) df = 1;
-    df = Math.max(0.2, Math.min(1, df));
+    df = Math.max(0.2, Math.min(BULLET_DMG_MAX, df));
     /* v3.31：伤害倍率由当前模式的 damage.js 提供（前四个模式各自拥有倍率表）；
        坦克没有 partDamage 钩子，改查模式自己的固定伤害表（炮盾 90），其余用上报值。 */
     const wps = tgtIsMe
@@ -1202,10 +1293,15 @@ export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr,
     else if (fixed && fixed[part]) dmg = fixed[part];
     else dmg = Math.max(1, Math.round(base * df));
   }
-  /* 弹药箱：只有**这一发会把血量清空**时才殉爆；平时打弹药箱只是弱点倍率伤害。
+  /* 高爆子弹的两段式（v3.32.4）：动能段（走部位倍率与弹速系数）算完后，
+     再把**爆炸段**加在同一发命中里 —— 爆炸段是固定值（命中点满额 8），不吃部位倍率、
+     也不因飞行距离衰减。射手端算好随 hitRep 送来，房主夹在 0~60 防改包。 */
+  const ex = splash ? 0 : Math.max(0, Math.min(60, Math.round(Number(exRaw) || 0)));
+  /* 弹药箱：只有**这一发（动能 + 爆炸合计）会把血量清空**时才殉爆；平时打弹药箱只是弱点倍率伤害。
      坦克走 ammoBlow 专用钩子（22m 范围伤害），防空车走通用 partBlast（16m）。 */
-  const ammoFatal = !splash && tgtAg && part === '弹药箱' && (tgtHp - dmg <= 0);
+  const ammoFatal = !splash && tgtAg && part === '弹药箱' && (tgtHp - (dmg + ex) <= 0);
   if (ammoFatal) dmg = 9999;
+  else dmg += ex;
   /* 坦克的履带 / 发动机 / 炮塔：一炮击穿就瘫痪，本回合不恢复。
      只有这四个码会下发；客户端上报的 dis 一律忽略，以房主查表结果为准。 */
   const tankDis = (wpEffect === 'trackL' || wpEffect === 'trackR' || wpEffect === 'engine' || wpEffect === 'turretJam');

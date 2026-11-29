@@ -2,6 +2,7 @@
   "id": "dogfight",
   "name": "空战对决",
   "order": 10,
+  "tagline": "空中狗斗 · 机炮 + 火箭",
   "accent": "#2563eb",
   "lobbyCss": "lobby.css",
   "defaultMap": "island"

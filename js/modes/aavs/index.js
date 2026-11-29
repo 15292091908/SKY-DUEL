@@ -4,8 +4,8 @@
 // 放这里的 = 只有本模式才需要的东西：阵营卡片 / 大厅文案 / 模式名 / 可选地图集 / 默认地图 /
 //   菜单 3D 展示参数（防空车停跑道 + 天上飞机悬停）。
 // 模式包结构见 docs/modes.md（mode.json / net.js / maps.js / maps/ / lobby.css）。
-import { AavsBot } from './ai.js?v=1572';
-import { partDamage } from './damage.js?v=1572';
+import { AavsBot } from './ai.js?v=1588';
+import { partDamageAAVS } from '../../damage.js?v=1588';   // 全游戏部位倍率表（v3.32.9 合表）
 
 export const MODE = {
 
@@ -22,11 +22,13 @@ export const MODE = {
   // 本模式飞机对地攻击 + AI 都用高爆子弹，二号武器 = 高爆子弹
   planeLoadout: 'he',
   magReload: 5,
-  /* v3.31：本模式的部位倍率（飞机 3/2.5/2/1 + 防空车 2/1.3/1），由本文件夹的 damage.js 拥有 */
-  partDamage,
-  /* v3.22：飞机阵营的高爆子弹每回合 80 发（默认 30 发对一架要反复扫射防空车的
-     攻击机来说太少，打两轮就得回机炮；只影响本模式，空战/直升机仍是默认值）。 */
-  heAmmo: 80,
+  /* v3.32.3：本模式飞机的两门武器都有型号文案（HUD / 切换提示共用） */
+  planeWeaponName: (w) => (w === 'he' ? '机炮-高爆子弹' : '机炮-普通子弹'),
+  /* v3.32.9：部位倍率（飞机 3/2.5/2/1 + 防空车 2/1.3/1）—— 数据统一在 js/damage.js */
+  partDamage: partDamageAAVS,
+  /* v3.32.3：高爆子弹改成 30 发弹匣 + 备弹 ∞（打空自动换弹 5s，不再"用尽"）。
+     v3.34：AI 也走这一套 —— 玩家与 AI 共用 heMag，不再给 AI 单独的 80 发备弹。 */
+  heMag: 30,
   spawn: { airY: 240, airZ: 520 },   // 飞机出生高度 / 前后距离（本模式地图更紧凑，收紧到岛两侧近空）
   dropLabels: ['✈ 飞机', '🛡 防空车'],   // 房主拖拽分配阵营时的两个投放框标题
 

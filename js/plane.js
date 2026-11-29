@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ensureScopeSkin } from './hud.js?v=1588';   // 开镜外框皮肤（四台载具共用，v3.32.6）
 
 // 镜像几何体（翻转 X 并反转三角形绕向，保证法线正确）
 function mirrorGeo(src) {
@@ -271,6 +272,146 @@ export function makeFighter(plane) {
     plane, yaw: 0, pitch: 0, targetYaw: 0, targetPitch: 0,
     roll: 0, yawVel: 0,
     speed: 95, targetSpeed: 95,
-    hp: 100, alive: true, gunSide: false
+    hp: 100, alive: true, gunSide: false, rocketSide: 0
   };
+}
+
+/* ================= 机炮瞄准镜（v3.32.6 右键开镜） =================
+   放在载具内核里而不是单独一个模块 —— 和直升机枪镜（heli.js）、坦克观察窗（模式包）同一个归属：
+   谁的开镜视角就写在谁身上。外框皮肤由 js/hud.js 的 ensureScopeSkin() 提供，四台载具共用。
+   顺序：战斗机 · 机炮瞄准镜 / GYRO GUNSIGHT，冷白青配色。
+
+   为什么机炮镜是「固定分划」：机炮沿机头射出（fireGun → forwardOf），镜心是「机头 + 瞄准偏移」
+   的视线。两者只有在视角不甩动时才重合 —— 所以开镜时 loop.js 会把鼠标灵敏度压到 SCOPE_SENS，
+   让机头始终跟得上视角，屏幕中心就是弹着点（不再另做"活动光环"）。 */
+
+const SC_C = 400;   // 分划中心（viewBox 800×800）
+
+// 沿圆周均匀打刻度（长刻度每 longEvery 个一根）
+function scRingTicks(cx, r, n, longEvery) {
+  let d = '';
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const long = longEvery > 1 && i % longEvery === 0;
+    const r1 = r - (long ? 26 : 14);
+    const s = Math.sin(a), c = Math.cos(a);
+    d += 'M' + (cx + s * r).toFixed(1) + ' ' + (cx - c * r).toFixed(1)
+      + 'L' + (cx + s * r1).toFixed(1) + ' ' + (cx - c * r1).toFixed(1);
+  }
+  return d;
+}
+
+// 竖直梯尺：每 step 一条横线，长度依次收窄，隔一条标数字
+function scLadder(cx, y0, n, step, w0) {
+  let path = '', texts = '';
+  for (let i = 0; i < n; i++) {
+    const y = y0 + i * step;
+    const w = Math.max(8, w0 - i * 5);
+    path += 'M' + (cx - w) + ' ' + y + 'H' + (cx + w);
+    if (i % 2 === 1) texts += '<text x="' + (cx + w + 8) + '" y="' + (y + 4) + '">' + (i + 1) * 2 + '</text>';
+  }
+  return { path, texts };
+}
+
+// 陀螺瞄准具：中心留空，靠光环 + 十字定位，下方是测距梯尺
+function gunsightSvg() {
+  const C = SC_C;
+  const lad = scLadder(C, C + 128, 4, 44, 26);
+  return `
+      <g fill="none" stroke="currentColor">
+        <circle cx="${C}" cy="${C}" r="300" stroke-opacity=".46" stroke-width="1.8"/>
+        <circle cx="${C}" cy="${C}" r="252" stroke-opacity=".16" stroke-width="1.4"/>
+        <circle cx="${C}" cy="${C}" r="112" stroke-opacity=".70" stroke-width="2.2"/>
+        <circle cx="${C}" cy="${C}" r="84" stroke-opacity=".22" stroke-width="1.4"/>
+        <path stroke-opacity=".42" stroke-width="1.7"
+          d="M${C} ${C - 112}V104M${C} ${C + 112}V696M${C - 112} ${C}H104M${C + 112} ${C}H696"/>
+        <path stroke-opacity=".64" stroke-width="1.9"
+          d="M${C} ${C - 122}v-44M${C} ${C + 122}v44M${C - 122} ${C}h-44M${C + 122} ${C}h44"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-opacity=".52" stroke-width="1.6">
+        <path d="${scRingTicks(C, 300, 24, 6)}"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-opacity=".60" stroke-width="1.6">
+        <path d="${lad.path}"/>
+      </g>
+      <g fill="currentColor" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="11" opacity=".5">
+        ${lad.texts}
+      </g>
+      <circle cx="${C}" cy="${C}" r="3.6" fill="currentColor"/>
+      <circle cx="${C}" cy="${C}" r="1.6" fill="#ffffff" opacity=".9"/>`;
+}
+
+let planeScopeEl = null;
+function ensurePlaneScope() {
+  if (planeScopeEl) return planeScopeEl;
+  ensureScopeSkin();
+  const d = document.createElement('div');
+  d.id = 'airScope';
+  d.className = 'asBox';
+  d.style.setProperty('--sc', '#cfe9ff');
+  d.innerHTML = `
+    <div class="asVig"></div>
+    <div class="asGlare"></div>
+    <div class="asRing"><svg viewBox="0 0 800 800" aria-hidden="true">${gunsightSvg()}</svg></div>
+    <div class="asTop"><b>战斗机</b> · 机炮瞄准镜<em>GYRO GUNSIGHT</em></div>
+    <div class="asStat"><i></i>弹道联动 · 陀螺稳像</div>
+    <div class="asData">
+      <div class="c"><em class="lb">空速</em><b><span id="asSpd">0</span><i>km/h</i></b></div>
+      <div class="c"><em class="lb">高度</em><b><span id="asAlt">0</span><i>m</i></b></div>
+    </div>
+    <div class="asAmmo"><span id="asWp">机炮</span><b id="asAmmo">100</b><i id="asRes">/ ∞</i></div>
+    <div class="asReload"><i></i></div>
+    <div class="asHint">右键 收起瞄准镜 · 左键 开火</div>`;
+  document.body.appendChild(d);
+  d.__ref = {
+    a: d.querySelector('#asSpd'), b: d.querySelector('#asAlt'),
+    wp: d.querySelector('#asWp'), ammo: d.querySelector('#asAmmo'), res: d.querySelector('#asRes'),
+    rl: d.querySelector('.asReload'), rlf: d.querySelector('.asReload > i'),
+  };
+  planeScopeEl = d;
+  return d;
+}
+
+function scopeText(el, v) {
+  if (!el) return;
+  const s = String(v);
+  if (el.__v !== s) { el.__v = s; el.textContent = s; }
+}
+
+/**
+ * 每帧由 js/loop.js 调用：开镜就显示并把读数写进去，关镜就收起（含 body 类还原）。
+ * @param {boolean} on   是否开镜且可开（存活、回合进行中）
+ * @param {object}  d    { spd, alt, weapon, ammo, res, reload }
+ */
+export function updatePlaneScope(on, d) {
+  const el = ensurePlaneScope();
+  if (!on) {
+    if (el.classList.contains('on')) el.classList.remove('on');
+    document.body.classList.remove('aimScope');
+    return;
+  }
+  if (!el.classList.contains('on')) el.classList.add('on');
+  document.body.classList.add('aimScope');
+  const R = el.__ref, i = d || {};
+  scopeText(R.a, Math.round(i.spd || 0));
+  scopeText(R.b, Math.round(i.alt || 0));
+  scopeText(R.wp, i.weapon || '');
+  scopeText(R.ammo, i.ammo == null ? '—' : i.ammo);
+  scopeText(R.res, '/ ' + (i.res == null ? '∞' : i.res));
+  const p = (typeof i.reload === 'number' && i.reload >= 0) ? Math.min(1, i.reload) : -1;
+  if (p >= 0) {
+    if (!R.rl.classList.contains('on')) R.rl.classList.add('on');
+    R.rlf.style.width = (p * 100).toFixed(1) + '%';
+    if (!el.classList.contains('reloading')) el.classList.add('reloading');
+  } else {
+    if (R.rl.classList.contains('on')) R.rl.classList.remove('on');
+    if (el.classList.contains('reloading')) el.classList.remove('reloading');
+  }
+}
+
+/** 回大厅 / 切模式时收起（js/reset.js 调用；重复调用无副作用） */
+export function hidePlaneScope() {
+  if (typeof document === 'undefined') return;
+  if (planeScopeEl) planeScopeEl.classList.remove('on');
+  document.body.classList.remove('aimScope');
 }

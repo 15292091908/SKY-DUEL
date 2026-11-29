@@ -2,30 +2,32 @@
 //
 // 玩法：与空战一致（歼灭五局三胜 / 死斗），双方都是地面坦克。
 //   一号武器：尾翼稳定脱壳穿甲弹（APFSDS）—— 出膛后弹托分离、弹体继续飞。
-//             v3.26 起**不再一击必杀**：按命中部位的装甲厚度判定击穿（见文件内「装甲结算」段），
-//             击穿后 26~40 伤害；履带/发动机打断动力，弹药架殉爆并波及周围。
+//             v3.32.9 起走**倍率制**（和其他四个模式统一）：伤害 = 40 × 部位倍率，
+//             车体 28 / 炮塔 13（正面 0 = 未击穿）/ 炮盾 24 / 履带 18 / 发动机 22 / 弹药箱 40；
+//             着角超过部位阈值则跳弹，履带/发动机击穿即瘫痪，弹药架殉爆并波及周围。
 //   二号武器：燃烧弹 —— 直接伤害很低，但命中点会持续燃烧；火焰不扣血，
 //             只让车体受热（装填变慢）并在观察窗前晃动时干扰瞄准。
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1572';
+import { scene, camera, effects, audio } from '../../core.js?v=1588';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1572';
+} from '../../state.js?v=1588';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1572';
-import { showPart, banner, setReticleVisible } from '../../hud.js?v=1572';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1572';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1572';
-import { TankBot } from './ai.js?v=1572';
+} from '../../combat.js?v=1588';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1588';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1588';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1588';
+import { TankBot } from './ai.js?v=1588';
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1588';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1572';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1572';
+} from './maps/farm.js?v=1588';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1588';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -46,11 +48,10 @@ export const DUEL = {
   apMass: 4.6,                // 弹芯质量（kg）
   apV0: 1670,                 // 炮口初速（m/s）
   apDragK: 5.36e-5,           // 有效空气阻力（1/m）：v(x)=v0·exp(-k·x)
-  /* v3.26 装甲模型：穿深随存速衰减（长杆弹 P ∝ √动能），与部位装甲比较。
-     420mm @1670m/s —— 780m 处约 403mm，足以打穿炮塔正面（330），
-     但斜着打（着角放大有效装甲）或打更厚的角度就会跳弹。 */
-  apPenP0: 420,               // 1670 m/s 时的穿深（mm RHA）
-  ricochetAngle: 72 * Math.PI / 180,   // 跳弹角
+  /* v3.32.9：**穿深制 → 倍率制**。装甲厚度 / 有效装甲 / 穿深比较全部删掉，
+     改成"每个部位一个倍率"（数据在 js/damage.js 的 TANK_MULT / TANK_RICOCHET）：
+     车体 0.70、炮塔 0.32（正面 60° 内 0 = 未击穿）、炮盾 0.60、履带 0.45、
+     发动机 0.55、弹药箱 1.00；着角超过部位阈值则跳弹（厚甲 46°，履带 84°）。 */
   woodEnergy: 2.0e6,          // 木材破碎比能（J/m³）
   coreR: 0.011,               // 弹芯半径（m）
   apCrater: [3.8, 1.15],      // 穿甲弹落地的弹坑（半径 / 深度）
@@ -59,13 +60,11 @@ export const DUEL = {
   heatRadius: 10,             // 多近算"被火烤到"
 };
 
-/* 炮口动能（穿深换算的基准）：P = P0 · √(ke/ke0) = P0 · v/v0 */
+/* 炮口动能（弹道 / 穿木的物理基准，不再参与伤害计算） */
 DUEL.apKe0 = 0.5 * DUEL.apMass * DUEL.apV0 * DUEL.apV0;
-/* 击穿后的伤害区间（车体 100 点装甲 → 3 发左右击毁）与特殊部位伤害 */
-DUEL.hitDmgMin = 26;
-DUEL.hitDmgMax = 40;
-DUEL.trackDmg = 18;          // 打断履带：伤害不高，但要命的是动不了
-DUEL.engineDmg = 24;         // 打坏发动机：同上
+/* v3.32.9：单发基础伤害 —— 所有部位伤害 = 这个值 × 部位倍率（js/damage.js 的 TANK_MULT）。
+   40 正好是房主侧 wd 的夹紧上限（1~40），改大也只会在联机时被夹回去。 */
+DUEL.shellDmg = 40;
 DUEL.blastR = 22;            // 弹药架殉爆：波及半径（m）
 DUEL.blastDmg = 62;          // 殉爆中心伤害（按距离衰减，边缘仍有 6 点）
 
@@ -91,7 +90,8 @@ export const MODE = {
   matchName: '坦克对决',
 
   groundBoth: true,            // 双方都是地面载具
-  /* v3.23 弹夹：坦克主炮 1 发（装填即"换弹"，由 apT/heatT 驱动，不额外计时），备弹无限 */
+  /* v3.35：坦克主炮 1 发（装填即"换弹"），只有一根炮管 ——
+     装填由共用的 tankReload 驱动，1/2 只改"下一发装什么"（tankNext），备弹无限 */
   magSize: 1,
   magReload: 0,
   groundHp: 100,
@@ -110,10 +110,9 @@ export const MODE = {
   /* v3.30：装甲损伤 —— 只作用于坦克，空中四模式不读这些钩子 */
   groundDisable: applyTankDamage,
   groundMobility: tankMobility,
-  /* v3.31：炮盾精确命中 → 固定扣 90 点装甲（不受 wd 的 1~40 夹紧影响） */
-  partFixedDmg: { '炮盾': 90 },
-  /* v3.32.1：击杀镜头文案（坦克不是高射机枪 / 不是"击落"） */
-  killcamWeapon: tankKillWeapon,
+  /* v3.32.9：坦克也走倍率系统 —— 房主结算与本地结算共用 js/damage.js 的 TANK_MULT */
+  partDamage: partDamageTank,
+  /* v3.32.1：击杀镜头文案（坦克不是"击落"） */
   killVerb: '击毁',
   /* v3.32.1：死斗重生点避开残骸与活车（残骸是实心盒，重生在里面会卡住） */
   groundRespawnPos: freeGroundSpawn,
@@ -125,8 +124,9 @@ export const MODE = {
   botFireGround,
   hud,
   zoomLabel: '观察窗',
-  /* 切换武器的播报：只报弹种，不解释"备弹无限"这类规则（v3.22 精简 HUD 文案） */
-  weaponSwitchText: (w) => (w === 'rocket' ? '切换：燃烧弹' : '切换：穿甲弹'),
+  /* 切换武器的播报：只报弹种，不解释"备弹无限"这类规则（v3.22 精简 HUD 文案）。
+     v3.35：炮管共用 —— 切换只决定"下一发装什么"，提示里说清楚。 */
+  weaponSwitchText: (w) => (w === 'rocket' ? '切换：燃烧弹（下一发）' : '切换：穿甲弹（下一发）'),
   hideWeaponHud: () => !!zoom,
 
   menu: {
@@ -146,6 +146,7 @@ export const MODE = {
   menuCleanup,
   tick: tickTank,
   roundReset,
+  respawnReset,
   sessionEnd,
   netEvent,
   spawnPractice,
@@ -331,15 +332,7 @@ function freeGroundSpawn(cur, team) {
   return base;
 }
 
-/* 击杀镜头里的致命武器：AP 命中的 part 是部位名（车体/炮塔/履带…），
-   燃烧弹与爆炸类有独立 part，按它们区分弹种。 */
-function tankKillWeapon(killer, hit) {
-  if (!hit) return '坦克炮';
-  if (hit.part === '殉爆') return '弹药殉爆';
-  if (hit.part === '爆炸') return '爆炸波及';
-  if (hit.part === '燃烧弹') return '燃烧弹';
-  return '穿甲弹';
-}
+/* 击杀镜头里的致命武器已不再显示（v3.32.2 只保留名字 + 阵营；撞击/环境死亡除外）。 */
 
 /* =====================================================================
    炮弹
@@ -586,21 +579,37 @@ function disName(code) {
   return '';
 }
 
+/* 炮塔正面判定（v3.32.9）：命中点落在炮塔中心前方 ±TANK_TURRET_FRONT_DEG 的扇形内 → 倍率 0。
+   正面是铸造厚甲（旧模型里 380mm），打上去只会弹开；侧面 / 后面仍按 0.32 结算。
+   pt = 实际弹着点（s.pos），part._w = 该车炮塔中心的世界坐标，unit.turretYaw = 炮塔世界朝向。 */
+function turretFrontHit(pt, part, unit) {
+  if (!pt || !part || !part._w || !unit) return false;
+  const yaw = unit.turretYaw || 0;
+  const dx = pt.x - part._w.x, dz = pt.z - part._w.z;
+  const l = Math.hypot(dx, dz);
+  if (l < 0.3) return true;                       // 正中炮塔中心，按正面算
+  const dot = (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / l;
+  return dot > Math.cos(TANK_TURRET_FRONT_DEG * Math.PI / 180);
+}
+
 function hitTankWithShell(s, hit) {
   const posArr = [hit.pos.x, hit.pos.y + 1.6, hit.pos.z];
-  /* 命中部位（v3.26）：部位决定装甲厚度与特殊效果，不再有"命中即击毁"。 */
+  /* 命中部位（v3.32.9）：部位只决定**伤害倍率**与特殊效果 —— 穿深 / 等效装甲那套已经删掉，
+     和其他四个模式完全一致：伤害 = 基础 40 × 部位倍率（表在 js/damage.js）。 */
   const part = hit.part || null;
   const partName = part ? part.name : '车体';
-  const armor = (part && part.armor) || 260;
   const effect = part ? part.effect : null;
+  const mult = (TANK_MULT[partName] === undefined) ? TANK_MULT['车体'] : TANK_MULT[partName];
 
   if (s.kind === 'ap') {
-    const obl = obliquity(s.pos, hit.pos, s.vel);
-    const eff = armor / Math.max(0.32, Math.cos(obl));      // 72° 时 cos≈0.31，夹一下避免爆炸
-    const pen = DUEL.apPenP0 * Math.sqrt(Math.max(0, s.ke) / DUEL.apKe0);
+    /* 两种"0 伤害"：
+       · 跳弹 —— 着角超过该部位阈值（炮塔 46° / 车体 64° / 履带 84°，厚甲更容易跳）
+       · 未击穿 —— 炮塔正面 ±60° 是铸造厚甲，倍率就是 0：想打炮塔得绕到侧面 */
+    const oblDeg = obliquity(s.pos, hit.pos, s.vel) * 180 / Math.PI;
+    const ricoDeg = (TANK_RICOCHET[partName] === undefined) ? 72 : TANK_RICOCHET[partName];
     let why = '';
-    if (obl > DUEL.ricochetAngle) why = '跳弹';
-    else if (pen < eff) why = '未击穿 · ' + partName;
+    if (oblDeg > ricoDeg) why = '跳弹';
+    else if (partName === '炮塔' && turretFrontHit(s.pos, part, hit.unit)) why = '未击穿 · 炮塔正面';
     if (why) {
       effects.sparks(s.pos, 0xffd9a0);
       effects.sparks(s.pos, 0xffffff);
@@ -612,14 +621,9 @@ function hitTankWithShell(s, hit) {
       return;
     }
 
-    /* 伤害：炮盾精确命中固定扣 90 点；履带/发动机伤害较低，但**一炮击穿就瘫痪**（v3.30）。
-       弹药箱只有这一发会把血打空时才殉爆。 */
-    const _track = (effect === 'trackL' || effect === 'trackR');
-    let dmg;
-    if (effect === 'turretJam') dmg = 90;
-    else if (_track) dmg = DUEL.trackDmg;
-    else if (effect === 'engine') dmg = DUEL.engineDmg;
-    else dmg = Math.round(DUEL.hitDmgMin + (DUEL.hitDmgMax - DUEL.hitDmgMin) * Math.min(1, (pen - eff) / 120));
+    /* 伤害 = 40 × 部位倍率：车体 28 / 炮塔 13 / 炮盾 24 / 履带 18 / 发动机 22 / 弹药箱 40。
+       履带、发动机仍是"击穿即瘫痪"，弹药箱只有这一发把血打空才殉爆。 */
+    const dmg = Math.max(1, Math.round(DUEL.shellDmg * mult));
 
     if (s.src === 'me') showPart('命中 ' + partName);
     effects.explosion(s.pos, 2.1);
@@ -656,11 +660,12 @@ function hitTankWithShell(s, hit) {
         }
       }
     } else if (iAmHost) {
-      hostSettleHit(s.src === 'bot' ? 'bot' : myPeerId, hit.id, partName, false, 0, posArr, s.fid, 1, dmg, effect || '');
+      /* ★ 传**基础伤害**（不是算好的 dmg）：房主会用 MODE.partDamage 再乘一次部位倍率 */
+      hostSettleHit(s.src === 'bot' ? 'bot' : myPeerId, hit.id, partName, false, 0, posArr, s.fid, 1, DUEL.shellDmg, effect || '');
     } else if (s.src === 'me') {
       netSendEventTo(hostPeerId, {
         t: 'hitRep', fid: s.fid, id: hit.id, part: partName, dmg: 0, p: posArr,
-        wd: dmg, dis: effect || '',
+        wd: DUEL.shellDmg, dis: effect || '',
       });
     }
     return;
@@ -741,18 +746,32 @@ function updateTankFires(dt) {
    旧版 roundReset/sessionEnd 只写 TANK_FIRES.clear() —— Map 空了，但每个火苗 Group
    还挂在 scene 上（且不再被 updateTankFires 驱动），于是地图上永久留着几簇不会灭的火。
    这里连带释放几何/材质，避免每局重开累积显存。 */
-function clearTankFires() {
-  for (const [, f] of TANK_FIRES) {
-    if (f.g) {
-      if (f.g.parent) f.g.parent.remove(f.g);
-      f.g.traverse((o) => {
-        if (!o.isMesh) return;
-        if (o.geometry) o.geometry.dispose();
-        if (o.material && o.material.dispose) o.material.dispose();
-      });
-    }
+function clearTankFire(id) {
+  const f = TANK_FIRES.get(id);
+  if (!f) return;
+  if (f.g) {
+    if (f.g.parent) f.g.parent.remove(f.g);
+    f.g.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.geometry) o.geometry.dispose();
+      if (o.material && o.material.dispose) o.material.dispose();
+    });
   }
-  TANK_FIRES.clear();
+  if (f.ent) f.ent.burning = 0;
+  TANK_FIRES.delete(id);
+}
+function clearTankFires() {
+  for (const id of [...TANK_FIRES.keys()]) clearTankFire(id);
+}
+
+/* v3.32.2：死斗单命重生。燃烧弹挂在本车上的火/受热状态必须随这一命一起清掉 ——
+   旧版只走 resetPartState（履带/发动机），TANK_FIRES 里的火 Group 跟着模型进下一命，
+   复活后车身还在烧、装填还持续变慢（用户反馈）。 */
+export function respawnReset(id) {
+  const rid = id || myPeerId;
+  clearTankFire(rid);
+  const ent = rid === myPeerId ? meAAGun : (aaguns[rid] && aaguns[rid].ent);
+  if (ent) { ent.burning = 0; ent.heat = 0; ent.tankReload = 0; ent.tankLoaded = 'mg'; ent.tankNext = 'mg'; ent.__jy = 0; ent.__jp = 0; }
 }
 
 /* =====================================================================
@@ -950,17 +969,17 @@ function handlePropHit(s, hit, pt) {
 export function fireGround(ent, weapon, ctx) {
   if (!ent || !ent.alive || STATE.roundOver) return;
   const heatK = 1 + TANK.heatReloadPenalty * (ent.heat || 0);
-  if (weapon === 'rocket') {
-    if (ent.heatT > 0) { ctx.setFireT(0.12); return; }
-    ent.heatT = TANK.heatReload * heatK;
-    fireShell(ent, 'heat', ctx);
-    ctx.setFireT(0.16);
-  } else {
-    if (ent.apT > 0) { ctx.setFireT(0.12); return; }
-    ent.apT = TANK.apReload * heatK;
-    fireShell(ent, 'ap', ctx);
-    ctx.setFireT(0.16);
-  }
+  /* v3.35：1/2 号共用一根炮管 —— 按 1/2 只改"下一发装什么"（tankNext），
+     炮膛里已经装好的那发（tankLoaded）照常打出去；装填计时也只有一套（tankReload）。
+     旧版 AP/HEAT 各自计时，打完 AP 立刻切 HEAT 可以白嫖一发，很不真实。 */
+  /* v3.36：装填中不能改"下一发" —— 1/2 在换弹时被 switchAAGunWeapon 拦掉；
+     这里再把"开火时写 next"放到装填检查之后，双保险。 */
+  if (ent.tankReload > 0) { ctx.setFireT(0.12); return; }
+  ent.tankNext = weapon === 'rocket' ? 'rocket' : 'mg';
+  const kind = ent.tankLoaded === 'rocket' ? 'heat' : 'ap';
+  ent.tankReload = (kind === 'heat' ? TANK.heatReload : TANK.apReload) * heatK;
+  fireShell(ent, kind, ctx);
+  ctx.setFireT(0.16);
   if (ctx.updateWeaponHud) ctx.updateWeaponHud();
   else updateWeaponHud();
 }
@@ -969,18 +988,15 @@ export function fireGround(ent, weapon, ctx) {
 export function botFireGround(ag, target, ent) {
   if (!ag || !ent || !ent.alive) return true;   // 消费回调：坦克没有机炮，不能掉到 fireGunAAGun
   if (STATE.roundOver) return true;
-  // AI 交替使用穿甲弹和燃烧弹：远距离穿甲，近距离先烧一发再补穿甲
+  // AI 交替使用穿甲弹和燃烧弹：远距离穿甲，近距离 35% 先烧一发
   const dist = target && target.plane ? ent.aagun.group.position.distanceTo(target.plane.group.position) : 9999;
   if (dist > 760) return true;
-  const useHeat = ent.heatT <= 0 && dist < 300 && Math.random() < 0.35;
-  if (useHeat) {
-    ent.heatT = TANK.heatReload * (1 + TANK.heatReloadPenalty * (ent.heat || 0));
-    fireShell(ent, 'heat', {}, 'bot', ag.team);
-    return true;
-  }
-  if (ent.apT > 0) return true;
-  ent.apT = TANK.apReload * (1 + TANK.heatReloadPenalty * (ent.heat || 0));
-  fireShell(ent, 'ap', {}, 'bot', ag.team);
+  if (ent.tankReload > 0) return true;          // 共用装填：一发没装完不能打第二发
+  /* 和玩家一样：这里选的是"下一发"，当前这发打的是炮膛里已经装好的 tankLoaded。 */
+  ent.tankNext = (dist < 300 && Math.random() < 0.35) ? 'rocket' : 'mg';
+  const kind = ent.tankLoaded === 'rocket' ? 'heat' : 'ap';
+  ent.tankReload = (kind === 'heat' ? TANK.heatReload : TANK.apReload) * (1 + TANK.heatReloadPenalty * (ent.heat || 0));
+  fireShell(ent, kind, {}, 'bot', ag.team);
   return true;
 }
 
@@ -1036,8 +1052,13 @@ export function tickTank(dt) {
   if (meAAGun) ents.push(meAAGun);
   for (const id in aaguns) if (aaguns[id].ent) ents.push(aaguns[id].ent);
   for (const ent of ents) {
-    ent.apT = Math.max(0, (ent.apT || 0) - dt);
-    ent.heatT = Math.max(0, (ent.heatT || 0) - dt);
+    /* v3.35：一根炮管一套装填 —— 共用 tankReload；装填完成才把"下一发"（tankNext）装上。
+       玩家按 1/2 只改 tankNext，炮膛里已装好的那发不受影响。 */
+    if (ent === meAAGun && ent.tankReload <= 0) ent.tankNext = aagunWeapon === 'rocket' ? 'rocket' : 'mg';
+    if (ent.tankReload > 0) {
+      ent.tankReload = Math.max(0, ent.tankReload - dt);
+      if (ent.tankReload <= 0) ent.tankLoaded = ent.tankNext || ent.tankLoaded;
+    }
     ent.burning = Math.max(0, (ent.burning || 0) - dt);
     if (ent.aagun && ent.aagun.guns && ent.aagun.guns.position.z !== 0) {
       ent.aagun.guns.position.z *= Math.max(0, 1 - dt * 7);
@@ -1163,12 +1184,7 @@ export function groundCamera(c) {
       camera.updateProjectionMatrix();
     }
   }
-  if (effects.shakeAmp > 0.005) {
-    const a = effects.shakeAmp * 0.9;
-    camera.position.x += (Math.random() - 0.5) * a;
-    camera.position.y += (Math.random() - 0.5) * a;
-    camera.position.z += (Math.random() - 0.5) * a;
-  }
+  if (effects) effects.applyShake(camera, dt);   // v3.32.8：统一震屏（只转镜头，视点不动 → 不穿模）
   return true;
 }
 
@@ -1214,61 +1230,59 @@ export function hud(ctx0) {
 let scopeEl = null;
 function ensureScopeUi() {
   if (scopeEl) return scopeEl;
+  ensureScopeSkin();
   const d = document.createElement('div');
   d.id = 'tankScope';
+  d.className = 'asBox';
+  d.style.setProperty('--sc', '#d6ead2');
   d.innerHTML = `
-    <div class="tsVig"></div>
-    <div class="tsRing"><i class="tsTick t1"></i><i class="tsTick t2"></i><i class="tsTick t3"></i><i class="tsTick t4"></i>
-      <div class="tsCrossH"></div><div class="tsCrossV"></div><div class="tsDot"></div></div>
-    <div class="tsTop"><b>125mm</b> · 车长观察镜</div>
-    <div class="tsRec"><i></i><span id="tsRecTxt">APFSDS</span></div>
-    <div class="tsReload"><i id="tsReloadFill"></i></div>
-    <div class="tsHeat">车体温度 <b id="tsHeatVal">0%</b></div>
-    <div class="tsWarn" id="tsWarn"></div>
-    <div class="tsHint">右键退出 · 左键开火</div>`;
+    <div class="asVig"></div>
+    <div class="asGlare"></div>
+    <div class="asRing">
+      <div class="tkRet"><i class="tkTick t1"></i><i class="tkTick t2"></i><i class="tkTick t3"></i><i class="tkTick t4"></i>
+        <div class="tkH"></div><div class="tkV"></div><div class="tkDot"></div></div>
+    </div>
+    <div class="asTop"><b>125mm</b> · 车长观察镜<em>COMMANDER SIGHT</em></div>
+    <div class="asStat"><i></i><span id="tsStat">火控 · APFSDS</span></div>
+    <div class="asData">
+      <div class="c"><em class="lb">仰角</em><b><span id="tsPitch">0</span><i>°</i></b></div>
+      <div class="c"><em class="lb">车温</em><b><span id="tsHeatVal">0</span><i>%</i></b></div>
+    </div>
+    <div class="asAmmo"><span id="tsAmmoName">穿甲弹</span><b id="tsAmmoNum">1</b><i>/ ∞</i></div>
+    <div class="asReload"><i id="tsReloadFill"></i></div>
+    <div class="asWarn" id="tsWarn"></div>
+    <div class="asHint">右键 收起瞄准镜 · 左键 开火</div>`;
+  /* 只有"分划"是坦克自己的（车长镜的圆环+十字+刻度），外框用 js/hud.js 的统一皮肤 */
   const st = document.createElement('style');
   st.textContent = `
-  #tankScope{position:fixed;inset:0;z-index:44;pointer-events:none;display:none;
-    font-family:"Noto Sans SC","PingFang SC",system-ui,sans-serif;color:#d8ead9}
-  #tankScope.on{display:block}
-  #tankScope .tsVig{position:absolute;inset:0;background:
-    radial-gradient(ellipse at center, rgba(0,0,0,0) 34%, rgba(4,10,6,.42) 66%, rgba(2,6,3,.86) 100%)}
-  #tankScope .tsRing{position:absolute;left:50%;top:50%;width:min(62vh,62vw);height:min(62vh,62vw);
+  #tankScope .tkRet{position:absolute;left:50%;top:50%;width:74%;height:74%;
     transform:translate(-50%,-50%);border:1.5px solid rgba(180,230,170,.45);border-radius:50%;
     box-shadow:0 0 0 1px rgba(0,0,0,.35) inset,0 0 26px rgba(120,220,120,.10)}
-  #tankScope .tsRing::before{content:"";position:absolute;left:50%;top:50%;width:34%;height:34%;
+  #tankScope .tkRet::before{content:"";position:absolute;left:50%;top:50%;width:34%;height:34%;
     transform:translate(-50%,-50%);border:1px solid rgba(180,230,170,.30);border-radius:50%}
-  #tankScope .tsCrossH{position:absolute;left:8%;right:8%;top:50%;height:1px;background:rgba(190,235,180,.42)}
-  #tankScope .tsCrossV{position:absolute;top:8%;bottom:8%;left:50%;width:1px;background:rgba(190,235,180,.42)}
-  #tankScope .tsDot{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;
+  #tankScope .tkH{position:absolute;left:8%;right:8%;top:50%;height:1px;background:rgba(190,235,180,.42)}
+  #tankScope .tkV{position:absolute;top:8%;bottom:8%;left:50%;width:1px;background:rgba(190,235,180,.42)}
+  #tankScope .tkDot{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;
     background:#c9f5bf;border-radius:50%;box-shadow:0 0 8px rgba(180,255,170,.8)}
-  #tankScope .tsTick{position:absolute;width:1px;height:14px;background:rgba(190,235,180,.5);left:50%}
+  #tankScope .tkTick{position:absolute;width:1px;height:14px;background:rgba(190,235,180,.5);left:50%}
   #tankScope .t1{top:-1px} #tankScope .t2{bottom:-1px}
   #tankScope .t3{top:50%;left:0;transform:rotate(90deg)} #tankScope .t4{top:50%;right:0;left:auto;transform:rotate(90deg)}
-  #tankScope .tsTop{position:absolute;left:28px;top:24px;font:600 13px/1.5 inherit;letter-spacing:.04em;
-    color:#cfe8c8;text-shadow:0 1px 6px #000}
-  #tankScope .tsTop b{color:#f0ffe8}
-  #tankScope .tsAlt{opacity:.6;font-weight:400;font-size:11px}
-  #tankScope .tsRec{position:absolute;right:30px;top:56px;font:700 12px/1 inherit;letter-spacing:.12em;
-    color:#ffcf7a;text-shadow:0 1px 8px #000;display:flex;align-items:center;gap:7px}
-  #tankScope .tsRec i{width:7px;height:7px;border-radius:50%;background:#ff5a3c;box-shadow:0 0 8px #ff5a3c;display:block}
-  #tankScope .tsReload{position:absolute;left:30px;bottom:26px;width:180px;height:4px;border-radius:2px;
-    background:rgba(10,20,12,.55);border:1px solid rgba(180,230,170,.25);overflow:hidden}
-  #tankScope .tsReload i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#8ad06f,#d6f5a8)}
-  #tankScope .tsHeat{position:absolute;right:30px;bottom:26px;font:500 11px/1 inherit;color:#cfe8c8;opacity:.85}
-  #tankScope .tsHeat b{color:#ffd08a;font-weight:700}
-  #tankScope .tsWarn{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);
+  #tankScope .asWarn{position:absolute;left:50%;bottom:92px;transform:translateX(-50%);
     font:700 13px/1 inherit;letter-spacing:.08em;color:#ff9a5a;text-shadow:0 0 14px #ff5a1a;display:none}
-  #tankScope .tsWarn.on{display:block;animation:tsBlink 1.1s infinite}
+  #tankScope .asWarn.on{display:block;animation:tsBlink 1.1s infinite}
   @keyframes tsBlink{0%,100%{opacity:.35}50%{opacity:1}}
-  #tankScope .tsHint{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);
-    font:500 11px/1 inherit;color:#cfe8c8;opacity:.55}
-  #tankScope.hot .tsVig{background:
-    radial-gradient(ellipse at center, rgba(0,0,0,0) 26%, rgba(60,18,4,.42) 62%, rgba(40,10,2,.88) 100%)}
-  #tankScope.hot .tsRing{border-color:rgba(255,170,90,.5);box-shadow:0 0 34px rgba(255,110,40,.16)}
+  #tankScope.hot .asVig{background:
+    radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 26%,rgba(60,18,4,.42) 60%,rgba(40,10,2,.92) 100%)}
+  #tankScope.hot .tkRet{border-color:rgba(255,170,90,.5);box-shadow:0 0 34px rgba(255,110,40,.16)}
   `;
   document.head.appendChild(st);
   document.body.appendChild(d);
+  /* 右下角键位提示改成坦克专用的（开镜时由 body.aimScope 收起，退出后照常显示）。
+     每场开始 loop.js 的 sd-match-start 会把它还原成默认文案，不用自己回收。 */
+  const zt = document.getElementById('zoomTip');
+  if (zt) zt.innerHTML = '左键 开火 · 右键 观察窗 · W/S 前进后退 · A/D 转向 · 1/2 换弹 · F 战绩';
+  /* 坦克的装填是常驻读条（不是"打空才换弹"），所以这条进度条一直显示 */
+  const rb = d.querySelector('.asReload'); if (rb) rb.classList.add('on');
   scopeEl = d;
   return d;
 }
@@ -1279,38 +1293,38 @@ function updateScopeUi() {
   const on = alive && zoom;
   el.classList.toggle('on', !!on);
   el.classList.toggle('hot', !!(on && meAAGun && meAAGun.heat > 0.3));
-  const ch = document.getElementById('crosshair');
-  if (ch) ch.style.display = (alive && !on) ? '' : 'none';
-  const pr = document.getElementById('planeReticle');
-  if (pr && meAAGun) pr.style.display = (alive && !on) ? '' : 'none';
-  /* 开镜时把普通 HUD 收起来：左下角装甲面板 / 底部武器条会和观察窗的
-     装填条、温度读数叠在一起（实测很难看）。炮塔键位提示在坦克模式永远不适用。 */
-  const st = document.getElementById('stats');
-  if (st) st.style.display = on ? 'none' : '';
-  const wh = document.getElementById('weaponHud');
-  if (wh && on) wh.style.display = 'none';
-  const av = document.getElementById('altVal');
-  if (av && av.parentElement) av.parentElement.style.display = 'none';
-  const zt = document.getElementById('zoomTip');
-  if (zt) {
-    zt.style.display = 'none';
-    zt.innerHTML = '左键 开火 · 右键 观察窗 · W/S 前进后退 · A/D 转向 · 1/2 换弹 · F 战绩';
-  }
+  /* 开镜时把普通 HUD 收起来（body.aimScope 由 hud.js 的皮肤 CSS 统一处理）。
+     观察窗自带分划，两个常规准星必须让位 —— 用 hud.js 的统一入口，不写内联 display。 */
+  document.body.classList.toggle('aimScope', !!on);
+  setReticleVisible(!on);
 
   if (!on || !meAAGun) return;
   const heatK = 1 + TANK.heatReloadPenalty * (meAAGun.heat || 0);
-  const max = aagunWeapon === 'rocket' ? TANK.heatReload * heatK : TANK.apReload * heatK;
-  const left = aagunWeapon === 'rocket' ? (meAAGun.heatT || 0) : (meAAGun.apT || 0);
+  /* v3.35：观察窗显示的是炮膛里**实际装着**的弹种与共用装填计时；
+     玩家按 1/2 选的下一发在"火控"行用 → 标出来。 */
+  const lk = meAAGun.tankLoaded === 'rocket' ? 'rocket' : 'mg';
+  const max = (lk === 'rocket' ? TANK.heatReload : TANK.apReload) * heatK;
+  const left = meAAGun.tankReload || 0;
   const fill = document.getElementById('tsReloadFill');
   if (fill) fill.style.width = Math.max(0, Math.min(100, (1 - left / max) * 100)) + '%';
   const hv = document.getElementById('tsHeatVal');
-  if (hv) hv.textContent = Math.round((meAAGun.heat || 0) * 100) + '%';
-  const rt = document.getElementById('tsRecTxt');
-  if (rt) rt.textContent = aagunWeapon === 'rocket' ? 'HEAT · 燃烧弹' : 'APFSDS · 穿甲弹';
+  if (hv) hv.textContent = Math.round((meAAGun.heat || 0) * 100);
+  const pv = document.getElementById('tsPitch');
+  if (pv) pv.textContent = Math.round((meAAGun.turretPitch || 0) * 180 / Math.PI);
+  const stt = document.getElementById('tsStat');
+  if (stt) {
+    stt.textContent = lk === 'rocket' ? '火控 · HEAT' : '火控 · APFSDS';
+    const sel = aagunWeapon === 'rocket' ? 'rocket' : 'mg';
+    if (sel !== lk) stt.textContent += ' → ' + (sel === 'rocket' ? 'HEAT' : 'APFSDS');
+  }
+  const an = document.getElementById('tsAmmoName');
+  if (an) an.textContent = lk === 'rocket' ? '燃烧弹' : '穿甲弹';
+  const num = document.getElementById('tsAmmoNum');
+  if (num) num.textContent = left > 0.05 ? '0' : '1';   // 装填中 0 / 就绪 1
   const warn = document.getElementById('tsWarn');
   if (warn) {
     const hot = meAAGun.heat > 0.3;
-    warn.textContent = hot ? '车体过热' : '';
+    warn.textContent = hot ? '车体过热 · 装填变慢' : '';
     warn.classList.toggle('on', hot);
   }
 }
@@ -1323,7 +1337,8 @@ export function debugState() {
     wrecks: WRECKS.length,
     shells: SHELLS.length,
     shell0: SHELLS[0] ? { x: +SHELLS[0].pos.x.toFixed(2), y: +SHELLS[0].pos.y.toFixed(2), z: +SHELLS[0].pos.z.toFixed(2), d: +SHELLS[0].dist.toFixed(1), pierced: SHELLS[0].pierced } : null,
-    apT: meAAGun ? +meAAGun.apT.toFixed(2) : null,
+    tankReload: meAAGun ? +(+meAAGun.tankReload || 0).toFixed(2) : null,
+    tankLoaded: meAAGun ? meAAGun.tankLoaded : null,
     pos: myAAGun ? myAAGun.group.position.toArray().map(n => +n.toFixed(2)) : null,
     yaw: meAAGun ? +meAAGun.turretYaw.toFixed(3) : null,
     pitch: meAAGun ? +meAAGun.turretPitch.toFixed(3) : null,
@@ -1443,9 +1458,9 @@ export function roundReset() {
   /* 清"失去动力"：新回合（含死斗重生）所有车必须能动 */
   for (const id in aaguns) {
     const e = aaguns[id].ent;
-    if (e) { e.apT = 0; e.heatT = 0; e.heat = 0; e.burning = 0; e.__jy = 0; e.__jp = 0; e.immobilized = null; e.trackL = false; e.trackR = false; e.engOut = false; e.turretJammed = false; e.__lockYaw = undefined; }
+    if (e) { e.tankReload = 0; e.tankLoaded = 'mg'; e.tankNext = 'mg'; e.heat = 0; e.burning = 0; e.__jy = 0; e.__jp = 0; e.immobilized = null; e.trackL = false; e.trackR = false; e.engOut = false; e.turretJammed = false; e.__lockYaw = undefined; }
   }
-  if (meAAGun) { meAAGun.apT = 0; meAAGun.heatT = 0; meAAGun.heat = 0; meAAGun.burning = 0; meAAGun.__jy = 0; meAAGun.__jp = 0; meAAGun.immobilized = null; meAAGun.trackL = false; meAAGun.trackR = false; meAAGun.engOut = false; meAAGun.turretJammed = false; meAAGun.__lockYaw = undefined; }
+  if (meAAGun) { meAAGun.tankReload = 0; meAAGun.tankLoaded = 'mg'; meAAGun.tankNext = 'mg'; meAAGun.heat = 0; meAAGun.burning = 0; meAAGun.__jy = 0; meAAGun.__jp = 0; meAAGun.immobilized = null; meAAGun.trackL = false; meAAGun.trackR = false; meAAGun.engOut = false; meAAGun.turretJammed = false; meAAGun.__lockYaw = undefined; }
   seenEvt = new Set();
   setScopeViewmodelVisible(false);
   updateScopeUi();
@@ -1456,6 +1471,7 @@ export function roundReset() {
    而 menuCleanup() 会在 backToMenu 隐藏武器条**之后**再调一次 sessionEnd —— 结果一局打完回大厅，
    底部一直挂着「🎯 穿甲弹 [1/2 切换]」消不掉（v3.23.1 修）。 */
 function restoreHudDom() {
+  document.body.classList.remove('aimScope');   // v3.32.6：开镜收起 HUD 改走 body 类，退出统一还原
   const st = document.getElementById('stats'); if (st) st.style.display = '';
   const av = document.getElementById('altVal'); if (av && av.parentElement) av.parentElement.style.display = '';
   const zt = document.getElementById('zoomTip');

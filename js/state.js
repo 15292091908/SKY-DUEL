@@ -5,7 +5,7 @@
 // 这样拆分无需大规模改写引用，显著降低回归风险。
 
 /* ---------- 容器（直接改属性/增删键，无需求 setter） ---------- */
-import { makePeerId } from './net.js?v=1572';
+import { makePeerId } from './net.js?v=1588';
 
 // 本机玩家 ID（全生命周期不变，故用 const 导出）
 export const myPeerId = makePeerId();
@@ -49,11 +49,18 @@ export let killCount = 0;
 export let aagunWeapon = 'mg';
 export let rocketAmmo = 1;
 export let planeWeapon = 'gun';
-export let heAmmo = 30;
+export let heAmmo = 30;       // 历史字段（v3.34 起 AI 与玩家同吃 HE_MAG 弹夹，不再单独消耗它）
 /* v3.23 弹夹：magAmmo = 当前弹夹剩余，magReload = 换弹剩余秒数（>0 时不能开火）。
-   备弹恒为无限（显示成 ∞）；火箭弹/航空炸弹/高爆子弹这类特殊弹仍走各自的有限数量。 */
+   备弹恒为无限（显示成 ∞）；火箭弹/航空炸弹这类特殊弹仍走各自的有限数量
+   （高爆子弹自 v3.32.3 起也是弹夹武器：30 发 + 备弹 ∞）。 */
 export let magAmmo = 100;
 export let magReload = 0;
+/* v3.35：弹夹里**实际装着**的弹种（'gun'/'he'/'shot'；坦克用 'mg'/'rocket'）。
+   和「玩家选中的武器」分开：共用一根枪管的 1/2 号武器（飞机 普通↔高爆、坦克 穿甲↔燃烧）
+   切换时只改"打空后装填什么"，当前弹夹/炮膛里的弹种与余弹保持不变 —— 由本字段记录。
+   HUD 的武器名、开火伤害类型都读它，而不是读 planeWeapon/aagunWeapon。 */
+export let magLoaded = 'gun';
+export function setMagLoaded(v) { magLoaded = v; }
 /* v3.24：多弹夹武器的分仓（直升机对决：机炮 100 / 双管霰弹 6）。
    只在切换武器时读写；换回合、重生时由 match/combat 调 clearMagSwap() 清空，保证新一局满夹。 */
 export let magSwap = Object.create(null);

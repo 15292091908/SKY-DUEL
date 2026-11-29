@@ -191,30 +191,31 @@ export function buildTank(color) {
   group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
 
   /* ---------- 6. 弱点判定球 ---------- */
-  /* 命中部位（v3.30）：每个部位带**装甲厚度**与损伤类型 —— 穿甲弹按「实际穿深 vs 有效装甲」判定。
+  /* 命中部位（v3.32.9）：这里只保留**位置 / 半径 / 损伤类型**，
+     伤害倍率与跳弹角全部在 js/damage.js 的 TANK_MULT / TANK_RICOCHET 里（穿深/装甲厚度已删）。
      数组顺序 = 判定优先级：细部位先判，最后才落到车体大球。
-       · 左 / 右履带（各两段）：45mm —— 击穿 = 该侧履带断裂（速度减半、不能朝该侧转）
-       · 发动机（车体后部）：75mm —— 击穿 = 熄火，整车不能移动
-       · 弹药箱（炮塔尾舱）：120mm —— 只有致命那一发才殉爆（22m 范围伤害）
-       · 炮塔：380mm（正面最厚：30° 着角就开始跳弹）
-       · 车体：260mm
-     左右履带用**不同的名字**（左履带/右履带），房主结算时才能分辨断的是哪一侧；
-     着角会放大有效装甲（armor / cos 着角），所以侧后与近垂直入射才是正确打法。 */
+       · 左 / 右履带（各两段）：击穿 = 该侧履带断裂（速度减半、不能朝该侧转）
+       · 发动机（车体后部）：击穿 = 熄火，整车不能移动
+       · 弹药箱（炮塔尾舱）：只有致命那一发才殉爆（22m 范围伤害）
+       · 炮盾（炮塔正面 0.30m 精确点）：击穿 = 炮塔卡死
+       · 炮塔：正面 ±60° 倍率 0（未击穿），侧面/后面 0.32
+       · 车体：兜底部位，0.70
+     左右履带用**不同的名字**（左履带/右履带），房主结算时才能分辨断的是哪一侧。 */
   const weakPoints = [
-    { name: '左履带', part: 'track', offset: new THREE.Vector3(-1.55, 0.45, -1.25), r: 0.85, armor: 45, effect: 'trackL', _w: new THREE.Vector3() },
-    { name: '左履带', part: 'track', offset: new THREE.Vector3(-1.55, 0.45, 1.25), r: 0.85, armor: 45, effect: 'trackL', _w: new THREE.Vector3() },
-    { name: '右履带', part: 'track', offset: new THREE.Vector3(1.55, 0.45, -1.25), r: 0.85, armor: 45, effect: 'trackR', _w: new THREE.Vector3() },
-    { name: '右履带', part: 'track', offset: new THREE.Vector3(1.55, 0.45, 1.25), r: 0.85, armor: 45, effect: 'trackR', _w: new THREE.Vector3() },
-    { name: '发动机', part: 'engine', offset: new THREE.Vector3(0, 1.45, 2.55), r: 0.95, armor: 75, effect: 'engine', _w: new THREE.Vector3() },
-    { name: '弹药箱', part: 'ammo', offset: new THREE.Vector3(0, 2.90, 2.05), r: 1.15, armor: 120, effect: 'ammo', onTurret: true, _w: new THREE.Vector3() },
+    { name: '左履带', part: 'track', offset: new THREE.Vector3(-1.55, 0.45, -1.25), r: 0.85, effect: 'trackL', _w: new THREE.Vector3() },
+    { name: '左履带', part: 'track', offset: new THREE.Vector3(-1.55, 0.45, 1.25), r: 0.85, effect: 'trackL', _w: new THREE.Vector3() },
+    { name: '右履带', part: 'track', offset: new THREE.Vector3(1.55, 0.45, -1.25), r: 0.85, effect: 'trackR', _w: new THREE.Vector3() },
+    { name: '右履带', part: 'track', offset: new THREE.Vector3(1.55, 0.45, 1.25), r: 0.85, effect: 'trackR', _w: new THREE.Vector3() },
+    { name: '发动机', part: 'engine', offset: new THREE.Vector3(0, 1.45, 2.55), r: 0.95, effect: 'engine', _w: new THREE.Vector3() },
+    { name: '弹药箱', part: 'ammo', offset: new THREE.Vector3(0, 2.90, 2.05), r: 1.15, effect: 'ammo', onTurret: true, _w: new THREE.Vector3() },
     /* v3.31：炮盾中心 / 炮管根部 —— 只有 0.30m 半径的精确点。
        位置在炮塔正前方防盾外缘（比炮塔大球凸出约 0.2m），正面精确瞄准才会被它先接住；
-       AP 击穿后固定扣 90 点装甲，存活则炮塔卡死（不能旋转/俯仰，但仍可朝当前方向开火）。 */
-    { name: '炮盾', part: 'mantlet', offset: new THREE.Vector3(0, 2.78, -1.18), r: 0.30, armor: 120, effect: 'turretJam', onTurret: true, _w: new THREE.Vector3() },
-    { name: '炮塔', part: 'turret', offset: new THREE.Vector3(0, 3.20, 0.10), r: 1.45, armor: 380, _w: new THREE.Vector3() },
+       打穿后按 0.60 倍率（24 点）结算，存活则炮塔卡死（不能旋转/俯仰，但仍可朝当前方向开火）。 */
+    { name: '炮盾', part: 'mantlet', offset: new THREE.Vector3(0, 2.78, -1.18), r: 0.30, effect: 'turretJam', onTurret: true, _w: new THREE.Vector3() },
+    { name: '炮塔', part: 'turret', offset: new THREE.Vector3(0, 3.20, 0.10), r: 1.45, _w: new THREE.Vector3() },
     /* 车体是"兜底"部位：它的大球会包住其它小部位，所以不参加"最近命中"竞争，
        只有其它部位都没命中时才按车体算（否则侧面/后方的任何一发都会被它抢先）。 */
-    { name: '车体', part: 'body', offset: new THREE.Vector3(0, 1.45, 0), r: 3.05, armor: 260, fallback: true, _w: new THREE.Vector3() },
+    { name: '车体', part: 'body', offset: new THREE.Vector3(0, 1.45, 0), r: 3.05, fallback: true, _w: new THREE.Vector3() },
   ];
 
   return { group, mesh, turret, guns, weakPoints, gunMuzzles, scopeEye, barrelTipY: 2.74 };
@@ -244,7 +245,7 @@ export function buildScopeViewmodel() {
   return g;
 }
 
-// 构造坦克实体（引擎把它当"地面载具"用；apT/heatT 是本模式自己的状态）
+// 构造坦克实体（引擎把它当"地面载具"用；tankLoaded/tankNext/tankReload 是本模式自己的状态）
 export function makeTank(tank) {
   return {
     aagun: tank, bodyYaw: 0, turretYaw: 0, turretPitch: 0.02,
@@ -252,8 +253,11 @@ export function makeTank(tank) {
     hp: 100, alive: true,
     /* v3.30 装甲损伤：一炮击穿即瘫痪，本回合不恢复（回合重置 / 重生时清零） */
     trackL: false, trackR: false, engOut: false, turretJammed: false, immobilized: null,
-    apT: 0,            // 穿甲弹装填剩余（秒）
-    heatT: 0,          // 燃烧弹装填剩余
+    /* v3.35：一根炮管，一套装填。tankLoaded = 炮膛里实际装的弹种（'mg' 穿甲 / 'rocket' 燃烧），
+       tankNext = 玩家按 1/2 选的"下一发"，装填完成才换上；tankReload = 共用的装填剩余秒数。 */
+    tankLoaded: 'mg',
+    tankNext: 'mg',
+    tankReload: 0,
     heat: 0,           // 车体受热 0~1（影响装填与瞄准）
     burned: 0,         // 本车被点燃的剩余时间
   };

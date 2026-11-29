@@ -36,7 +36,7 @@ const MIME = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
   '.xml': 'application/xml; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
-  '.apk': 'application/vnd.android.package-archive', '.woff2': 'font/woff2',
+  '.woff2': 'font/woff2',
 };
 
 function json(res, obj, code) {

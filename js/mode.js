@@ -16,8 +16,8 @@
 //
 // 加载：loadMode(id) → 清单里按 id 找到目录 → 并行 import index.js / maps.js / net.js
 //       → 与 mode.json 合并成一个 MODE 描述符（meta 优先）→ 注入该模式的大厅皮肤 lobby.css。
-import { gamemode } from './state.js?v=1572';
-import { registerMap } from './world/index.js?v=1572';
+import { gamemode } from './state.js?v=1588';
+import { registerMap } from './world/index.js?v=1588';
 
 const V = new URL(import.meta.url).search;          // 与静态 import 共用同一个 ?v=
 let manifestPromise = null;
@@ -71,9 +71,6 @@ function applyLobbyCss(meta, base) {
   if (link.href !== href) link.href = href;
   const menu = document.getElementById('menu');
   if (menu) menu.dataset.mode = meta.id;             // CSS 作用域：#menu[data-mode="heli"]
-  // 安卓：记住当前玩法 → 键位编辑器按 飞机/防空车/直升机 三套分别读写；切模式立即换键位
-  try { localStorage.setItem('sd_mode', meta.id); } catch (e) {}
-  if (typeof window !== 'undefined' && typeof window.__sdApplyLayout === 'function') window.__sdApplyLayout();
 }
 
 /* ---------- 加载模式包 ---------- */

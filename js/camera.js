@@ -2,12 +2,12 @@
 // 菜单轨道视角 / 防空车炮塔视角（准星=弹道）/ 飞机视角（视角领先 + 飞机追赶）/ 死亡观战轨道。
 // 视角状态 aimYaw/aimPitch/zoom 存于 state.js（输入层写、本模块读）。
 import * as THREE from 'three';
-import { STATE, me, myPlane, myAAGun, meAAGun, meIsAAGun, aimYaw, aimPitch, zoom, planeWeapon, aagunWeapon } from './state.js?v=1572';
-import { modeField, modeDef } from './mode.js?v=1572';
-import { camera, effects } from './core.js?v=1572';
-import { menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1572';
-import { spec, specTargetObj } from './spectate.js?v=1572';
-import { deathPos } from './loop.js?v=1572';   // 坠机点（loop.js 持有）
+import { STATE, me, myPlane, myAAGun, meAAGun, meIsAAGun, aimYaw, aimPitch, zoom, planeWeapon, aagunWeapon } from './state.js?v=1588';
+import { modeField, modeDef } from './mode.js?v=1588';
+import { camera, effects } from './core.js?v=1588';
+import { menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1588';
+import { spec, specTargetObj } from './spectate.js?v=1588';
+import { deathPos } from './loop.js?v=1588';   // 坠机点（loop.js 持有）
 
 const _camPos = new THREE.Vector3(), _look = new THREE.Vector3();
 const _viewE = new THREE.Euler(), _viewDir = new THREE.Vector3();
@@ -48,19 +48,32 @@ export function updateCamera(dt) {
     if (meAAGun.alive) {
       _viewE.set(meAAGun.turretPitch, meAAGun.turretYaw, 0, 'YXZ');
       _viewDir.set(0, 0, -1).applyEuler(_viewE);
-      const dist = zoom ? 10 : 16;
-      // 瞄准参考点：炮塔顶部（车中心上方 3m）
-      _camPos.copy(myAAGun.group.position);
-      _camPos.y += 3.0;
-      const refY = _camPos.y;
-      _camPos.addScaledVector(_viewDir, -dist);
-      _camPos.y = refY + 3.4;
-      if (_camPos.y < 3.5) _camPos.y = 3.5;
-      camera.position.lerp(_camPos, 1 - Math.exp(-8 * dt));
-      _look.copy(myAAGun.group.position);
-      _look.y = refY + 3.4;
-      _look.addScaledVector(_viewDir, 70);
-      camera.lookAt(_look);
+      if (zoom) {
+        /* v3.32.6：右键开镜 = 高炮指挥镜（和坦克观察窗同一类）。
+           视点放在炮塔顶部光学镜位（雷达盘前方，避开天线与炮盾），
+           朝炮塔方向看 260m —— 屏幕中心就是弹道，分划见 js/aagun.js 的 updateAAGunScope。 */
+        myAAGun.group.updateMatrixWorld(true);
+        const tr = myAAGun.turret;
+        if (tr && tr.matrixWorld) _camPos.set(0, 1.72, -1.15).applyMatrix4(tr.matrixWorld);
+        else _camPos.copy(myAAGun.group.position).setY(myAAGun.group.position.y + 3.9);
+        camera.position.copy(_camPos);            // 镜内不做跟随缓动：抖动会让分划"漂"
+        camera.up.set(0, 1, 0);
+        _look.copy(_camPos).addScaledVector(_viewDir, 260);
+        camera.lookAt(_look);
+      } else {
+        // 瞄准参考点：炮塔顶部（车中心上方 3m）
+        _camPos.copy(myAAGun.group.position);
+        _camPos.y += 3.0;
+        const refY = _camPos.y;
+        _camPos.addScaledVector(_viewDir, -16);
+        _camPos.y = refY + 3.4;
+        if (_camPos.y < 3.5) _camPos.y = 3.5;
+        camera.position.lerp(_camPos, 1 - Math.exp(-8 * dt));
+        _look.copy(myAAGun.group.position);
+        _look.y = refY + 3.4;
+        _look.addScaledVector(_viewDir, 70);
+        camera.lookAt(_look);
+      }
     } else {
       // 死亡：多人观战轨道跟随存活单位；无目标兜底坠机点固定视角
       const st = specTargetObj();
@@ -81,11 +94,25 @@ export function updateCamera(dt) {
     // 视角方向 = 飞机朝向 + aim偏移（鼠标快转时视角先转，飞机再追）
     _viewE.set(me.pitch + aimPitch, me.yaw + aimYaw, 0, 'YXZ');
     _viewDir.set(0, 0, -1).applyEuler(_viewE);
-    const dist = zoom ? 9.5 : 13.5, h = zoom ? 2.1 : 3.6;
-    _camPos.copy(myPlane.group.position).addScaledVector(_viewDir, -dist); _camPos.y += h;
-    camera.position.lerp(_camPos, 1 - Math.exp(-11 * dt));
-    _look.copy(myPlane.group.position).addScaledVector(_viewDir, 42); _look.y += 2;
-    camera.lookAt(_look);
+    if (zoom) {
+      /* v3.32.6：右键开镜 = 机炮瞄准镜（座舱视点）。
+         视线严格沿「机头 + 瞄准偏移」= 机炮弹道方向，屏幕中心即落点；
+         视点压在座舱盖上方、机头之后 —— 画面下缘能看到机头，螺旋桨照常可见（用户要求保留，
+         转起来反而更像真的趴在瞄准具后面）。
+         不做位置缓动：镜内抖动会让分划和弹道看起来"贴不住"。 */
+      myPlane.group.updateMatrixWorld(true);
+      _camPos.set(0, 1.40, 1.45).applyMatrix4(myPlane.group.matrixWorld);
+      camera.position.copy(_camPos);
+      camera.up.set(0, 1, 0);
+      _look.copy(_camPos).addScaledVector(_viewDir, 300);
+      camera.lookAt(_look);
+    } else {
+      const dist = 13.5, h = 3.6;
+      _camPos.copy(myPlane.group.position).addScaledVector(_viewDir, -dist); _camPos.y += h;
+      camera.position.lerp(_camPos, 1 - Math.exp(-11 * dt));
+      _look.copy(myPlane.group.position).addScaledVector(_viewDir, 42); _look.y += 2;
+      camera.lookAt(_look);
+    }
   } else {
     // 死亡：清掉直升机镜头 HUD（枪镜/投弹框），进入观战
     const _hcu = document.getElementById('heliCamUi');
@@ -109,11 +136,11 @@ export function updateCamera(dt) {
       camera.lookAt(_look);
     }
   }
-  const targetFov = zoom ? 32 : 70;
+  /* 开镜视场：飞机（机炮瞄准镜）32°（与旧版开镜倍率一致）、防空车（高炮指挥镜）20° —— 都靠"望远镜效应"给足倍率，
+     又不会窄到看不见目标机动。直升机 / 坦克有自己的 camera 钩子，在函数开头就 return 了，不走这里。 */
+  const targetFov = !zoom ? 70 : (meIsAAGun ? 20 : 32);
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
-  if (effects.shakeAmp > 0.005) {
-    camera.position.x += (Math.random() - 0.5) * effects.shakeAmp * 0.9;
-    camera.position.y += (Math.random() - 0.5) * effects.shakeAmp * 0.9;
-    camera.position.z += (Math.random() - 0.5) * effects.shakeAmp * 0.9;
-  }
+  /* 震屏（v3.32.8）：只转镜头不平移视点 —— 位置抖动会把镜内视点推进机身/炮盾里（穿模）。
+     统一走 effects.applyShake，坦克/直升机那三个自建相机钩子用的是同一个函数。 */
+  effects.applyShake(camera, dt);
 }

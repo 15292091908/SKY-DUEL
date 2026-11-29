@@ -1,8 +1,8 @@
 // js/hud.js — HUD 与提示层（v3.4 从 main.js 抽出）
 // 职责：DOM 元素引用、横幅/浮层提示（banner/subBanner/menuToast）、命中提示（showPart/showHitmark）、
 //       比分圆点（updateScore）、击杀播报（addKillFeed/clearKillFeed）、提示计时器（tickHudTimers）
-import { STATE, roster, myPeerId, myName, mode } from './state.js?v=1572';
-import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1572';
+import { STATE, roster, myPeerId, myName, mode } from './state.js?v=1588';
+import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1588';
 
 /* ================= DOM ================= */
 export const $ = (id) => document.getElementById(id);
@@ -28,6 +28,67 @@ export function setReticleVisible(v) {
   const pr = document.getElementById('planeReticle');
   if (ch) ch.style.display = v ? '' : 'none';
   if (pr) pr.style.display = v ? '' : 'none';
+}
+
+/* ================= 开镜视角「外框」皮肤（v3.32.6） =================
+   四台载具的开镜界面（飞机机炮瞄准镜 / 防空车高炮指挥镜 / 直升机机头枪镜 / 坦克车长观察镜）
+   共用这一套外框：暗角 + 镜片反光 + 左上标题 + 右上状态灯 + 左下读数 + 右下弹药 + 装填条 + 底部提示。
+   **分划本身归各自载具**：飞机/防空车在 plane.js / aagun.js，直升机在 heli.js，坦克在模式包 ——
+   因为它们各自的准星形状是载具特征，换载具就该换分划，外框才是统一语言。
+   配色：各载具给自己的根元素设 `--sc`（飞机冷白青 / 防空车军绿 / 直升机青绿 / 坦克黄绿）。 */
+let _scopeSkin = false;
+export function ensureScopeSkin() {
+  if (_scopeSkin || typeof document === 'undefined') return;
+  _scopeSkin = true;
+  const st = document.createElement('style');
+  st.id = 'scopeSkinCss';
+  st.textContent = `
+  /* 开镜时把普通 HUD 收起来（不写内联 display：内联残留会跟着进下一个模式）。
+     用 !important 压过 #weaponHud 每帧写的 display:block。 */
+  body.aimScope #stats,body.aimScope #weaponHud,body.aimScope #zoomTip,
+  body.aimScope #mmWrap,body.aimScope #crosshair,body.aimScope #planeReticle{display:none!important}
+  .asBox{position:fixed;inset:0;z-index:44;display:none;pointer-events:none;overflow:hidden;
+    font-family:"Noto Sans SC","PingFang SC",system-ui,sans-serif;color:var(--sc,#cfe9ff);
+    -webkit-user-select:none;user-select:none}
+  .asBox.on{display:block}
+  .asBox .asVig{position:absolute;inset:0;
+    background:radial-gradient(circle at 50% 50%,rgba(0,0,0,0) 32%,rgba(3,10,16,.42) 60%,rgba(1,4,8,.94) 100%)}
+  .asBox .asGlare{position:absolute;inset:0;
+    background:linear-gradient(118deg,rgba(255,255,255,.07) 0 24%,rgba(255,255,255,.02) 33%,rgba(255,255,255,0) 42% 100%)}
+  .asBox .asRing{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    width:min(84vh,84vw);height:min(84vh,84vw)}
+  .asBox .asRing>svg{display:block;width:100%;height:100%;
+    filter:drop-shadow(0 0 2px rgba(0,0,0,.95)) drop-shadow(0 0 1px rgba(0,0,0,.85))}
+  .asBox .asTop{position:absolute;left:30px;top:24px;font-size:12px;font-weight:600;line-height:1.4;
+    letter-spacing:.06em;text-shadow:0 1px 8px rgba(0,0,0,.9);opacity:.92}
+  .asBox .asTop b{font-size:15px;font-weight:700;letter-spacing:.12em}
+  .asBox .asTop em{display:block;font-style:normal;font-size:9px;letter-spacing:.3em;opacity:.45;margin-top:4px}
+  .asBox .asStat{position:absolute;right:30px;top:27px;display:flex;align-items:center;gap:8px;
+    font-size:11px;letter-spacing:.14em;opacity:.8;text-shadow:0 1px 8px rgba(0,0,0,.9)}
+  .asBox .asStat i{width:6px;height:6px;border-radius:50%;background:currentColor;
+    box-shadow:0 0 9px currentColor;animation:asPulse 1.8s ease-in-out infinite}
+  @keyframes asPulse{0%,100%{opacity:.22}50%{opacity:1}}
+  .asBox .asData{position:absolute;left:32px;bottom:30px;display:flex;gap:28px}
+  .asBox .asData .c{min-width:60px}
+  .asBox .asData .lb{display:block;font-style:normal;font-size:10px;letter-spacing:.2em;opacity:.5;margin-bottom:3px}
+  .asBox .asData b{font-size:22px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;
+    letter-spacing:.02em;text-shadow:0 0 14px rgba(0,0,0,.75)}
+  .asBox .asData b i{font-style:normal;font-size:10px;font-weight:400;opacity:.55;margin-left:3px}
+  .asBox .asAmmo{position:absolute;right:32px;bottom:30px;text-align:right}
+  .asBox .asAmmo span{display:block;font-size:10px;letter-spacing:.2em;opacity:.55;margin-bottom:4px}
+  .asBox .asAmmo b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+  .asBox .asAmmo i{font-style:normal;font-size:11px;opacity:.55;margin-left:5px}
+  .asBox.reloading .asAmmo b{color:#ffc46b}
+  .asBox .asReload{position:absolute;left:50%;bottom:66px;width:200px;height:3px;border-radius:2px;
+    transform:translateX(-50%);background:rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.14);
+    overflow:hidden;display:none}
+  .asBox .asReload.on{display:block}
+  .asBox .asReload i{display:block;height:100%;width:0;background:currentColor;opacity:.8;
+    box-shadow:0 0 8px currentColor}
+  .asBox .asHint{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);
+    font-size:11px;letter-spacing:.12em;opacity:.42;white-space:nowrap}
+  `;
+  document.head.appendChild(st);
 }
 
 export let bannerTimer = 0, partHitTimer = 0, hitmarkTimer = 0;
@@ -68,8 +129,8 @@ export function showPart(text, color) {
 }
 export function showHitmark(kill) { hitmarkEl.classList.toggle('kill', !!kill); hitmarkEl.style.opacity = 1; hitmarkTimer = 0.13; }
 /* 误伤队友警示（v3.5.1）：只要对队友造成伤害就弹出，屏幕中下方醒目红字，1.4s 淡出。
-   用 body 级浮层而不是写进 HUD DOM —— 网页版与安卓版 index.html 是两份独立副本，
-   动态创建可让两端共用同一套逻辑（与 menuToast 同思路，但定位在下方）。 */
+   用 body 级浮层而不是写进 HUD DOM —— 不占页面结构、也不会被 hideAllPanels 漏掉
+   （与 menuToast 同思路，但定位在下方）。 */
 export let ffWarnEl = null, ffWarnTimer = 0;
 export function showFriendlyFire() {
   if (!ffWarnEl) {

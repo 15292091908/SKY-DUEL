@@ -2,6 +2,7 @@
   "id": "heli2",
   "name": "直升机对决",
   "order": 40,
+  "tagline": "海上平台 · 双管霰弹",
   "accent": "#0891b2",
   "lobbyCss": "lobby.css",
   "defaultMap": "oilrig"

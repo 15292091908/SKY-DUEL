@@ -2,14 +2,6 @@
 const $ = (s) => document.querySelector(s);
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ================= 手机浏览器：隐藏「开始游戏」，只留安卓版下载 =================
-   网页端已收窄为桌面浏览器游玩（触屏操控只在安卓 App）；手机访问落地页直接引导下载。
-   安卓 App 不经过落地页（无影响）；iPad 等"桌面 UA"设备会看到开始游戏但游戏页有下载引导兜底。 */
-if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
-  const hb = document.querySelector('.heroBtns');
-  if (hb) hb.classList.add('mobileOnly');
-}
-
 /* ================= 背景粒子：多彩光尘，缓慢漂浮 + 呼吸闪烁 + 鼠标轻推 ================= */
 const cv = $('#pcv');
 if (cv) {

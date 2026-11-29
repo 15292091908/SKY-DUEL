@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Bot } from '../../ai.js?v=1572';
-import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1572';
+import { Bot } from '../../ai.js?v=1588';
+import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1588';
 
 const _hv = new THREE.Vector3();   // 本模块专用（不复用 ai.js 的内部向量）
 
@@ -25,6 +25,14 @@ export class HeliBot extends Bot {
     this.hurtT = 0;              // 被击中后的短促后退
     this.orbitT = Math.random() * 6.28;
     this.targetStrafe = 0;       // 给 flightHeli 的横向速度（机头不动、机身侧移）
+    /* v3.34：航空炸弹 —— 与玩家一样每回合 2 枚；bombRunT > 0 表示正在投弹航线上，
+       heli 模式的 botFire 只在这条航线上判断落点并松手。 */
+    this.bombs = { left: true, right: true };
+    this.bombCd = 8 + Math.random() * 6;
+    this.bombRunT = 0;
+    /* 投弹航线是俯冲，机头角速度追不上目标角速度：对地开火阈值从 0.965 放宽到 0.92，
+       否则落点已经对准的那一帧仍被判"没对准"，炸弹永远投不出去（v3.34 实测）。 */
+    this.groundFireDot = 0.92;
   }
 
   reset(pos, yaw) {
@@ -32,6 +40,11 @@ export class HeliBot extends Bot {
     this.phase = 'in'; this.hurtT = 0; this.orbitT = Math.random() * 6.28;
     this.targetStrafe = 0; this.speed = 60;
     this.groundTarget = true;
+    this.bombs = { left: true, right: true };
+    this.bombCd = 8 + Math.random() * 6;
+    this.bombRunT = 0;
+    const rack = this.plane && this.plane.bombRack;
+    if (rack) { rack.left.visible = true; rack.right.visible = true; }   // 新回合挂弹回位
   }
 
   /* 覆盖战术：只有「接近 / 悬停 / 后退」，没有脱离、没有随机规避。 */
@@ -41,6 +54,18 @@ export class HeliBot extends Bot {
     // 被击中 → 0.9 秒后退（缩一下，不是乱窜）
     if (this.hp < this.hpPrev - 0.5 && this.hurtT <= 0) this.hurtT = 0.9;
     if (this.hurtT > 0) this.hurtT -= dt;
+
+    /* v3.34：投弹航线 —— 还有弹 + 冷却好了 + 距离合适就压上去投一枚。
+       旧版 AI 在这个距离发射的是"近炸火箭"，而玩家只有自由落体炸弹；现在 AI 也用炸弹，
+       由 heli 模式的 botFire 在 predictImpact() 落点进入致死半径时松手。
+       190m 起投：75m 高度、96m/s 时炸弹约飞 190m，正好能在目标身上落地。 */
+    this.bombCd -= dt;
+    if (this.bombRunT > 0) this.bombRunT -= dt;
+    const hasBomb = !!(this.bombs && (this.bombs.left || this.bombs.right));
+    if (hasBomb && this.hurtT <= 0 && this.bombCd <= 0 && this.bombRunT <= 0 && dist > 190 && dist < 620) {
+      this.bombRunT = 7;                    // 最长 7 秒：从 620m 压到落点足够
+      this.bombCd = 20 + Math.random() * 10;
+    }
 
     /* 距离带 + 滞回：没有滞回就会在临界距离来回抖（进→退→进）
        240m 停住打、150m 才后退、退到 390m 再停。 */
@@ -56,10 +81,11 @@ export class HeliBot extends Bot {
     else if (this.phase === 'hold') wantSpeed = 7;
     else wantSpeed = -24;
     if (this.hurtT > 0) wantSpeed = Math.min(wantSpeed, -20);
+    if (this.bombRunT > 0 && this.hurtT <= 0) wantSpeed = Math.max(wantSpeed, 96);   // 投弹航线：压上去
 
-    // 悬停段的缓慢侧移（机头仍对目标 → 射击判定不受影响）
+    // 悬停段的缓慢侧移（机头仍对目标 → 射击判定不受影响）；投弹航线走直线
     this.orbitT += dt;
-    this.targetStrafe = this.phase === 'hold' ? Math.sin(this.orbitT * 0.55) * 11 : 0;
+    this.targetStrafe = (this.phase === 'hold' && this.bombRunT <= 0) ? Math.sin(this.orbitT * 0.55) * 11 : 0;
 
     // 瞄准：按真实弹道飞行时间打提前量（打的是机枪，弹速 ≈ 880）
     const flyT = BULLET_DRAG_Q > 0

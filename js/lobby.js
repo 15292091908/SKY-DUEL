@@ -4,22 +4,22 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1572';
-import { AAGUN_BODY_R, DM_KILL_TARGET } from './config.js?v=1572';
-import { modeField, loadMode, modeList } from './mode.js?v=1572';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1572';
-import { audio } from './core.js?v=1572';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1572';
-import { backToMenu } from './reset.js?v=1572';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1572';
-import { startPickPhase } from './pick.js?v=1572';
+} from './state.js?v=1588';
+import { AAGUN_BODY_R, DM_KILL_TARGET } from './config.js?v=1588';
+import { modeField, loadMode, modeList } from './mode.js?v=1588';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1588';
+import { audio } from './core.js?v=1588';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1588';
+import { backToMenu } from './reset.js?v=1588';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1588';
+import { startPickPhase } from './pick.js?v=1588';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {
   ['practicePanel', 'hostPanel', 'joinPanel', 'mapLobbyPanel', 'pickPanel'].forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
   const mb = $('menuBoxBody'); if (mb) mb.style.display = 'none';   // 二级面板容器
   /* 网页版（play/index.html）已把「帮助」移到落地页的「游戏指南」，这里查不到元素即跳过；
-     安卓特色版（assets/web/index.html）保留了触屏版帮助弹层，仍需随面板一起收。 */
+     帮助弹层若存在（老版页面残留），也要随面板一起收。 */
   const hp = $('helpPanel'); if (hp) hp.classList.add('hidden');
 }
 export function showMenuBox() { const mb = $('menuBoxBody'); if (mb) mb.style.display = ''; }
@@ -126,23 +126,115 @@ export function blockedByAAGun() {
 }
 
 /* ================= 主菜单按钮 ================= */
-// 玩法药丸：从 /js/modes.json 清单渲染（增删 js/modes/ 里的文件夹 → 大厅自动多/少一个药丸，
-// 不需要改 HTML，也不需要改本文件）
+/* 玩法选择：COD 式折叠卡片带（v3.32.9）
+   - 卡片仍然由 /js/modes.json 渲染（增删 js/modes/ 文件夹即可，HTML 不写死）
+   - 滚轮 / 拖动 / 左右箭头切换；右上角按钮把整条收成一颗药丸（看 3D 场景时用）
+   - ★ 保留 .gmPill[data-gm] 契约：自动化脚本、setMenuGm、各模式的大厅逻辑都按它找卡片 */
+let gmDeckBound = false;
+
+function gmTrack() { return document.getElementById('menuGmTabs'); }
+
+/* 把卡片滚到可视区中间（COD 的选中项永远居中） */
+function centerGmCard(card, instant) {
+  const track = gmTrack();
+  if (!track || !card) return;
+  const r = card.getBoundingClientRect(), br = track.getBoundingClientRect();
+  const left = track.scrollLeft + (r.left - br.left) - (br.width - r.width) / 2;
+  track.scrollTo({ left: Math.max(0, left), behavior: instant ? 'auto' : 'smooth' });
+}
+
+/* 高亮 / 箭头可用状态 / 折叠药丸上的当前玩法名，统一在这里同步 */
+function syncGmDeck(instant) {
+  const track = gmTrack();
+  if (!track) return;
+  const cards = [...track.querySelectorAll('.gmPill')];
+  const cur = cards.find(c => c.classList.contains('on')) || null;
+  const now = document.getElementById('gmNow');
+  if (now && cur) {
+    const label = now.querySelector('span');
+    const name = cur.querySelector('.t') ? cur.querySelector('.t').textContent : cur.textContent;
+    if (label && label.textContent !== name) label.textContent = name;
+    const accent = cur.style.getPropertyValue('--accent');
+    if (accent) now.style.setProperty('--accent', accent);
+  }
+  const i = cur ? cards.indexOf(cur) : -1;
+  const prev = document.getElementById('gmPrev'), next = document.getElementById('gmNext');
+  if (prev) prev.disabled = i <= 0;
+  if (next) next.disabled = i < 0 || i >= cards.length - 1;
+  if (cur) centerGmCard(cur, instant);
+}
+
+function bindGmDeck() {
+  if (gmDeckBound) return;
+  gmDeckBound = true;
+  const track = gmTrack();
+  const deck = document.getElementById('gmDeck');
+  if (!track || !deck) return;
+  const step = (dir) => {
+    const cards = [...track.querySelectorAll('.gmPill')];
+    const i = cards.findIndex(c => c.classList.contains('on'));
+    const t = cards[Math.max(0, Math.min(cards.length - 1, i + dir))];
+    if (t && t.dataset.gm !== gamemode) setMenuGm(t.dataset.gm);
+  };
+  const bp = document.getElementById('gmPrev'); if (bp) bp.onclick = () => step(-1);
+  const bn = document.getElementById('gmNext'); if (bn) bn.onclick = () => step(1);
+  const bf = document.getElementById('gmFold');
+  const bNow = document.getElementById('gmNow');
+  if (bf) bf.onclick = () => { deck.classList.add('folded'); };
+  if (bNow) bNow.onclick = () => { deck.classList.remove('folded'); syncGmDeck(false); };
+  /* 滚轮：竖向滚轮 → 横向滑动（普通鼠标没有横向滚轮，也能翻卡片） */
+  track.addEventListener('wheel', (e) => {
+    const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!d) return;
+    e.preventDefault();
+    track.scrollLeft += d;
+  }, { passive: false });
+  /* 拖动 / 划动：手机与触控板都能直接拨 */
+  let down = false, sx = 0, sl = 0, moved = 0;
+  track.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    down = true; moved = 0; sx = e.clientX; sl = track.scrollLeft;
+    track.classList.add('dragging');
+  });
+  const end = () => { down = false; track.classList.remove('dragging'); };
+  window.addEventListener('pointermove', (e) => {
+    if (!down) return;
+    const dx = e.clientX - sx;
+    if (Math.abs(dx) > moved) moved = Math.abs(dx);
+    track.scrollLeft = sl - dx;
+  });
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+  /* 拖动结束后那一下 click 不算"点卡片" */
+  track.addEventListener('click', (e) => {
+    if (moved > 6) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+}
+
+// 玩法卡片：从 /js/modes.json 清单渲染（增删 js/modes/ 里的文件夹 → 大厅自动多/少一张卡片）
 export function renderModeTabs() {
   const bar = document.getElementById('menuGmTabs');
   if (!bar) return;
   bar.innerHTML = '';
   const list = modeList();
-  for (const m of list) {
+  list.forEach((m, i) => {
     const b = document.createElement('button');
     b.className = 'gmPill' + (m.id === gamemode ? ' on' : '');
     b.dataset.gm = m.id;
-    b.textContent = m.name;
+    if (m.accent) b.style.setProperty('--accent', m.accent);
+    const no = document.createElement('i'); no.className = 'n';
+    no.textContent = String(i + 1).padStart(2, '0');
+    const nm = document.createElement('b'); nm.className = 't'; nm.textContent = m.name;
+    const ds = document.createElement('span'); ds.className = 'd'; ds.textContent = m.tagline || '';
+    b.append(no, nm, ds);
     b.title = m.name;
     b.onclick = () => setMenuGm(m.id);
     bar.appendChild(b);
-  }
+  });
+  bindGmDeck();
+  syncGmDeck(true);
 }
+
 // 切换玩法：先清上一模式的展示件（归属正确），再按需加载新模式，最后切 3D 展示
 let modeSwitch = null;                   // 当前切换的 Promise（大按钮在切换期间禁用）
 let switchSeq = 0;                       // 切换序号：只让最后一次切换决定菜单 3D
@@ -151,6 +243,7 @@ export async function setMenuGm(gm) {
   const seq = ++switchSeq;
   setGamemode(gm);
   document.querySelectorAll('#menuGmTabs .gmPill').forEach(p => p.classList.toggle('on', p.dataset.gm === gm));
+  syncGmDeck(false);   // v3.32.9：选中项居中 + 折叠药丸改名 + 左右箭头可用状态
   const run = (async () => {
     const def = await loadMode(gm);      // 按需取用：切到该玩法才加载它的模式包
     if (seq !== switchSeq) return;       // 快速连点：已有更新的切换，别再改场景
@@ -179,8 +272,8 @@ export function refreshPracticePanel() {
   renderSideCards('practiceSideChoice', (side) => { practiceSel.side = side; updatePracticeStart(); });
   updatePracticeStart();
 }
-/* 帮助弹层：只有安卓特色版（assets/web/index.html）还有这两个元素，网页版已移到落地页「游戏指南」。
-   必须判空再绑 —— 网页版拿不到元素，直接 $('btnHelp').onclick 会抛 TypeError 让整个模块初始化中断。 */
+/* 帮助弹层：网页版已把它移到落地页「游戏指南」，这里保留判空绑定兼容老页面。
+   必须判空再绑 —— 拿不到元素时直接 $('btnHelp').onclick 会抛 TypeError，整个模块初始化中断。 */
 const bh = $('btnHelp'), bch = $('btnCloseHelp');
 if (bh) bh.onclick = () => { hideAllPanels(); const hp = $('helpPanel'); if (hp) hp.classList.remove('hidden'); };
 if (bch) bch.onclick = () => { hideAllPanels(); };

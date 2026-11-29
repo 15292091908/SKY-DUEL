@@ -1,43 +1,44 @@
 // js/loop.js — 输入（键鼠/触屏）+ 主循环 tick + 调试钩子（v3.4.1 从 main.js 抽出）
 // main.js 现在是纯入口：只负责 resetState() 与菜单展示场景的启动，本模块承载每帧逻辑与全部输入绑定。
 import * as THREE from 'three';
-import { AudioEngine } from './audio.js?v=1572';
-import { modeField } from './mode.js?v=1572';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
-import { createWorld, WORLD } from './world/index.js?v=1572';
-import { buildPlane, makeFighter, applyFlight, forwardOf } from './plane.js?v=1572';
-import { buildAAGun, makeAAGun, forwardOfTurret, forwardOfBody, applyAAGun, updateWeakAAGun } from './aagun.js?v=1572';
-import { Effects } from './effects.js?v=1572';
-import { Net, makePeerId, cleanName } from './net.js?v=1572';
-import { signalProbe, signalCreate, signalHostPoll, signalHostOffer, signalJoin, signalJoinPoll, signalJoinAnswer, signalBeaconRefresh, signalShutdown, makeRoomCode } from './signal.js?v=1572';
-import { myPeerId, sbRows, setSbRows, STATE, planes, aaguns, nets, killLedger, pingProbe, crashPairs, hitSettled, markerPool, lastEventSeq, lastUpdSeq, lastSyncSeq, pickSelections, myTeam, mySlot, mode, practiceSize, netSize, hostPeerId, roster, iAmHost, myName, hostNameHint, pickDealPending, myPlane, me, myAAGun, meAAGun, meIsAAGun, bot, gamemode, world, fireT, killCount, aagunWeapon, rocketAmmo, planeWeapon, heAmmo, lastDmgFrom, pickPhase, pickRound, pickTimer, pickDrag, pickBtnsBound, myPickSide, pickStartTs, mapLobbyTimerId, lobbyPickedMap, myFireSeq, crashCd, aimYaw, aimPitch, zoom, setAimYaw, setAimPitch, setZoom, setMyTeam, setMySlot, setMode, setPracticeSize, setNetSize, setHostPeerId, setRoster, setIAmHost, setMyName, setHostNameHint, setPickDealPending, setMyPlane, setMe, setMyAAGun, setMeAAGun, setMeIsAAGun, setBot, setGamemode, setWorld, setFireT, setKillCount, setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setLastDmgFrom, setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound, setMyPickSide, setPickStartTs, setMapLobbyTimerId, setLobbyPickedMap, setMyFireSeq, setCrashCd, magAmmo, magReload, setMagAmmo, setMagReload, magSwap } from './state.js?v=1572';
-import { canvas, renderer, scene, camera, effects, audio, GFX, isTouch, IS_ANDROID_APP } from './core.js?v=1572';
+import { AudioEngine } from './audio.js?v=1588';
+import { modeField } from './mode.js?v=1588';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { createWorld, WORLD } from './world/index.js?v=1588';
+import { buildPlane, makeFighter, applyFlight, forwardOf, updatePlaneScope } from './plane.js?v=1588';
+import { buildAAGun, makeAAGun, forwardOfTurret, forwardOfBody, applyAAGun, updateWeakAAGun, updateAAGunScope } from './aagun.js?v=1588';
+import { Effects } from './effects.js?v=1588';
+import { Net, makePeerId, cleanName } from './net.js?v=1588';
+import { signalProbe, signalCreate, signalHostPoll, signalHostOffer, signalJoin, signalJoinPoll, signalJoinAnswer, signalBeaconRefresh, signalShutdown, makeRoomCode } from './signal.js?v=1588';
+import { myPeerId, sbRows, setSbRows, STATE, planes, aaguns, nets, killLedger, pingProbe, crashPairs, hitSettled, markerPool, lastEventSeq, lastUpdSeq, lastSyncSeq, pickSelections, myTeam, mySlot, mode, practiceSize, netSize, hostPeerId, roster, iAmHost, myName, hostNameHint, pickDealPending, myPlane, me, myAAGun, meAAGun, meIsAAGun, bot, gamemode, world, fireT, killCount, aagunWeapon, rocketAmmo, planeWeapon, heAmmo, lastDmgFrom, pickPhase, pickRound, pickTimer, pickDrag, pickBtnsBound, myPickSide, pickStartTs, mapLobbyTimerId, lobbyPickedMap, myFireSeq, crashCd, aimYaw, aimPitch, zoom, setAimYaw, setAimPitch, setZoom, setMyTeam, setMySlot, setMode, setPracticeSize, setNetSize, setHostPeerId, setRoster, setIAmHost, setMyName, setHostNameHint, setPickDealPending, setMyPlane, setMe, setMyAAGun, setMeAAGun, setMeIsAAGun, setBot, setGamemode, setWorld, setFireT, setKillCount, setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setLastDmgFrom, setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound, setMyPickSide, setPickStartTs, setMapLobbyTimerId, setLobbyPickedMap, setMyFireSeq, setCrashCd, magAmmo, magReload, magLoaded } from './state.js?v=1588';
+import { magReloadTime, magWantNow as magKeyNow, playerMagSelect, playerMagGate, playerMagUse, playerMagTick } from './magazine.js?v=1588';
+import { canvas, renderer, scene, camera, effects, audio, GFX, isTouch } from './core.js?v=1588';
 import {
   $, hud, menu, pauseEl, hpFill, foeHpFill, hpLabel, speedVal, altVal, bannerEl, subBannerEl, warnEl,
   hitmarkEl, partHitEl, dmgFlashEl, pipsMeEl, pipsFoeEl, scoreTextEl, roundLabelEl, matchPanel, matchTitle, matchSub,
   fpsValEl, pingValTextEl, planeReticle, rosterPanel, rosterMineUnits, rosterFoeUnits, killValEl,
   banner, subBanner, menuToast, showPart, showHitmark, showFriendlyFire, updateScore, addKillFeed, clearKillFeed, nameOfPlayer, tickHudTimers
-} from './hud.js?v=1572';
-import { buildScoreRows, renderScoreboard, scoreboardText, downloadScoreboard } from './scores.js?v=1572';
+} from './hud.js?v=1588';
+import { buildScoreRows, renderScoreboard, scoreboardText, downloadScoreboard } from './scores.js?v=1588';
 import {
-  Z_AXIS, ROCKET_NOSE_AXIS, _agDir, _agPos, _botAim, _fireDir, _rkDir, applyMatchEnd, applyMeAAGunDamage, applyMeDamage, applyPeerDamage, bullets, bulletNetParams, bulletDmgFactor, checkAAGunHit, checkBulletHit, checkRoundEnd, collideTerrain, detonateRocket, fireGun, fireGunAAGun, firePlaneRocket, fireRocket, hitWorldAt, hostSettleHit, lastRocketBlast, ledgerOf, markCrashPair, matchOver, peerDie, presentHit, processNetReconcile, rayHitWorld, resetKillLedger, rockets, selectWeapon, selfDestruct, selfDestructAAGun, settleRound, spawnBullet, spawnRocketFx, splashDamageAt, switchAAGunWeapon, syncScoreFromWorld, teamAliveCount, tmpHitPos, updateWeaponHud, partBlast
-} from './combat.js?v=1572';
-import { Bot, AAGunBot } from './ai.js?v=1572';
-import { backToMenu } from './reset.js?v=1572';
-import { toggleMicSend, toggleVoiceRx, syncVoiceBtn, setVoiceBtnsVisible, onVoiceMsg, voiceDropPeer } from './voice.js?v=1572';
-import { rebuildWorld, showMenuScene, updateMenuScene, clearMenuProps, menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1572';
-import { spec, specPick, specTargetObj, specUpdateActive, updateRoster } from './spectate.js?v=1572';
-import { spawnPos, aagunSpawnPos, clearUnits, makeAAGunUnit, buildAllUnits } from './units.js?v=1572';
-import { updateMarkers } from './markers.js?v=1572';
-import { updateLiveHud, toggleLiveStats } from './live.js?v=1572';   // 左上战术地图 + F 实时战绩（v3.22）
-import { updateCamera } from './camera.js?v=1572';
-import { updateKillcam } from './killcam.js?v=1572';
-import { hideAllPanels, showMenuBox, renderMapCards, renderSideCards, startMapLobby, blockedByAAGun, setMenuGm, refreshPracticePanel } from './lobby.js?v=1572';
-import { sideLabelOf, returnToLobby, setupPickUI, upsertRoster, resetPickCounts } from './pick.js?v=1572';
-import { netBroadcast, netSendState, netSendEventTo, wireNet, broadcastRoster, onPeerClose, onPeerState, onPeerEvent } from './netev.js?v=1572';
-import { beginMatch } from './sdp.js?v=1572';
-import { resetState, applyRematch, hasOpponent, lockPointer } from './match.js?v=1572';
-import { pushWorldSync } from './netev.js?v=1572';
-import { GAME_VERSION, MODE_SIZE, SPAWN_Z, AAGUN_HP, ROCKET_AVG_SPEED, ROCKET_BOOST_ACCEL, ROCKET_FUEL_T, ROCKET_IGNITE_T, ROCKET_V_MAX, ROCKET_GRAVITY, ROCKET_LIFE, ROCKET_PROX_R, ROCKET_BLAST_R, ROCKET_DMG, ROCKETS_PER_AAGUN, ROCKET_HIT_R, BOMB_HIT_R, WHIZ_R, WHIZ_R_ROCKET, MAX_MARKERS, BASE_DMG, SPEED_MIN, SPEED_MAX, SENS, TOUCH_SENS, WIN_ROUNDS, MAX_AIM, TURN_RATE, PITCH_RATE, MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX, SPLASH_R, SPLASH_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, PING_KICK_MS, PING_SAMPLES, AAGUN_DMG, FUSE_R, KILL_FEED_MAX, KILL_FEED_TTL, VOICE_RATE, VOICE_CHUNK, AAGUN_BODY_R, BULLET_DRAG_Q, BULLET_GRAVITY, ROCKET_DRAG_Q } from './config.js?v=1572';
+  Z_AXIS, ROCKET_NOSE_AXIS, _agDir, _agPos, _botAim, _fireDir, _rkDir, applyMatchEnd, applyMeAAGunDamage, applyMeDamage, applyPeerDamage, bullets, bulletNetParams, bulletDmgFactor, checkAAGunHit, checkBulletHit, checkRoundEnd, collideTerrain, detonateRocket, fireGun, fireGunAAGun, firePlaneRocket, fireRocket, hitWorldAt, hostSettleHit, lastRocketBlast, ledgerOf, markCrashPair, matchOver, peerDie, presentHit, processNetReconcile, rayHitWorld, resetKillLedger, rockets, selectWeapon, selfDestruct, selfDestructAAGun, settleRound, spawnBullet, spawnRocketFx, splashDamageAt, switchAAGunWeapon, syncScoreFromWorld, teamAliveCount, tmpHitPos, updateWeaponHud, partBlast, broadcastCrashHit, planeWeaponLabel
+} from './combat.js?v=1588';
+import { Bot, AAGunBot } from './ai.js?v=1588';
+import { backToMenu } from './reset.js?v=1588';
+import { toggleMicSend, toggleVoiceRx, syncVoiceBtn, setVoiceBtnsVisible, onVoiceMsg, voiceDropPeer } from './voice.js?v=1588';
+import { rebuildWorld, showMenuScene, updateMenuScene, clearMenuProps, menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1588';
+import { spec, specPick, specTargetObj, specUpdateActive, updateRoster } from './spectate.js?v=1588';
+import { spawnPos, aagunSpawnPos, clearUnits, makeAAGunUnit, buildAllUnits } from './units.js?v=1588';
+import { updateMarkers } from './markers.js?v=1588';
+import { updateLiveHud, toggleLiveStats } from './live.js?v=1588';   // 左上战术地图 + F 实时战绩（v3.22）
+import { updateCamera } from './camera.js?v=1588';
+import { updateKillcam } from './killcam.js?v=1588';
+import { hideAllPanels, showMenuBox, renderMapCards, renderSideCards, startMapLobby, blockedByAAGun, setMenuGm, refreshPracticePanel } from './lobby.js?v=1588';
+import { sideLabelOf, returnToLobby, setupPickUI, upsertRoster, resetPickCounts } from './pick.js?v=1588';
+import { netBroadcast, netSendState, netSendEventTo, wireNet, broadcastRoster, onPeerClose, onPeerState, onPeerEvent } from './netev.js?v=1588';
+import { beginMatch } from './sdp.js?v=1588';
+import { resetState, applyRematch, hasOpponent, lockPointer } from './match.js?v=1588';
+import { pushWorldSync } from './netev.js?v=1588';
+import { GAME_VERSION, MODE_SIZE, SPAWN_Z, AAGUN_HP, ROCKET_AVG_SPEED, ROCKET_BOOST_ACCEL, ROCKET_FUEL_T, ROCKET_IGNITE_T, ROCKET_V_MAX, ROCKET_GRAVITY, ROCKET_LIFE, ROCKET_PROX_R, ROCKET_BLAST_R, ROCKET_DMG, ROCKETS_PER_AAGUN, ROCKET_HIT_R, BOMB_HIT_R, WHIZ_R, WHIZ_R_ROCKET, MAX_MARKERS, BASE_DMG, SPEED_MIN, SPEED_MAX, SENS, TOUCH_SENS, WIN_ROUNDS, MAX_AIM, TURN_RATE, PITCH_RATE, SCOPE_SENS, MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX, SPLASH_R, SPLASH_DMG, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, PING_KICK_MS, PING_SAMPLES, AAGUN_DMG, FUSE_R, KILL_FEED_MAX, KILL_FEED_TTL, VOICE_RATE, VOICE_CHUNK, AAGUN_BODY_R, BULLET_DRAG_Q, BULLET_GRAVITY, ROCKET_DRAG_Q } from './config.js?v=1588';
 
 /* 版本标签 / 设备检测 / 渲染器 / 场景 / 相机 / 特效 / 音频 已移至 js/core.js（v3.4） */
 
@@ -54,61 +55,44 @@ import { GAME_VERSION, MODE_SIZE, SPAWN_Z, AAGUN_HP, ROCKET_AVG_SPEED, ROCKET_BO
 // resetState() 由入口 main.js 调用（本模块不求值期初始化对局状态）
 let firing = false;   // 开火（aimYaw/aimPitch/zoom 已迁 state.js —— 相机模块也要读）
 
-/* ================= 弹夹（v3.23 / v3.24） =================
+/* ================= 弹夹（规则实现统一在 js/magazine.js，玩家 / AI 共用） =================
    主武器走弹夹：飞机 / 直升机 100 发、防空车 300 发、坦克 1 发（由装填驱动），
-   直升机对决的 2 号武器「双管霰弹」单独一个 6 发弹夹。
-   备弹恒为无限（HUD 显示 ∞）；火箭弹 / 航空炸弹 / 高爆子弹是特殊弹，仍用各自的有限数量。
-   打空自动换弹（v3.24 统一 5s），换弹期间不能开火。 */
+   直升机对决的 2 号武器「双管霰弹」6 发，防空车突袭的 2 号武器「机炮-高爆子弹」30 发。
+   备弹恒为无限（HUD 显示 ∞）；火箭弹 / 航空炸弹是特殊弹，仍用各自的有限数量。
+   打空自动换弹，换弹期间不能开火。
 
-/* 弹夹按「武器」分仓：机枪打剩 40 发时切到霰弹再切回来，仍然是 40 发 —— 不会靠切换白嫖满弹。
-   换回合 / 重生时 clearMagSwap() 清空（state.js），新一局必定满夹。 */
-let magWeaponCur = 'gun';
-function magKeyNow() {
-  if (meIsAAGun) return 'mg';
-  return planeWeapon === 'shot' ? 'shot' : 'gun';
-}
-function magCapForKey(k) {
-  if (k === 'shot') return modeField('shotMag', 6);          // 直升机对决：双管霰弹 6 发
-  return modeField('magSize', meIsAAGun ? 300 : 100);
-}
+   ★ v3.38：规则只有一份（js/magazine.js）。这里只负责把玩家状态
+     （state.js 的 magAmmo / magReload / magLoaded / magSwap）喂给它；
+     AI 在 js/ai.js 里喂自己的状态对象 —— 两边执行的是同一段代码，不会再漏改。 */
+
+/* magKeyNow = 玩家当前"选中"的弹仓（js/magazine.js 的 magWantNow）：
+   它不等于 magLoaded —— magLoaded 是膛里实际装的弹种，magKeyNow 是打空后要装的。 */
 function syncMagWeapon() {
   const k = magKeyNow();
-  if (k === magWeaponCur) return;
-  magSwap[magWeaponCur] = magAmmo;                            // 存下刚离开的那门武器
-  magWeaponCur = k;
-  const keep = magSwap[k];
-  setMagAmmo(keep !== undefined ? Math.min(keep, magCapForKey(k)) : magCapForKey(k));
-  setMagReload(0);                                            // 换武器打断换弹
+  if (k === magLoaded) return;
+  playerMagSelect(k);   // 同枪管只改"下一夹装什么"；装填中会被拒；不同枪管立刻换仓
 }
-function magCapNow() { return magCapForKey(magKeyNow()); }
-function magReloadTime() { return modeField('magReload', 5); }
 
-function startMagReload() { if (magReload > 0) return; setMagReload(magReloadTime()); }
 function magGate(on) {
   if (!on) return true;
-  if (magReload > 0) return false;
-  if (magAmmo > 0) return true;
-  startMagReload();
-  return false;
+  return playerMagGate();
 }
-function consumeMag() {
-  const n = Math.max(0, magAmmo - 1);
-  setMagAmmo(n);
-  if (n <= 0) startMagReload();
-}
+function consumeMag() { playerMagUse(); }
 /* 左下角「可用 / 备弹」：坦克按装填状态给 1/0，特殊弹给 2/0、80/0。 */
 function ammoInfo() {
   const tankGun = modeField('magSize', 0) === 1;
   if (meIsAAGun) {
     if (tankGun) {
-      const t = (aagunWeapon === 'rocket' ? (meAAGun ? meAAGun.heatT : 0) : (meAAGun ? meAAGun.apT : 0)) || 0;
+      /* v3.35：坦克只有一根炮管 —— 装填计时是共用的 tankReload（不再分 AP/HEAT）。
+         按 1/2 只改"下一发装什么"，炮膛里已经装好的那发不受影响。 */
+      const t = (meAAGun ? meAAGun.tankReload : 0) || 0;
       return { cur: t > 0.05 ? 0 : 1, res: '∞' };
     }
     if (aagunWeapon === 'rocket') return { cur: rocketAmmo, res: 0 };
     return { cur: magAmmo, res: '∞' };
   }
   if (planeWeapon === 'rocket') return { cur: rocketAmmo, res: 0 };
-  if (planeWeapon === 'he') return { cur: heAmmo, res: 0 };
+  if (planeWeapon === 'he') return { cur: magAmmo, res: '∞' };   // v3.32.3：高爆子弹走弹夹，备弹 ∞
   if (planeWeapon === 'bomb') {
     const b = (me && me.bombs) ? ((me.bombs.left ? 1 : 0) + (me.bombs.right ? 1 : 0)) : 0;
     return { cur: b, res: 0 };
@@ -180,7 +164,7 @@ function plFail() {
   if (now - plFailAt < 400) return;              // 同一次失败的两个信号只算一次
   plFailAt = now; plFailN++;
   if (plFailN >= 2) { enablePLFallback(); return; }
-  if (STATE.started && !STATE.matchEnded && !IS_ANDROID_APP) pauseEl.classList.remove('hidden');
+  if (STATE.started && !STATE.matchEnded) pauseEl.classList.remove('hidden');
 }
 document.addEventListener('pointerlockerror', plFail);
 window.addEventListener('sd-pl-fail', plFail);
@@ -236,8 +220,8 @@ $('btnSbTxt').onclick = () => downloadScoreboard();
 /* ================= 键鼠输入（v3.25 起三端统一，不再有触屏分支） ================= */
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
-/* 安卓 WebView 会把触摸"合成"成 mouse 事件（sourceCapabilities.firesTouchEvents = true）。
-   触屏控件已经删掉，但如果不拦这一层，手指拖拽依旧会开火、转视角 —— 等于没删。
+/* 触屏设备会把手指动作"合成"成 mouse 事件（sourceCapabilities.firesTouchEvents = true）。
+   游戏只认键鼠：不拦这一层的话，用手指拖拽依旧会开火、转视角 —— 等于没拦。
    真鼠标 / 触控板的事件不带这个标记，照常放行。 */
 function touchSynth(e) {
   return !!(e && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents);
@@ -245,7 +229,7 @@ function touchSynth(e) {
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
   if (locked) { plEverLocked = true; plFallback = false; plFailN = 0; }   // 一旦锁定成功，回到正常路径
-  if (!locked && STATE.started && !STATE.matchEnded && !IS_ANDROID_APP && !plFallback) { pauseEl.classList.remove('hidden'); firing = false; setZoom(false); }
+  if (!locked && STATE.started && !STATE.matchEnded && !plFallback) { pauseEl.classList.remove('hidden'); firing = false; setZoom(false); }
   else pauseEl.classList.add('hidden');
 });
 pauseEl.addEventListener('click', () => { if (STATE.started && !STATE.matchEnded) lockPointer(); });
@@ -327,9 +311,8 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
-/* v3.25：安卓版**移除全部触屏操控**（摇杆 / 开火 / 瞄准 / 武器 / 加减速 / 语音按钮）。
-   三端现在只有一套控制方案：键盘 + 鼠标。安卓 App 仍可进菜单调设置、看更新日志、甚至进对局，
-   但不再接受任何触摸操作（触屏拖拽不会误触发开火或转向）。 */
+/* v3.32.7：只保留一套控制方案 —— 键盘 + 鼠标。触屏/摇杆/虚拟按键的代码已全部删除
+   （安卓版下线，网页在手机/平板上也需要外接键鼠）。菜单仍可用触摸点按。 */
 
 /* 设置阵营系统（startPickPhase/returnToLobby/completePickAndDeal/setupPickUI/applyPickTeams/upsertRoster/sideLabelOf 等）已移至 js/pick.js（v3.4.1） */
 /* 联机事件路由 + 网络发送层（onPeerState/onPeerEvent/onPeerOpen/onPeerClose/removePeerLocal/lostConnText/
@@ -370,7 +353,7 @@ function tick() {
     specUpdateActive();   // 死亡观战状态机（复活/终局自动退出）
     syncMagWeapon();      // 换武器 → 换用该武器自己的弹夹（直升机对决：机炮 100 / 霰弹 6）
     if (whizT > 0) whizT -= dt;   // 擦身音效节流（v3.14）
-    const ctlActive = locked || plFallback;   // v3.25：安卓不再有触屏，输入只来自键鼠
+    const ctlActive = locked || plFallback;   // 输入只来自键鼠（触屏已被 touchSynth 拦掉）
     const rawAccX = accX, rawAccY = accY;
     accX = 0; accY = 0;   // 每帧消费一次，避免松手后残留转向
     if (spec.active) {    // 观战：鼠标增量 → 环绕视角
@@ -472,13 +455,17 @@ function tick() {
       const _aimFn = modeField('aim', null);
       if (_aimFn) {
         // 模式自管瞄准（直升机：鼠标转机枪炮塔，受转动限制）
-        _aimFn(me, { dt, keys, rawAccX, rawAccY, ctlActive, isAndroid: false, setAim: (y, p) => { setAimYaw(y); setAimPitch(p); } });
+        _aimFn(me, { dt, keys, rawAccX, rawAccY, ctlActive, setAim: (y, p) => { setAimYaw(y); setAimPitch(p); } });
       } else {
         // === 视角领先+飞机追赶操控（类似 Ace Combat / War Thunder） ===
         // 鼠标 → 累积到 aimYaw/aimPitch（视角偏移，1:1无延迟）
         // 飞机以 TURN_RATE 追赶视角方向 → 慢移时几乎同步，快甩时视角先转飞机再追
-        setAimYaw(THREE.MathUtils.clamp(aimYaw + (ctlActive ? -rawAccX * SENS : 0), -MAX_AIM, MAX_AIM));
-        setAimPitch(THREE.MathUtils.clamp(aimPitch + (ctlActive ? -rawAccY * SENS : 0), -MAX_AIM, MAX_AIM));
+        /* v3.32.6：开镜时把转向速度压到 SCOPE_SENS 倍 —— 机炮是**固定前向**的，
+           镜心必须始终等于弹道，所以不能让视角甩得比机头快。否则会出现
+           "分划对着目标、子弹却飞向别处"。 */
+        const _sens = zoom ? SENS * SCOPE_SENS : SENS;
+        setAimYaw(THREE.MathUtils.clamp(aimYaw + (ctlActive ? -rawAccX * _sens : 0), -MAX_AIM, MAX_AIM));
+        setAimPitch(THREE.MathUtils.clamp(aimPitch + (ctlActive ? -rawAccY * _sens : 0), -MAX_AIM, MAX_AIM));
         // 飞机追赶视角（aim 偏移驱动飞机转向，转向后 aim 减小 = 飞机追上了视角）
         const dyaw = aimYaw;
         const stepYaw = THREE.MathUtils.clamp(dyaw, -TURN_RATE * dt, TURN_RATE * dt);
@@ -497,8 +484,8 @@ function tick() {
         if (keys.KeyS) me.targetSpeed = Math.max(SPEED_MIN, me.targetSpeed - 70 * dt);
       }
       // 飞行物理：模式可提供自己的 flight(f, dt, ctx)（直升机：坦克式操控），否则用默认飞机物理
-      /* v3.25：三端统一键鼠 —— 不传 isAndroid，直升机按 W/S/A/D/Q/E 飞 */
-      if (_fl) _fl(me, dt, { keys, dt, isBot: false, isAndroid: false }); else applyFlight(me, dt);
+      /* 键鼠统一操控：直升机按 W/S/A/D/Q/E 飞 */
+      if (_fl) _fl(me, dt, { keys, dt, isBot: false }); else applyFlight(me, dt);
 
       const _updFn = modeField('update', null);
       if (_updFn) _updFn(dt, { weapon: planeWeapon, roundOver: STATE.roundOver, zoom, firing });   // 模式每帧（直升机：炸弹落点投影 / 枪镜 HUD）
@@ -517,9 +504,10 @@ function tick() {
       if (collideTerrain(myPlane)) selfDestruct();
 
       setFireT(fireT - dt);
-      /* 除火箭 / 高爆 / 炸弹这三类"有独立备弹"的特殊弹外，其余都是弹夹武器（机炮、霰弹，
-         以及直升机突袭历史遗留的 'mg'）—— 用白名单写法会把 'mg' 漏掉：枪照打、弹不掉。 */
-      const _mgAir = !(planeWeapon === 'rocket' || planeWeapon === 'he' || planeWeapon === 'bomb');
+      /* 除火箭 / 航空炸弹这两类"有独立备弹"的特殊弹外，其余都是弹夹武器（机炮、高爆子弹、霰弹，
+         以及直升机突袭历史遗留的 'mg'）—— 用白名单写法会把 'mg' 漏掉：枪照打、弹不掉。
+         v3.32.3：高爆子弹从"每回合备弹"改成 30 发弹夹（备弹 ∞），所以这里不再排除 'he'。 */
+      const _mgAir = !(planeWeapon === 'rocket' || planeWeapon === 'bomb');
       if (firing && fireT <= 0 && magGate(_mgAir)) {
         const _modeFire = modeField('fire', null);
         if (_modeFire) {
@@ -548,15 +536,14 @@ function tick() {
           } else { setFireT(0.5); setPlaneWeapon('gun'); showPart('火箭弹已用尽'); updateWeaponHud(); }
         } else {
           // ---- 1 号武器：机炮 / 高爆子弹（配高爆子弹的模式：伤害翻倍 + 溅射 ×1.2）----
-          const he = planeWeapon === 'he' && modeField('planeLoadout', 'rocket') === 'he';
+          /* v3.35：打出去的弹种由**弹夹里实际装的**决定（magLoaded），
+             不是由 2 号键选中的下一夹决定 —— 弹链打到一半没法整条换成高爆。 */
+          const he = magLoaded === 'he' && modeField('planeLoadout', 'rocket') === 'he';
           setFireT(he ? 0.12 : 0.09);
           const shot = fireGun(me, 'me', he ? { he: true } : null);
           audio.shoot();
-          if (he) {
-            setHeAmmo(heAmmo - 1);
-            if (heAmmo <= 0) { setPlaneWeapon('gun'); showPart('高爆子弹已用尽'); }
-            updateWeaponHud();
-          }
+          /* v3.32.3：高爆子弹改走弹夹（30 发 + 备弹 ∞），扣弹与换弹统一在 tick 末尾的
+             consumeMag() 里 —— 这里不再维护"每回合备弹"，也不会再"用尽后强制切回机炮"。 */
           if (mode !== 'practice') {
             setMyFireSeq(myFireSeq + 1); const fid = myFireSeq;
             if (shot.bullet) { shot.bullet.fid = fid; shot.bullet.fFrom = myPeerId; }   // v3.0：归属标记（命中广播据此定位/销毁弹道）
@@ -576,6 +563,10 @@ function tick() {
       const pl = planes[id];
       if (pl.isBot && pl.bot) {
         if (!pl.bot.probe) pl.bot.probe = botProbe;   // 避障探针（注入一次即可，内部实时读 world）
+        /* v3.34：AI 的边界/升限跟当前地图走（以前写死 1500/540，AAVS 能飞出 hurt=980 还不掉血） */
+        pl.bot.boundaryR = (WORLD && WORLD.BOUNDARY_WARN) || 1500;
+        pl.bot.ceiling = (WORLD && WORLD.CEILING) || 540;
+        if (pl.__rocketCd > 0) pl.__rocketCd -= dt;    // v3.32.9：AI 火箭两发之间的冷却
         if (pl.alive && !STATE.roundOver) {
           // AI 目标选择：最近的敌方单位（飞机 或 防空车）
           let target = null, bestDist = Infinity;
@@ -596,7 +587,11 @@ function tick() {
             pl.bot.update(dt, target, (b) => {
               // v3.3：AI 飞机也会用 2 号武器（空战=机载火箭炮；防空车模式=高爆子弹）
               let shot = null;
+              /* true = 本帧在等换弹，绝不回落到别的武器。
+                 玩家按住 2 号键打空高爆弹时也只能等 5 秒，AI 不能靠"切机炮"白嫖。 */
+              let committed = false;
               const tgtPos = target.plane ? target.plane.group.position : null;
+              const dist = tgtPos ? pl.plane.group.position.distanceTo(tgtPos) : 1e9;
               if (tgtPos) {
                 // 目标速度估计（帧间差分 + 平滑），火箭打提前量用
                 if (!pl.__tgtPrev) { pl.__tgtPrev = tgtPos.clone(); pl.__tgtVel = new THREE.Vector3(); }
@@ -605,17 +600,31 @@ function tick() {
                   if (_botAim.lengthSq() < 40000) pl.__tgtVel.lerp(_botAim, 0.35);
                   pl.__tgtPrev.copy(tgtPos);
                 }
-                const dist = pl.plane.group.position.distanceTo(tgtPos);
                 const bombMode = modeField('planeLoadout', 'rocket') === 'bomb';
                 if (modeField('planeLoadout', 'rocket') === 'he') {
-                  // 本模式 AI 走对地攻击：高爆子弹（备弹按模式，aavs 为 80 发；用完回普通机炮）
-                  if (pl.__heAmmo === undefined) pl.__heAmmo = modeField('heAmmo', HE_AMMO);
-                  if (pl.__heAmmo > 0 && dist < 1000) { pl.__heAmmo--; shot = fireGun(b, id, { he: true }); }
-                } else if (!modeField('aiNoRocket', false) && !pl.__rocketUsed && dist >= (bombMode ? 150 : 200) && dist <= 800) {
+                  /* v3.34：高爆子弹与玩家同规则 —— heMag（30 发）弹夹 + 打空 5 秒换弹 + 备弹 ∞。
+                     旧版 AI 有独立的 heAmmo 80 发/回合且不换弹，能连着喷 80 发高爆，
+                     而玩家 30 发就必须停 5 秒 —— 这是最明显的一处双标。
+                     v3.37：补上"同枪管"——普通子弹与高爆共用一个弹仓（对应玩家的 state.magLoaded）：
+                     ① 开局弹夹里装的是 100 发普通子弹，打空之后才按选中的弹种装填；
+                     ② 装填中不能换弹种。旧版 AI 是 he / gun 两套独立弹仓，目标一飞远就切机炮，
+                        等于把高爆的 5 秒换弹直接打断 —— 玩家按 1/2 却被锁死，仍然双标。 */
+                  /* v3.38：与玩家共用 js/magazine.js 的同一套规则。
+                     b.magPick 就是玩家的 selectWeapon：同枪管只改"下一夹装什么"，装填中返回 false；
+                     b.magGate / b.magSpend 就是玩家的 magGate / consumeMag。 */
+                  if (!b.magPick(dist < 1000 ? 'he' : 'gun')) {
+                    committed = true;                                   // 装填中不能改弹种
+                  } else if (b.magGate()) {
+                    b.magSpend();
+                    shot = fireGun(b, id, { he: b.mag.loaded === 'he' });
+                  } else committed = true;                              // 装填中：等满 5 秒，不切别的武器
+                } else if (!modeField('aiNoRocket', false) && aiRocketReady(pl) && dist >= (bombMode ? 150 : 200) && dist <= 800) {
                   /* ★ aiNoRocket：本模式的 AI 没有二号火箭弹（heli2 只有机炮 + 霰弹）。
                      没有这个开关时，planeLoadout='shot' 会掉进这条分支，AI 在 200~800m
                      就会发射机载火箭 —— 玩家看到的是"人机凭什么有火箭弹"。 */
-                  // 空战：机载火箭（每回合 1 发，打提前量）
+                  /* v3.32.9：旧版是 __rocketUsed 布尔锁 —— 一局只打一发，练习模式（只有一局）
+                     等于"AI 整场只放一次火箭"。现在和玩家同款备弹（2 发）+ 6s 冷却，
+                     每回合由 match.js 的 nextRound 复位。 */
                   // ★ v3.11.3 直升机模式（planeLoadout='bomb'）：AI 这发对地武器不再开局秒人 ——
                   //   ① 开局 9s 内不投，给玩家反应窗口；② 落点带随机偏差：多数只吃溅射，小概率才准。
                   if (!bombMode || (pl.bot.age || 0) > 9) {
@@ -635,28 +644,41 @@ function tick() {
                     }
                     // 机鼻大致对准即可；弹道用前置解方向
                     if (_fireDir.dot(_botAim) > needDot) {
-                      pl.__rocketUsed = true;
                       const rk = firePlaneRocket(pl.bot, 'bot', id, _botAim);
                       if (rk) {
+                        pl.__rocketAmmo = Math.max(0, (pl.__rocketAmmo || 1) - 1);
+                        pl.__rocketCd = AI_ROCKET_CD;
                         const mp = meIsAAGun ? myAAGun.group.position : (myPlane ? myPlane.group.position : rk.origin);
                         audio.enemyLaunchAt(rk.origin, rk.dir);
+                      } else {
+                        pl.__rocketCd = 0.4;   // 弹池暂时没空位：过一会儿再试，别每帧重算
                       }
                       return;
                     }
                   }
                 }
               }
-              /* 模式专属 AI 副武器（heli2：AI 也会用双管霰弹，练习才有意义）。
-                 返回 { origin, dir } 表示本帧已经用副武器开火；返回 null 则回落到机炮。 */
+              /* 模式专属 AI 副武器（heli2：双管霰弹；heli：航空炸弹）。
+                 返回 { origin, dir } = 本帧已用副武器开火；
+                 返回 false           = 副武器正在换弹，本帧别切武器、别开火；
+                 返回 null            = 用不了，回落到机炮。 */
               if (!shot) {
                 const _bf = modeField('botFire', null);
                 if (_bf) {
-                  const _bd = target.plane ? pl.plane.group.position.distanceTo(target.plane.group.position) : 1e9;
-                  shot = _bf(b, id, _bd);
+                  const r = _bf(b, id, dist, target);
+                  if (r === false) committed = true;
+                  else if (r) shot = r;
                 }
               }
-              if (!shot) shot = fireGun(b, id);
-              const myPos = meIsAAGun ? myAAGun.group.position : (myPlane ? myPlane.group.position : shot.origin);
+              /* 1 号武器：机炮，同样吃弹夹（magSize 100 发 / 打空换弹）。
+                 v3.38：走 js/magazine.js 的同一套规则（b.magPick / magGate / magSpend）。 */
+              if (!shot && !committed) {
+                if (b.magPick('gun') && b.magGate()) {
+                  b.magSpend();
+                  shot = fireGun(b, id);
+                }
+              }
+              if (!shot) return;   // 换弹中 / 没有可用武器：不出声、不出枪口火光
               audio.enemyShootAt(shot.origin, shot.dir);
             });
           } else {
@@ -673,6 +695,19 @@ function tick() {
             _flb(pl.bot, dt, { keys: {}, dt, isBot: true });
           } else {
             applyFlight(pl.bot, dt);
+          }
+          /* v3.34：玩家同款空域惩罚 —— 越界（hurt）或超高（CEILING+60）每 0.5s 扣 3 血。
+             以前只有玩家吃这个伤害，AI 飞机可以在战斗空域外自由待着。 */
+          {
+            const _bp = pl.plane.group.position;
+            const _br = Math.hypot(_bp.x, _bp.z);
+            if (_br > WORLD.BOUNDARY_HURT || _bp.y > WORLD.CEILING + 60) {
+              pl.__envT = (pl.__envT || 0) + dt;
+              if (pl.__envT >= 0.5) {
+                pl.__envT = 0;
+                applyPeerDamage(id, 3);
+              }
+            } else pl.__envT = 0;
           }
           // bot 撞楼/撞山 = 瞬死（与玩家同规则，房主/人机权威判定）
           if (collideTerrain(pl.plane)) {
@@ -700,6 +735,7 @@ function tick() {
       // 出界报废（半径由模式给：防空车地图 430，坦克乡村 780）
       if (ag.alive && Math.hypot(ag.aagun.group.position.x, ag.aagun.group.position.z) > modeField('groundBounds', 430)) { peerDie(id); continue; }
       if (ag.isBot && ag.bot) {
+        if (ag.__rocketCd > 0) ag.__rocketCd -= dt;   // v3.33：AI 火箭两发之间的冷却
         if (ag.alive && !STATE.roundOver) {
           // 防空车AI：跟踪最近的敌方飞机
           let target = null, bestDist = Infinity;
@@ -725,7 +761,9 @@ function tick() {
               // v3.2：防空车 AI 也会用火箭炮（每车每回合 1 发）——目标 60~800m 且炮塔对准度足够时发射。
               // ★ aiNoRocket：坦克模式没有火箭，不能掉进这条分支。
               // 火箭无制导（直线+重力），必须打提前量：用帧间位置差估算目标速度并平滑，按火箭飞行时间外推。
-              if (!modeField('aiNoRocket', false) && !ag.__rocketUsed && target && target.plane) {
+              /* v3.33：旧版是 __rocketUsed 布尔锁 —— 一整局只打一发（练习模式就是"整场一次"）。
+                 现在和玩家同款备弹（ROCKETS_PER_AAGUN = 2）+ 6s 冷却，nextRound 每回合复位。 */
+              if (!modeField('aiNoRocket', false) && aagunRocketReady(ag) && target && target.plane) {
                 const tgtPos = target.plane.group.position;
                 if (!ag.__tgtPrev) { ag.__tgtPrev = tgtPos.clone(); ag.__tgtVel = new THREE.Vector3(); }
                 else {
@@ -743,17 +781,23 @@ function tick() {
                 // 炮塔大致朝向即可（限速转向永远差 1.6°~5°，长距离必脱靶）；
                 // 弹道走"前置解"方向（fireRocket 的 aimDir 参数），火箭沿解算方向直飞 → 才能真正命中
                 if (d2 >= 60 && d2 <= 800 && _agDir.dot(_botAim) > 0.9) {
-                  ag.__rocketUsed = true;
                   const rk = fireRocket(ag.ent, 'bot', ag.id, _botAim);
                   if (rk) {
+                    ag.__rocketAmmo = Math.max(0, (ag.__rocketAmmo || 1) - 1);
+                    ag.__rocketCd = AI_ROCKET_CD;
                     const mp = meIsAAGun ? myAAGun.group.position : (myPlane ? myPlane.group.position : rk.origin);
                     audio.enemyLaunchAt(rk.origin, rk.dir);
+                  } else {
+                    ag.__rocketCd = 0.4;   // 弹池暂时没空位：过一会儿再试
                   }
                   return;   // 本帧改用火箭
                 }
               }
+              /* 高射机枪与玩家同规则 —— 300 发弹夹 + 打空换弹（规则在 js/magazine.js）。
+                 火箭是独立武器（和玩家一样不占机枪弹夹），换弹期间照样可以打火箭。 */
+              if (!ag.bot.magPick('mg') || !ag.bot.magGate()) return;
+              ag.bot.magSpend();
               const shot = fireGunAAGun(aa, 'bot');
-              const myPos = meIsAAGun ? myAAGun.group.position : (myPlane ? myPlane.group.position : shot.origin);
               audio.enemyShootAt(shot.origin, shot.dir);
             });
           }
@@ -797,7 +841,9 @@ function tick() {
             if (pl.isBot) { pl.hp = 0; peerDie('bot'); }   // 人机：bot 权威判死
             else peerDie(id);                               // 房主小世界：对方权威判死
             setLastDmgFrom(null);
+            broadcastCrashHit(id, myPeerId);                // 远端受害者也要有「被撞击」+ 击杀镜头
             setLastDmgFrom(id);
+            STATE.lastHit = { by: id, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
             selfDestruct();   // 自己同判 → 内部 checkRoundEnd：双方归零 → 立即平局
             setLastDmgFrom(null);
           } else {
@@ -806,6 +852,7 @@ function tick() {
             // 表现为"穿过对方之后再爆炸"。本地先判死后房主侧判死是幂等的（alive 检查 + 去重）。
             netBroadcast({ t: 'crash', target: id, fatal: true });   // 让房主把对方也判死（信任结算 + 1.5s 去重）
             setLastDmgFrom(id);      // 撞我的是他 → 击杀归因
+            STATE.lastHit = { by: id, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
             selfDestruct();        // 内部会自动给房主补发 died，与撞楼路径完全一致
             setLastDmgFrom(null);
           }
@@ -829,13 +876,16 @@ function tick() {
             if (ag.isBot) { ag.hp = 0; peerDie('bot'); }   // 人机：bot 防空车权威判死
             else peerDie(id);                               // 房主小世界：对方权威判死
             setLastDmgFrom(null);
+            broadcastCrashHit(id, myPeerId);                // 远端受害者补「被撞击」
             setLastDmgFrom(id);
+            STATE.lastHit = { by: id, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
             selfDestruct();   // 自己同判 → 双方归零 → 立即平局
             setLastDmgFrom(null);
           } else {
             // 非房主：本地立即同判（同上，与撞海/撞楼同语义）
             netBroadcast({ t: 'crash', target: id, fatal: true });   // 上报房主：权威同归于尽
             setLastDmgFrom(id);
+            STATE.lastHit = { by: id, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
             selfDestruct();
             setLastDmgFrom(null);
           }
@@ -856,13 +906,16 @@ function tick() {
             if (pl.isBot) { pl.hp = 0; peerDie('bot'); }   // 人机：bot 飞机权威判死
             else peerDie(id);                               // 房主小世界：对方权威判死
             setLastDmgFrom(null);
+            broadcastCrashHit(id, myPeerId);                // 远端受害者补「被撞击」
             setLastDmgFrom(id);
+            STATE.lastHit = { by: id, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
             selfDestructAAGun();  // 自己同判 → 双方归零 → 立即平局
             setLastDmgFrom(null);
           } else {
             // 非房主：本地立即同判（同上，与撞海/撞楼同语义）
             netBroadcast({ t: 'crash', target: id, fatal: true });   // 上报房主：权威同归于尽
             setLastDmgFrom(id);
+            STATE.lastHit = { by: id, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
             selfDestructAAGun();
             setLastDmgFrom(null);
           }
@@ -976,6 +1029,7 @@ function tick() {
           break;
         }
         // ---- 打防空车 ----
+        let _heBoom = null;   // v3.32.4：高爆弹直接命中后，爆炸段还要波及旁边的车
         if (b.active) for (const id in aaguns) {
           const ag = aaguns[id];
           if (!ag.alive) continue;
@@ -986,16 +1040,28 @@ function tick() {
           const isFriend = ag.team === myTeam;
           const _df = bulletDmgFactor(b);
           const dmg = partDmg(wp.name, b.dmg, _df);
-          const _fatal = ag.hp - dmg <= 0;
+          /* v3.32.4 两段式：高爆子弹直接命中 = 动能段 + 爆炸段（命中点满额，不吃部位倍率、
+             不随飞行距离衰减）。爆炸段随后还会波及 9.6m 内的其它车（_heBoom 分支）。 */
+          const _exR = b.splashR || 0;
+          const _ex = _exR > 0 ? splashDamageAt(ag, ag.aagun.group.position, _exR, b.dmg) : 0;
+          const _fatal = ag.hp - (dmg + _ex) <= 0;
           effects.sparks(b.pos, 0xffe08a); audio.hitConfirm(); effects.shake(0.2);
+          if (_ex > 0) {
+            /* 爆炸段以**车体中心**为爆心：b.pos 是这一帧弹道的末端（可能已飞过车 40m），
+               拿它当圆心会把旁边的车全判成 0 伤害。 */
+            const _fx = ag.aagun.group.position.clone(); _fx.y += 1.2;
+            effects.explosion(_fx, 0.45);
+          }
           showHitmark(_fatal);
-          showPart((isFriend ? '误伤' : '命中') + wp.name);
+          /* v3.32.7：+爆炸 只给高爆弹头（b.explosive）。普通机炮在防空车突袭里也带 8m 溅射半径
+             （那是给"近失/落地波及"用的），直接命中只是打穿装甲，写「+爆炸」会让人以为打的是炮弹。 */
+          showPart((isFriend ? '误伤' : '命中') + wp.name + (b.explosive ? ' +爆炸' : ''));
           if (isFriend) showFriendlyFire();
           if (isPractice) {
-            /* 练习模式：弹药箱只有致命那一发才殉爆；平时只按模式倍率掉血（防空车 2×） */
+            /* 练习模式：弹药箱只有（动能+爆炸）合计致命那一发才殉爆；平时按模式倍率掉血 */
             setLastDmgFrom(myPeerId);
             const _ammoBlow = _fatal && wp.name === '弹药箱';
-            ag.hp = _ammoBlow ? 0 : Math.max(0, ag.hp - dmg);
+            ag.hp = _ammoBlow ? 0 : Math.max(0, ag.hp - dmg - _ex);
             if (ag.ent) ag.ent.hp = ag.hp;
             if (ag.hp <= 0) peerDie(ag.isBot ? 'bot' : id);
             setLastDmgFrom(null);
@@ -1005,12 +1071,28 @@ function tick() {
             }
           } else if (iAmHost) {
             const p = ag.aagun.group.position;
-            hostSettleHit(myPeerId, id, wp.name, false, 0, [p.x, p.y, p.z], b.fid, _df, b.dmg);
+            hostSettleHit(myPeerId, id, wp.name, false, 0, [p.x, p.y, p.z], b.fid, _df, b.dmg, undefined, undefined, _ex);
           } else {
             const p = ag.aagun.group.position;
-            if (b.fid) netSendEventTo(hostPeerId, { t: 'hitRep', fid: b.fid, id, part: wp.name, df: +_df.toFixed(3), p: [p.x, p.y, p.z] });
+            if (b.fid) netSendEventTo(hostPeerId, { t: 'hitRep', fid: b.fid, id, part: wp.name, df: +_df.toFixed(3), p: [p.x, p.y, p.z], ex: _ex });
           }
+          if (_exR > 0) _heBoom = { R: _exR, base: b.dmg, pos: ag.aagun.group.position, hitId: id };
           break;
+        }
+        /* 高爆弹的爆炸段：命中点 9.6m 内**其它**车按距离吃爆炸（被命中的那辆上面已吃满额）。 */
+        if (_heBoom) {
+          for (const id in aaguns) {
+            if (id === _heBoom.hitId) continue;
+            const ag = aaguns[id];
+            if (!ag.alive) continue;
+            if (isPractice && ag.team === myTeam) continue;
+            const dmg = splashDamageAt(ag, _heBoom.pos, _heBoom.R, _heBoom.base);
+            if (dmg <= 0) continue;
+            if (ag.team === myTeam) showFriendlyFire();
+            if (isPractice) { setLastDmgFrom(myPeerId); ag.hp -= dmg; if (ag.hp <= 0) peerDie(ag.isBot ? 'bot' : id); setLastDmgFrom(null); }
+            else if (iAmHost) hostSettleHit(myPeerId, id, '溅射', true, dmg, [_heBoom.pos.x, _heBoom.pos.y, _heBoom.pos.z], b.fid);
+            else if (b.fid) netSendEventTo(hostPeerId, { t: 'hitRep', fid: b.fid, id, part: '溅射', splash: 1, dmg, p: [_heBoom.pos.x, _heBoom.pos.y, _heBoom.pos.z] });
+          }
         }
         // ---- 机炮溅射（防空车玩法）：近车爆炸 / 落地爆炸，同样由开火者判定后上报 ----
         if (b.active && b.splashR > 0) {
@@ -1032,7 +1114,7 @@ function tick() {
             // 打到地面/水面：爆炸溅射（对范围内每辆车各上报/结算一次；键含目标，互不压制）
             b.active = false; b.mesh.visible = false;
             const boom = tmpA.copy(b.pos); if (boom.y < 0.3) boom.y = 0.3;
-            effects.sparks(boom, 0xffcf6b); effects.shake(0.12);
+            effects.sparks(boom, 0xffcf6b); effects.shake(0.04);   // v3.32.8：单发子弹打地只是"蹭一下"，旧版 0.12 连发会累加成持续抖动
             for (const id in aaguns) {
               const ag = aaguns[id];
               if (!ag.alive) continue;
@@ -1057,11 +1139,17 @@ function tick() {
             b.active = false; b.mesh.visible = false;
             const _df = bulletDmgFactor(b);
             const _dmg = partDmg(wp.name, b.dmg, _df);
-            const _ammoBlow = wp.name === '弹药箱' && (meAAGun.hp - _dmg <= 0);
+            /* v3.32.4：AI 的高爆弹同样是两段式（动能 + 命中点满额爆炸）
+               ★ 溅射距离要用**车体模型**的位置：meAAGun 是实体（只有 .aagun），没有 .group。
+                 旧版写 meAAGun.group.position → 高爆弹一命中防空车玩家就抛 TypeError，
+                 tick 直接中断（整局卡死）。 */
+            const _ex = b.splashR > 0 ? splashDamageAt(meAAGun, myAAGun.group.position, b.splashR, b.dmg) : 0;
+            const _ammoBlow = wp.name === '弹药箱' && (meAAGun.hp - (_dmg + _ex) <= 0);
             effects.sparks(b.pos, 0xffb3a0);
-            showPart('被击中' + wp.name);
+            if (_ex > 0) { const _fx = myAAGun.group.position.clone(); _fx.y += 1.2; effects.explosion(_fx, 0.4); }
+            showPart('被击中' + wp.name + (b.explosive ? ' +爆炸' : ''));
             setLastDmgFrom('bot');
-            applyMeAAGunDamage(_ammoBlow ? 9999 : _dmg);
+            applyMeAAGunDamage(_ammoBlow ? 9999 : (_dmg + _ex));
             setLastDmgFrom(null);
             if (_ammoBlow) {
               const gp = myAAGun.group.position;
@@ -1278,11 +1366,8 @@ function tick() {
       altVal.textContent = Math.round(myPlane.group.position.y);
       updateWeaponHud();   // 武器/弹药（v3.2 飞机：机炮 / 火箭炮 / 高爆子弹）
     }
-    /* 弹夹：换弹读条（备弹无限，打空自动补满） + 左下角「可用 / 备弹」 */
-    if (magReload > 0) {
-      setMagReload(magReload - dt);
-      if (magReload <= 0) setMagAmmo(magCapNow());
-    }
+    /* 弹夹：换弹读条（规则在 js/magazine.js，与 AI 跑同一份实现） */
+    if (magReload > 0) playerMagTick(dt);
     {
       const _am = ammoInfo();
       const _av = $('ammoVal');
@@ -1302,6 +1387,44 @@ function tick() {
       const retScale = Math.min(window.innerWidth, window.innerHeight) * 0.22;
       planeReticle.style.transform = 'translate(-50%,-50%) translate(' + (aimYaw * retScale) + 'px,' + (aimPitch * retScale) + 'px)';
       planeReticle.style.opacity = (Math.abs(aimYaw) + Math.abs(aimPitch)) > 0.01 ? '0.8' : '0.3';
+    }
+
+    /* ---- 右键瞄准镜（v3.32.6）：飞机 / 防空车 ----
+       镜本身写在各自的载具文件里（plane.js 的机炮瞄准镜 / aagun.js 的高炮指挥镜）——
+       和直升机枪镜（heli.js）、坦克观察窗（模式包）同一归属。
+       坦克（自带 groundCamera）与直升机（自带 camera）由各自模式维护，这里跳过，
+       否则会同时叠两套分划。开镜时给 body 挂 .aimScope，普通准星 / 左下角面板 /
+       武器条 / 战术地图由 hud.js 的皮肤 CSS 统一收起。 */
+    {
+      const _scKind = meIsAAGun
+        ? (modeField('groundCamera', null) ? null : 'aa')
+        : ((me && me.kind === 'heli') ? null : 'plane');
+      if (_scKind) {
+        const _am = ammoInfo();
+        const _on = !!(zoom && !STATE.roundOver &&
+          (meIsAAGun ? !!(meAAGun && meAAGun.alive) : !!(me && me.alive)));
+        const _si = {
+          weapon: '', ammo: _am.cur, res: _am.res,
+          reload: magReload > 0 ? 1 - magReload / Math.max(0.001, magReloadTime()) : -1,
+        };
+        if (_scKind === 'aa') {
+          const _mh = modeField('hud', null);
+          _si.weapon = (_mh && _mh({ weapon: aagunWeapon })) || (aagunWeapon === 'rocket' ? '火箭炮' : '高射机枪');
+          if (meAAGun) { _si.elev = meAAGun.turretPitch * 180 / Math.PI; _si.az = meAAGun.turretYaw * 180 / Math.PI; }
+          updateAAGunScope(_on, _si);
+        } else {
+          /* v3.35：机炮镜读数显示**弹夹里实际装的弹种**（aavs 普通/高爆同枪管）。 */
+          const _sw = (modeField('planeLoadout', 'rocket') === 'he')
+            ? (magLoaded === 'he' ? 'he' : 'gun')
+            : planeWeapon;
+          _si.weapon = planeWeaponLabel(_sw);
+          if (me) _si.spd = me.speed * 3.6;
+          if (myPlane) _si.alt = myPlane.group.position.y;
+          updatePlaneScope(_on, _si);
+        }
+      }
+      /* 坦克 / 直升机不在这里管：它们的镜由各自模式（tank/index.js、heli.js）驱动，
+         而且只在玩家开那台载具时才会显示 —— 这里再插手只会把别人的 body 类抢掉。 */
     }
 
     tickHudTimers(dt);   // 横幅/命中提示淡出（js/hud.js）
@@ -1328,6 +1451,35 @@ function tick() {
   audio.update();
   renderer.render(scene, camera);
 }
+/* ================= AI 二号武器备弹（v3.32.9）=================
+   旧版飞机 AI 用 `__rocketUsed` 布尔锁，整局只能打一发 —— 练习模式只有一局，
+   观感就是"人机只会放一次火箭"。现在按玩家同款备弹（ROCKETS_PER_AAGUN = 2）、
+   两发之间 6 秒冷却，nextRound 每回合复位（match.js）。 */
+const AI_ROCKET_CD = 6;
+function aiRocketReady(pl) {
+  if (pl.__rocketAmmo === undefined) pl.__rocketAmmo = ROCKETS_PER_AAGUN;
+  return pl.__rocketAmmo > 0 && (pl.__rocketCd || 0) <= 0;
+}
+/* 防空车 AI 同一套规则（备弹 2 + 6s 冷却）—— 玩家开的防空车也是 2 发，双方对等 */
+function aagunRocketReady(ag) {
+  if (ag.__rocketAmmo === undefined) ag.__rocketAmmo = ROCKETS_PER_AAGUN;
+  return ag.__rocketAmmo > 0 && (ag.__rocketCd || 0) <= 0;
+}
+
+/* v3.32.7：安卓版下线后，手机/平板没有键鼠就完全没法操控 —— 进页面在底部挂一条提示（9 秒后自动消失，不挡点击）。
+   不用 menuToast：它固定在屏幕上方 16%，正好压在玩法药丸上，浅色底看不清。 */
+if (isTouch) setTimeout(() => {
+  const d = document.createElement('div');
+  d.textContent = '本游戏需要鼠标 + 键盘：手机 / 平板请外接键鼠（或蓝牙键鼠）';
+  d.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:200;'
+    + 'padding:10px 18px;border-radius:12px;background:rgba(10,22,38,.88);color:#ffe6b0;'
+    + 'font:600 13px/1.5 "Noto Sans SC","PingFang SC",sans-serif;box-shadow:0 8px 26px rgba(0,0,0,.35);'
+    + 'pointer-events:none;max-width:86vw;text-align:center;opacity:0;transition:opacity .3s';
+  document.body.appendChild(d);
+  setTimeout(() => { d.style.opacity = '1'; }, 40);
+  setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 400); }, 9000);
+}, 1200);
+
 tick();
 /* ================= 调试钩子（仅 ?debug=1 时暴露；供端到端自动化测试，正常游玩无副作用） =================
    headless 环境下 pointer-lock 无法获得（开火需要 locked），因此提供最小状态读写接口，

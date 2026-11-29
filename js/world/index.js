@@ -4,7 +4,7 @@
 // 该模式包的 maps.js 会调用 registerMap(MAP) 把地图登记进来；本文件只保留共用世界基础设施
 // （天空 / 太阳 / 边界 / createWorld），不再硬编码任何玩法与地图。
 import * as THREE from 'three';
-import { WORLD, setupSky, makeCloudTexture, withSeed, hashStr } from './common.js?v=1572';
+import { WORLD, setupSky, makeCloudTexture, withSeed, hashStr } from './common.js?v=1588';
 
 export { WORLD };   // 全局单例：边界/高度上限随地图切换被覆写
 

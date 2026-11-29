@@ -12,8 +12,8 @@
 //   net.js     联机契约（组队/地面载具/同步字段）
 //   maps.js + maps/  本模式的地图目录与地形文件
 //   lobby.css  本模式的大厅皮肤（切到本模式时动态注入）
-import { AirBot } from './ai.js?v=1572';
-import { partDamage } from './damage.js?v=1572';
+import { AirBot } from './ai.js?v=1588';
+import { partDamageAir } from '../../damage.js?v=1588';   // 全游戏部位倍率表（v3.32.9 合表）
 
 export const MODE = {
 
@@ -30,8 +30,8 @@ export const MODE = {
   // 本模式飞机的二号武器（同时决定 AI 的对地武器）：'rocket' = 机载火箭炮 / 'he' = 高爆子弹
   planeLoadout: 'rocket',
   magReload: 5,
-  /* v3.31：本模式的部位倍率（原始值 3 / 2.5 / 2 / 1），由本文件夹的 damage.js 拥有 */
-  partDamage,
+  /* v3.32.9：部位倍率（飞机 3 / 2.5 / 2 / 1）—— 数据统一在 js/damage.js */
+  partDamage: partDamageAir,
   spawn: { airY: 280, airZ: 900 },   // 飞机出生高度 / 前后距离（空战：高空对头）
   dropLabels: ['🔴 红队', '🔵 蓝队'],  // 房主拖拽分配阵营时的两个投放框标题
 

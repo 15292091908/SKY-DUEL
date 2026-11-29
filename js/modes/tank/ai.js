@@ -13,7 +13,7 @@
 //   命中率约提升到 230m 17% / 413m 8%，仍然不是狙击手：玩家横移+倒车能甩掉解算，
 //   配合 6.6~9.6s 的射击间隔，站着不动也扛得住半分钟以上。
 import * as THREE from 'three';
-import { TANK, tankMobility } from '../../tank.js?v=1572';
+import { TANK, tankMobility } from '../../tank.js?v=1588';
 
 const _e = new THREE.Euler();
 const _v1 = new THREE.Vector3();
@@ -99,7 +99,10 @@ export class TankBot {
       this.aimTick = 1.4 + Math.random() * 1.0;
       const shellT = Math.min(1.4, dist / TANK.apSpeed);
       const aim = _v2.copy(t).addScaledVector(this._tv, shellT * 0.8);
-      aim.y += 2.3;                                     // 瞄炮塔/车体上部
+      /* v3.32.9：瞄**车体**（1.45m）而不是 2.3m —— 2.3m 会把弹着点送进炮塔判定球，
+         而炮塔正面 ±60° 倍率是 0（未击穿），AI 会变成"打不动正面对峙的玩家"。
+         车体是 fallback 部位，倍率 0.70，AI 的输出与旧版一致。 */
+      aim.y += 1.45;
       aim.y += 0.5 * 9.8 * shellT * shellT;             // 炮弹下坠
       /* 手抖：660m 处约 ±9m、230m 处约 ±5m。
          坦克一发定生死，AI 不能当狙击手 —— 这个量级下 230m 命中率约 12%、

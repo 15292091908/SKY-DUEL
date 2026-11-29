@@ -7,10 +7,10 @@
 //
 // 新增玩法：在 js/modes/ 下加一个文件夹（mode.json + index.js + net.js + maps.js + maps/ + lobby.css），
 // 开发服务器 / 打包脚本会自动把它写进清单 —— 不用改本文件、lobby.js 或任何 HTML。
-import { resetState } from './match.js?v=1572';
-import { readModes, loadMode } from './mode.js?v=1572';
-import { renderModeTabs, setMenuGm } from './lobby.js?v=1572';
-import { setGamemode } from './state.js?v=1572';
+import { resetState } from './match.js?v=1588';
+import { readModes, loadMode } from './mode.js?v=1588';
+import { renderModeTabs, setMenuGm } from './lobby.js?v=1588';
+import { setGamemode } from './state.js?v=1588';
 
 let modes = [];
 try {

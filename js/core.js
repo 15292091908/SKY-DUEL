@@ -1,9 +1,9 @@
 // js/core.js — 3D 与音频基础设施（v3.4 从 main.js 抽出）
-// 版本标签 / 设备检测（含手机浏览器闸门）/ WebGL 渲染器 / 场景 / 相机 / 特效 / 音频（全局单例）
+// 版本标签 / 设备检测 / WebGL 渲染器 / 场景 / 相机 / 特效 / 音频（全局单例）
 import * as THREE from 'three';
-import { Effects } from './effects.js?v=1572';
-import { AudioEngine } from './audio.js?v=1572';
-import { GAME_VERSION } from './config.js?v=1572';
+import { Effects } from './effects.js?v=1588';
+import { AudioEngine } from './audio.js?v=1588';
+import { GAME_VERSION } from './config.js?v=1588';
 
 /* ================= 版本号（部署识别；每次发版递增） ================= */
 // 注意：不能在此处使用 $（它在文件下部用 const 声明，TDZ 会抛 ReferenceError 导致整个模块崩溃）
@@ -13,18 +13,11 @@ const _verTagPause = document.getElementById('verTagPause');
 if (_verTagPause) _verTagPause.textContent = GAME_VERSION;
 
 /* ================= 设备检测 ================= */
-// 安卓 App（WebView）：优先认 WebViewAssetLoader 专属域名（万无一失），UA 的 "; wv)" 作双保险。
-// 触屏操控只在安卓 App 激活——手机浏览器已被 mobile-gate 挡在下载引导页（见 play/index.html）。
-export const IS_ANDROID_APP = location.host === 'appassets.androidplatform.net' || /;\s*wv\)/.test(navigator.userAgent);
+/* v3.32.7：安卓版已下线，网页是唯一版本 —— 不再区分"安卓 App / 手机浏览器"。
+   这里只保留 isTouch 一个用途：**弱设备自动降画质**（关阴影、限制像素比），
+   手机/平板外接鼠标键盘照样能玩（操作全键鼠，见 play 页与落地页说明）。 */
 export const isTouch = (window.matchMedia && window.matchMedia('(pointer:coarse)').matches) ||
   (('ontouchstart' in window) && navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer:fine)').matches);
-// 手机浏览器（非安卓 App 的移动设备）：v2.4 起网页端收窄为"桌面浏览器游玩"，
-// 触屏操控逻辑只在安卓 App 运行；手机访问 /play/ 显示下载引导（mobile-gate 由页面内联脚本标记），
-// 这里直接中断游戏模块初始化（遮罩盖住一切，菜单/引擎都不再启动）
-if (document.documentElement.classList.contains('mobile-gate')) {
-  throw new Error('SkyDuel: mobile browser → APK download gate');
-}
-if (IS_ANDROID_APP) document.body.classList.add('touch');
 
 /* ================= 基础场景 ================= */
 export const canvas = document.getElementById('c');

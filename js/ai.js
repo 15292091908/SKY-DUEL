@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q } from './config.js?v=1572';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1588';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1588';
 
 /* v3.17：子弹有重力和阻力，AI 必须自己抬枪 ——
    否则 500m 外弹着点会低 3m，AI 一发都打不中（练习模式直接变沙包）。
@@ -44,6 +45,32 @@ function wrapAngle(a) {
   return a;
 }
 
+/* ================= AI 弹夹（v3.38）=================
+   ★ 规则实现只有一份：js/magazine.js（玩家在 loop.js 里也调它）。
+   这里只是把 Bot 自己的状态对象喂给同一套函数 —— 以后改弹夹规则只改 magazine.js，
+   玩家和 AI 不会再各改一遍、也不会再出现"改了玩家忘了 AI"。
+   方法名对齐玩家的语义：
+     magPick(kind) = 玩家按 1/2（同枪管只改"下一夹装什么"；装填中返回 false 表示不能切）
+     magGate()     = 玩家的 magGate（能不能开火；空夹自动开始换弹）
+     magSpend()    = 玩家的 consumeMag（扣一发）
+     magTick(dt)   = 玩家的换弹读条（装完才把选中弹种推进膛）
+   状态对象与 state.js 的 magAmmo / magReload / magLoaded / magSwap 完全同构。
+   坦克 AI（TankBot）不在这里 —— 它的 1 发主炮由模式自己的 tankReload 装填驱动。 */
+const MAG_API = {
+  _mag() {
+    if (!this.mag) {
+      const ground = !!this.aagun;                    // AAGunBot 有 aagun；Bot 是飞机
+      this.mag = magNew(ground ? 'mg' : 'gun', ground);
+    }
+    return this.mag;
+  },
+  magPick(kind) { return magSelect(this._mag(), kind, !!this.aagun); },
+  magGate() { return magGate(this._mag()); },
+  magSpend() { magUse(this._mag()); },
+  magTick(dt) { if (this.mag) magTick(this.mag, dt, !!this.aagun); },
+  magBusy() { return !!this.mag && this.mag.reload > 0; },
+};
+
 export class Bot {
   constructor(plane) {
     this.plane = plane;
@@ -64,6 +91,8 @@ export class Bot {
     this._tp = null;         // 目标上一帧位置（帧间差分算速度）
     this.swayPhase = Math.random() * Math.PI * 2;   // v3.18.1 个体手抖相位
     this._tv = new THREE.Vector3();
+    /* v3.38：弹夹状态（与玩家 state.js 同构；规则实现在 js/magazine.js） */
+    this.mag = magNew('gun', false);
   }
 
   reset(pos, yaw) {
@@ -71,11 +100,15 @@ export class Bot {
     this.yaw = yaw; this.pitch = 0; this.roll = 0; this.yawVel = 0;
     this.speed = 95; this.targetSpeed = 100;
     this.hp = 100; this.alive = true; this.fireT = 0; this.evadeT = 0;
+    /* v3.39：左右交替枪管/挂架的侧序每回合归零（否则上一回合最后一枪在右管，下一回合从左边开始） */
+    this.gunSide = false; this.rocketSide = 0;
     this.mode = 'attack'; this.egressT = 0; this.attackT = 0; this.age = 0; this.hpPrev = 100;
     this.swayPhase = Math.random() * Math.PI * 2;
     this._tp = null; this._tv.set(0, 0, 0);
+    this.mag = magNew('gun', false);   // 新回合满夹（飞机 100 发普通子弹，与玩家一致）
     this.plane.group.visible = true;
   }
+
 
   /* ================= 战术决策（子类覆盖） =================
      返回 { aimPoint, wantSpeed, mode }，基类负责把它变成姿态与火力。
@@ -154,6 +187,7 @@ export class Bot {
   update(dt, me, fireCb) {
     if (!this.alive) return;
     this.age += dt;
+    this.magTick(dt);   // v3.34：换弹计时与玩家同节奏（不因"这一帧没开火"而暂停）
     const p = this.plane.group.position;
     const mePos = me.plane.group.position;
     const dist = p.distanceTo(mePos);
@@ -178,8 +212,10 @@ export class Bot {
     this.targetSpeed = plan.wantSpeed;
     this.hpPrev = this.hp;
 
-    // 边界回中
-    if (Math.hypot(p.x, p.z) > 1500) aimPoint.set(0, Math.max(230, p.y), 0);
+    /* v3.34：边界/升限跟地图走（与玩家同一套 WORLD.BOUNDARY_* / CEILING）。
+       旧版写死 1500 —— AAVS 地图 warn 780 / hurt 980，AI 能飞出战斗空域还不掉血。 */
+    const _bR = this.boundaryR || 1500;
+    if (Math.hypot(p.x, p.z) > _bR) aimPoint.set(0, Math.max(230, p.y), 0);
     /* ★ 前向避障（v3.11.4）：机头 420m 内有建筑/山体 → 把瞄点抬到障碍顶上方。
        probe 由 loop.js 注入（它拿得到 world.colliders 与 rayHitWorld），ai.js 不直接依赖世界模块。
        城市图里 AI 低空追击/俯冲会直接撞楼，撞了就是 peerDie（与玩家同规则）。
@@ -202,8 +238,9 @@ export class Bot {
       aimPoint.add(swayOffset(this.age, this.swayPhase, aimPoint.distanceTo(p), _swayV, swayK));
     }
 
-    // 禁止无限爬升
-    if (p.y > 540) aimPoint.y = Math.min(aimPoint.y, 460);
+    // 禁止无限爬升（升限跟地图走，默认 540 兼容旧地图）
+    const _ceil = this.ceiling || 540;
+    if (p.y > _ceil) aimPoint.y = Math.min(aimPoint.y, _ceil - 80);
     // 防坠海/防触地
     if (isGround) {
       // ★ 60m 以下不再压机头：再低俯冲就拉不起来了（实测会扎进地里）。
@@ -239,8 +276,12 @@ export class Bot {
     if (this.mode === 'attack' && this.fireT <= 0) {
       const fwd = forwardOf(this, _v2);
       const toMe = _v1.copy(mePos).sub(p).normalize();
+      /* 对地开火的对准阈值：直升机投弹航线是俯冲，机头角速度追不上目标角速度，
+         固定 0.965（15°）会让 AI 在落点已经对准的那一帧被判"没对准"、始终投不出弹。
+         子类可用 groundFireDot 放宽（HeliBot = 0.92），其余 AI 仍是 0.965。 */
+      const _gdot = (this.groundFireDot !== undefined) ? this.groundFireDot : 0.965;
       const canFire = isGround
-        ? (fwd.dot(toMe) > 0.965 && dist < 560)
+        ? (fwd.dot(toMe) > _gdot && dist < 560)
         : (me.alive && fwd.dot(toMe) > (dist < 300 ? 0.978 : 0.992) && dist < 460);   // 近距放宽对准要求（高速掠过时开火窗口只有一两帧）
       if (canFire) {
         /* v3.18.1：对地攻击拉长射击间隔（8.3 发/秒 → 5 发/秒）。
@@ -266,21 +307,28 @@ export class AAGunBot {
     this.agPrev = new THREE.Vector3();
     this.age = 0;
     this.swayPhase = Math.random() * Math.PI * 2;
+    /* v3.38：弹夹状态（与玩家同构；高射机枪 300 发 + 5s 换弹） */
+    this.mag = magNew('mg', true);
   }
 
   reset(pos) {
     this.aagun.aagun.group.position.copy(pos);
     this.turretYaw = 0; this.turretPitch = 0.4; this.fireT = 0;
     this.aagun.alive = true;
+    this.aagun.hp = AAGUN_HP;   // v3.34：以前漏了血量复位（坦克 AI 有，防空车 AI 没有）
+    /* v3.39：射击侧序在实体上（fireGunAAGun / fireRocket 都收 this.aagun） */
+    if (this.aagun) { this.aagun.gunSide = false; this.aagun.rocketSide = 0; }
     this.aagun.aagun.group.visible = true;
     this.basePos = pos.clone();
     this.swayPhase = Math.random() * Math.PI * 2;
     this.patrolPos = null;
     this.patrolT = 0;
+    this.mag = magNew('mg', true);   // 新回合满夹（防空车机枪 300 发）
   }
 
   update(dt, target, fireCb) {
     if (!this.aagun.alive) return;
+    this.magTick(dt);   // v3.34：换弹计时（与玩家同节奏）
     const ent = this.aagun;
     const p = ent.aagun.group.position;
     const t = target.plane.group.position;
@@ -335,3 +383,8 @@ export class AAGunBot {
     }
   }
 }
+
+/* v3.34：弹夹 API 同时挂到两种 AI 上（AAGunBot 不是 Bot 的子类，但吃同一套弹夹规则）。
+   必须在两个类都声明完之后执行。 */
+Object.assign(Bot.prototype, MAG_API);
+Object.assign(AAGunBot.prototype, MAG_API);

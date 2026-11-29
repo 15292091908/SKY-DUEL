@@ -51,7 +51,6 @@ docs/
 | `mode.json` | 名字、排序、主题色、默认地图、大厅 CSS 文件名 | `server/scan-modes.js` → 清单 → `mode.js` |
 | `index.js` | `MODE` 描述符 + `spawnPractice` 等玩法函数 | `mode.js` 动态 import |
 | `ai.js` | 本模式独有的 AI 战术（可选；共用基类在 `js/ai.js`） | 本模式 `index.js` |
-| `damage.js` | 本模式的部位倍率表（`MODE.partDamage`，空中四个模式使用） | `combat.js` / `loop.js` 经 `modeField('partDamage')` |
 | `net.js` | `NET`：`hostPrePick / groundTeam / maxSize / sync` | `mode.js` 合并进 MODE |
 | `maps.js` | `MAPS` 数组 + `registerMap()` | `mode.js` → `modeDef().maps` → 大厅/世界 |
 | `maps/*.js` | 地形（`MAP = { id,name,desc,sky,fog,bounds,build }`） | 该模式的 `maps.js` |
@@ -61,12 +60,31 @@ docs/
 
 | 钩子 | 用途 |
 |---|---|
-| `partDamage(part, base, df)` | 部位倍率（前四个空中/地面模式放在自己的 `damage.js`） |
-| `killcamWeapon(killer, hit)` / `killVerb` | 击杀镜头的致命武器文案 / 标题动词（坦克：击毁、穿甲弹/燃烧弹） |
+| `partDamage(part, base, df)` | 部位倍率（**数据统一在 `js/damage.js`**，本模式只是挂个引用；v3.32.9 起五个模式都走倍率制） |
+| `killVerb` | 击杀镜头标题动词（坦克「击毁」，缺省「击落」）；武器名不再显示 |
 | `groundRespawnPos(pos, team, slot)` | 地面载具死斗重生点避让（坦克：跳过残骸/活车） |
-| `groundDisable` / `groundMobility` / `ammoBlast` / `partFixedDmg` | 坦克装甲与部位瘫痪 |
+| `respawnReset(id?)` | 单命重生（默认回退 `roundReset`）：heli2 只补炸弹不动平台，tank 清掉身上的火 |
+| `groundDisable` / `groundMobility` / `ammoBlast` | 坦克部位瘫痪（履带 / 发动机 / 炮塔卡死） |
 | `hud` / `hideWeaponHud` / `zoomLabel` / `weaponSwitchText` | 本模式 HUD 文案与显隐 |
+| `planeWeaponName(w)` | 飞机武器显示名（aavs：`机炮-普通子弹` / `机炮-高爆子弹`），HUD 与切换提示共用 |
+| `heMag` / `heAmmo` | 高爆子弹的弹匣容量（默认 30，备弹 ∞，**玩家与 AI 共用**） / 历史字段（v3.34 起 AI 不再有独立备弹，`__heAmmo` 已删除） |
 | `tick(dt)` / `update(dt, ctx)` / `sessionEnd()` | 每帧全局逻辑 / 玩家操控时逻辑 / 退出清理 |
+
+> **v3.35 · 同枪管换弹**：共用一根枪管的 1/2 号（aavs 普通↔高爆、tank 穿甲↔燃烧）切换时**不换当前弹夹/炮膛**，
+> 只改"打空后装填什么"—— `planeWeapon` / `aagunWeapon` 是玩家的选择，`state.magLoaded` / `ent.tankLoaded`
+> 是膛里实际装的弹种。伤害类型、HUD 武器名、瞄准镜读数都读"实际装的"；不同枪管（heli2 机炮↔霰弹、
+> 飞机的机炮↔火箭/炸弹）仍各自分仓。
+> **v3.36**：装填过程中 1/2 被锁死（`selectWeapon` / `switchAAGunWeapon` 弹「装填中 · 无法切换弹种」）——
+> 正在装哪一发就等它装完，装完才能改下一夹/下一发，避免"装到一半改成另一发"变相取消装填。
+> **v3.37**：AI 侧同样锁死。`js/ai.js` 的 `MAG_API` 增加 `barrel*`（`barrelLoaded / barrelWant / barrelAmmo`，
+> 同枪管单弹仓），aavs 的 AI 飞机不再用 he / gun 两套独立弹仓 —— 开局弹夹是 100 发普通子弹，
+> 打空后按选中弹种装填，装填中目标飞远也不能切机炮打断。heli2 副武规则改为"只锁自己这个枪管"
+> （霰弹换弹时可切机炮，与玩家不同枪管语义一致）。坦克 AI 本来就在 `tankReload > 0` 时直接返回，无需改动。
+> **v3.38**：以上规则全部收进 `js/magazine.js`，玩家与 AI 调同一组函数（状态各自持有）：
+> `magSelect` 切弹种（同枪管只改 want / 装填中返回 false）、`magGate` 开火门控、`magUse` 扣弹、
+> `magTick` 换弹读条、`magReset` 复位。玩家侧通过 `playerMagSelect / playerMagGate / playerMagUse /
+> playerMagTick` 适配 `state.js` 的 `magAmmo / magReload / magLoaded / magSwap`；AI 侧直接持有
+> `bot.mag = { ammo, reload, loaded, want, stash }`。**改弹夹规则只改 magazine.js。**
 
 ## 共用部分（不要复制进模式包）
 

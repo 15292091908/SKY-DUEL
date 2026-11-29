@@ -13,17 +13,19 @@ import {
   mapLobbyTimerId, pickTimer, setHostPeerId, setIAmHost, setMode, setMyTeam, setMySlot,
   setKillCount, setSbRows, setPickPhase, setMyPickSide, setPickDealPending, setPickTimer,
   setMapLobbyTimerId, setLobbyPickedMap, setAimYaw, setAimPitch, setZoom, setFireT, setMyName,
-} from './state.js?v=1572';
-import { modeDef } from './mode.js?v=1572';
-import { clearUnits } from './units.js?v=1572';
-import { resetState } from './match.js?v=1572';
-import { rockets, bullets, resetKillLedger } from './combat.js?v=1572';
-import { resetNetState } from './netev.js?v=1572';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
-import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1572';
-import { hideAllPanels } from './lobby.js?v=1572';
-import { showMenuScene } from './scene3d.js?v=1572';
-import { stopMicSend } from './voice.js?v=1572';
-import { hideLiveStats } from './live.js?v=1572';   // F 实时战绩（v3.22）
+} from './state.js?v=1588';
+import { modeDef } from './mode.js?v=1588';
+import { clearUnits } from './units.js?v=1588';
+import { resetState } from './match.js?v=1588';
+import { rockets, bullets, resetKillLedger } from './combat.js?v=1588';
+import { resetNetState } from './netev.js?v=1588';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
+import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1588';
+import { hideAllPanels } from './lobby.js?v=1588';
+import { showMenuScene } from './scene3d.js?v=1588';
+import { stopMicSend } from './voice.js?v=1588';
+import { hideLiveStats } from './live.js?v=1588';   // F 实时战绩（v3.22）
+import { hidePlaneScope } from './plane.js?v=1588';    // 飞机机炮瞄准镜（v3.32.6）
+import { hideAAGunScope } from './aagun.js?v=1588';   // 防空车高炮指挥镜（v3.32.6）
 
 /* 回到主菜单。opts.silent = 不弹提示（调用方自己已经提示过） */
 export function backToMenu(opts) {
@@ -75,6 +77,7 @@ export function backToMenu(opts) {
   /* ★ body 级浮层必须逐个收：它们不在 #hud 容器里，hide 掉 hud 对它们无效 ——
      实测返回菜单后直升机枪镜的四角框（#heliCamUi.on）和武器条（#weaponHud）会留在屏幕上。 */
   const hcu = $('heliCamUi'); if (hcu) hcu.classList.remove('on', 'bomb');
+  hidePlaneScope(); hideAAGunScope();   // 飞机 / 防空车开镜界面（body 类 + #airScope / #aaScope）
   const wh = $('weaponHud'); if (wh) wh.style.display = 'none';
   /* ★ 暂停遮罩 #pause 也必须在这里收掉（v3.14.8）：它同样不在 #hud 里，hideAllPanels 也不管它。
      复现：第二个窗口从头到尾没拿到指针锁 → plFail 亮了「已暂停」，打完这局点「回到大厅」后，
@@ -106,6 +109,7 @@ export function backToMenu(opts) {
   {
     const wh2 = $('weaponHud'); if (wh2) wh2.style.display = 'none';
     const hcu2 = $('heliCamUi'); if (hcu2) hcu2.classList.remove('on', 'bomb', 'shot');
+    const hs2 = $('heliScope'); if (hs2) hs2.classList.remove('on');
     const ts2 = $('tankScope'); if (ts2) ts2.classList.remove('on', 'hot');
   }
 

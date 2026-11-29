@@ -123,10 +123,6 @@
   a.startBtn::after{content:"";position:absolute;top:0;left:-80%;width:52%;height:100%;
     background:linear-gradient(105deg,transparent,rgba(255,255,255,.75),transparent);animation:btnSweep 3.4s ease-in-out infinite}
   @keyframes btnSweep{0%{left:-80%}55%,100%{left:135%}}
-  /* 手机浏览器：网页端不提供游玩入口（触屏操控收窄到安卓 App），只保留下载按钮 */
-  .heroBtns.mobileOnly .startBtn{display:none}
-  .heroBtns.mobileOnly .dlBtn{font-size:17px;font-weight:bold;letter-spacing:3px;color:#0f2f6b;padding:15px 44px;
-    border-color:rgba(37,99,235,.45)}
 
   /* hero 场景动效 */
   .cloud{animation:cloudDrift linear infinite}
@@ -355,7 +351,7 @@
     <div class="heroCn">苍 穹 对 决</div>
     <h1 class="heroTitle" id="heroTitle" aria-label="SKY DUEL"><span class="caret"></span></h1>
     <div class="heroSub">免费 3D 战场 · 飞机 / 防空车 / 小鸟直升机 / 主战坦克 · 浏览器即战</div>
-    <div class="heroBtns"><a class="startBtn" id="btnStartGame" href="/play/">开始游戏</a><a class="dlBtn" id="apkDownload" href="https://game.4365754.xyz/苍穹对决v1.6.74.apk" data-apk-link title="下载安卓版安装包"><span>下载安卓版</span> <b data-apk-ver>v1.6.74</b></a></div>
+    <div class="heroBtns"><a class="startBtn" id="btnStartGame" href="/play/">开始游戏</a></div>
     <div class="heroGuideRow"><a class="heroGuide" href="#guide">游戏指南 · 操控 / 规则 / 联机</a></div>
   </div>
 </section>
@@ -400,7 +396,7 @@
     <div class="featCard glass liftable reveal d1"><h3><i></i>命中部位</h3>
       <p>机身每处都有<b>装甲厚度</b>：打不穿就是零伤害。打穿<b>驾驶舱</b>飞行员阵亡，飞机会<b>失控坠毁</b>（撞地才爆炸）、<b>发动机</b>失去动力、<b>机翼</b>机动下降——断两翼直接空中解体。界面只报部位名。</p></div>
     <div class="featCard glass liftable reveal d2"><h3><i></i>机炮与弹夹</h3>
-      <p>机炮初速 <b>880 m/s</b>，子弹受重力与空气阻力影响、伤害按着速平方衰减。1 号机炮 <b>100 发弹夹、备弹无限</b>，打空后 <b>5 秒</b>自动换弹。</p></div>
+      <p>机炮初速 <b>880 m/s</b>，子弹受重力与空气阻力影响、伤害按<b>绝对弹速平方</b>结算：<b>飞得越快，子弹越疼</b>（巡航约 1.23×、满速约 1.51×），倒飞开火反而更弱。1 号机炮 <b>100 发弹夹、备弹无限</b>，打空后 <b>5 秒</b>自动换弹。</p></div>
     <div class="featCard glass liftable reveal"><h3><i></i>回合与碰撞</h3>
       <p>默认<b>五局三胜</b>：每局一命、先拿 3 分。撞地撞海即毁；两架飞机相撞不分敌我，判<b>双方同归于尽（平局不计分）</b>。房主可改死斗：无限复活、先到目标击杀。</p></div>
     <div class="featCard glass liftable reveal d1"><h3><i></i>敌我识别</h3>
@@ -448,8 +444,8 @@
       <p>低伤害、高射速、带散布的弹幕武器：<b>300 发弹夹、备弹无限</b>，打空 5 秒换弹。不靠点射，用弹雨封住敌机航线——打的是提前量。</p></div>
     <div class="featCard glass liftable reveal d1"><h3><i></i>命中部位</h3>
       <p>车体 <b>150</b> 点装甲。打穿<b>弹药箱</b>直接殉爆（波及 16m 内的单位）、<b>炮塔</b>卡死不能瞄准开火——防空车最怕的不是掉血，是打不出炮。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>高爆子弹（飞机阵营）</h3>
-      <p>飞机阵营的 2 号武器是 <b>80 发高爆弹</b>：命中与落点都带范围伤，躲在机库后面也会被溅射——站位于是也成了博弈。</p></div>
+    <div class="featCard glass liftable reveal d2"><h3><i></i>机炮-高爆子弹（飞机阵营）</h3>
+      <p>飞机阵营的 2 号武器是 <b>机炮-高爆子弹</b>：<b>30 发弹匣、备弹无限</b>，打空 5 秒换弹。<b>两段式伤害</b>——直接命中先吃子弹动能、再叠加一次爆炸；9.6m 内的车都会被波及，躲在机库后面也不安全。</p></div>
     <div class="featCard glass liftable reveal"><h3><i></i>七个炮位</h3>
       <p>防空车是占点打法：地图预设 <b>7 个炮位</b>，视野与射界各不相同。换位—诱敌—反打是基本功。</p></div>
     <div class="featCard glass liftable reveal d1"><h3><i></i>炮塔俯仰</h3>
@@ -1145,12 +1141,12 @@
       <div class="ctrlRow"><span>殉爆</span><span>打穿弹药箱 → 整车炸毁 + 22m 范围伤害</span></div>
     </div>
     <div class="ctrlCard glass reveal">
-      <h3>📱 安卓 App</h3>
-      <div class="ctrlRow"><span>操作方式</span><span><b>键盘 + 鼠标</b>（触屏操控已移除）</span></div>
-      <div class="ctrlRow"><span>仍可触屏的位置</span><span>主菜单 · 设置 · 帮助 · 选图</span></div>
-      <div class="ctrlRow"><span>对局内</span><span>只认键鼠，触屏不再响应</span></div>
-      <div class="ctrlRow"><span>用途</span><span>查看更新 / 调画质音量 / 接键鼠开打</span></div>
-      <div class="ctrlRow"><span>网页版</span><span>桌面浏览器直接玩，无需安装</span></div>
+      <h3>🖥 平台与设备</h3>
+      <div class="ctrlRow"><span>运行方式</span><span>浏览器打开即玩，<b>无需下载、免安装</b></span></div>
+      <div class="ctrlRow"><span>桌面</span><span>Chrome / Edge / Firefox / Safari 新版</span></div>
+      <div class="ctrlRow"><span>手机 · 平板</span><span>需外接<b>鼠标 + 键盘</b>（或蓝牙键鼠）</span></div>
+      <div class="ctrlRow"><span>触屏</span><span>不提供触屏操控，菜单可点按</span></div>
+      <div class="ctrlRow"><span>网络</span><span>单人练习可离线；联机需双方互连</span></div>
     </div>
     <div class="ctrlCard glass reveal d1">
       <h3>⚔ 伤害与弱点</h3>

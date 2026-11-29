@@ -4,9 +4,9 @@
 //
 // 做的事：
 //   1. 覆盖复制 网页（index.html / play / js / vendor / articles / server / docs / 部署说明.md）
-//   2. 覆盖复制 安卓版/ 源码（排除 .gradle / build / .idea / local.properties / native-backup）
-//   3. 删除 github/ 里源中已不存在的文件与文件夹（旧代码痕迹一并清除）
-//   4. 保留 github/README.md 与 github/.gitignore（不覆盖）
+//   2. 删除 github/ 里源中已不存在的文件与文件夹（旧代码痕迹一并清除）
+//   3. 保留 github/README.md 与 github/.gitignore（不覆盖）
+// 注：v3.34 起安卓版下线，不再镜像 安卓版/。
 //
 // README 单独维护：github/README.md 是全项目唯一的说明文档（通信/联机架构优先）。
 const fs = require('fs');
@@ -45,7 +45,13 @@ for (const f of TOP_FILES) {
   const s = path.join(ROOT, f);
   if (fs.existsSync(s)) fs.copyFileSync(s, path.join(DST, f));
 }
+/* 已从项目里移除、但镜像目录里可能还留着的顶层文件夹（v3.32.7 安卓版下线） */
+const PURGE_DIRS = ['安卓版'];
+for (const d of PURGE_DIRS) {
+  const p2 = path.join(DST, d);
+  if (fs.existsSync(p2)) { fs.rmSync(p2, { recursive: true, force: true }); console.log('  移除旧目录: ' + d); }
+}
+
 for (const d of TOP_DIRS) mirror(path.join(ROOT, d), path.join(DST, d));
-mirror(path.join(ROOT, '安卓版'), path.join(DST, '安卓版'));
 
 console.log('github/ 已镜像到当前代码（README 与 .gitignore 保留不动）');

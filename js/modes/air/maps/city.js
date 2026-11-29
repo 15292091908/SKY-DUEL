@@ -1,6 +1,6 @@
 // js/modes/air/maps/city.js — 现代都市地图（曼哈顿风格：密集楼群 + 河流 + 高架 + 郊区带 + 公园）
 import * as THREE from 'three';
-import { rand, nearSpawn, setupSun, makeBuildingTexture, makeRoadTexture, makeTreeFactory } from '../../../world/common.js?v=1572';
+import { rand, nearSpawn, setupSun, makeBuildingTexture, makeRoadTexture, makeTreeFactory } from '../../../world/common.js?v=1588';
 
 // 地铁"M"标牌贴图：蓝底白 M
 function makeMetroSign() {

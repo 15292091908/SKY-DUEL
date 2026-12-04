@@ -5,13 +5,13 @@
 //   一号武器 机枪（右键 = 机头枪镜：隐藏常规准星，改用摄像机准星，能看到枪口火焰）
 //   二号武器 航空炸弹（继承载机速度的抛物线，顶部投弹视角 + 大号落点投影，不穿模）
 import * as THREE from 'three';
-import { scene, camera, effects } from '../../core.js?v=1590';
-import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1590';
-import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1590';
-import { showPart, setReticleVisible } from '../../hud.js?v=1590';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1590';
-import { HeliBot } from './ai.js?v=1590';
-import { partDamageHeli } from '../../damage.js?v=1590';   // 全游戏部位倍率表（v3.32.9 合表）
+import { scene, camera, effects } from '../../core.js?v=1591';
+import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1591';
+import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1591';
+import { showPart, setReticleVisible } from '../../hud.js?v=1591';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1591';
+import { HeliBot } from './ai.js?v=1591';
+import { partDamageHeli } from '../../damage.js?v=1591';   // 全游戏部位倍率表（v3.32.9 合表）
 
 // ── 本模式参数 ──
 export const HELI_MODE = {

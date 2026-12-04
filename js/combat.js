@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1590';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1591';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
@@ -9,26 +9,26 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch,
-} from './state.js?v=1590';
-import { playerMagSelect } from './magazine.js?v=1590';
+} from './state.js?v=1591';
+import { playerMagSelect } from './magazine.js?v=1591';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1590';
-import { effects, audio, scene } from './core.js?v=1590';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1590';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1590';
-import { forwardOf } from './plane.js?v=1590';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1590';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1590';
-import { showKillcam, clearKillcam } from './killcam.js?v=1590';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1590';
-import { nextRound } from './match.js?v=1590';
+} from './config.js?v=1591';
+import { effects, audio, scene } from './core.js?v=1591';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1591';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1591';
+import { forwardOf } from './plane.js?v=1591';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1591';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1591';
+import { showKillcam, clearKillcam } from './killcam.js?v=1591';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1591';
+import { nextRound } from './match.js?v=1591';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1590';
+import { deathPos, setFiring } from './loop.js?v=1591';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -1289,11 +1289,18 @@ export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr,
       ? (tgtAg ? (myAAGun && myAAGun.weakPoints) : (myPlane && myPlane.weakPoints))
       : (ent ? (tgtAg ? (ent.aagun && ent.aagun.weakPoints) : (ent.plane && ent.plane.weakPoints)) : null);
     const wp = (wps && part) ? wps.find((w) => w.name === part) : null;
+    /* v3.43：部位名必须能在目标弱点表里查到，查不到就退回该载具的 fallback 部位。
+       否则倍率表按未知名取不到值，makePartDamage 会按 1.0× 结算 —— 坦克车体本来是
+       0.70，改报一个乱写的部位反而多打 43%（28 → 40），是最省事的伤害外挂。
+       （注：房主这边没有远端实体的弱点世界坐标，所以只做"名字合法性"校验，
+        不做"弹着点是否真在那个部位"的几何校验 —— 那需要服务端弹道，超出本作架构。） */
+    const fb = (wps && wps.find((w) => w.fallback)) || null;
+    const partName = wp ? part : (fb ? fb.name : part);
     wpEffect = (wp && wp.effect) || '';
     const pd = modeField('partDamage', null);
     const fixed = modeField('partFixedDmg', null);
-    if (pd) dmg = pd(part, base, df);
-    else if (fixed && fixed[part]) dmg = fixed[part];
+    if (pd) dmg = pd(partName, base, df);
+    else if (fixed && fixed[partName]) dmg = fixed[partName];
     else dmg = Math.max(1, Math.round(base * df));
   }
   /* 高爆子弹的两段式（v3.32.4）：动能段（走部位倍率与弹速系数）算完后，

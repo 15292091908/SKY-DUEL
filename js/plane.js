@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1590';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { ensureScopeSkin } from './hud.js?v=1591';   // 开镜外框皮肤（四台载具共用，v3.32.6）
 
 // 镜像几何体（翻转 X 并反转三角形绕向，保证法线正确）
 function mirrorGeo(src) {

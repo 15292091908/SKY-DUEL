@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1590';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1591';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,23 +10,23 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger,
-} from './state.js?v=1590';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX } from './config.js?v=1590';
-import { cleanName } from './net.js?v=1590';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1590';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1590';
+} from './state.js?v=1591';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX } from './config.js?v=1591';
+import { cleanName } from './net.js?v=1591';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1591';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1591';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, teamAliveCount, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit,
-} from './combat.js?v=1590';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1590';
-import { ledgerOf } from './combat.js?v=1590';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1590';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1590';
-import { clearKillcam } from './killcam.js?v=1590';
-import { renderScoreboard } from './scores.js?v=1590';
-import { rebuildWorld } from './scene3d.js?v=1590';
+} from './combat.js?v=1591';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1591';
+import { ledgerOf } from './combat.js?v=1591';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1591';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1591';
+import { clearKillcam } from './killcam.js?v=1591';
+import { renderScoreboard } from './scores.js?v=1591';
+import { rebuildWorld } from './scene3d.js?v=1591';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -48,10 +48,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1590';
-import { nextRound, applyRematch } from './match.js?v=1590';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1590';
-import { backToMenu } from './reset.js?v=1590';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1591';
+import { nextRound, applyRematch } from './match.js?v=1591';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1591';
+import { backToMenu } from './reset.js?v=1591';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -72,17 +72,22 @@ function spawnRemoteProjectile(d, src) {
 }
 
 export function onPeerState(peerId, d) {
-  const rid = d.sender || peerId;
+  if (!d || typeof d !== 'object') return;
+  /* v3.43：与 onPeerEvent 同规则 —— 房主只信连接身份，不信报文里的 sender。
+     旧版这里能伪造 sender：发一条 {t:'upd', sender:'受害者', p:[0,0,0]}
+     就能把别人的实体拖到地面触发"撞地判死"（远程击杀）。 */
+  const rid = iAmHost ? peerId : (d.sender || peerId);
   if (d.t === 'voice') { onVoiceMsg(rid, d); return; }   // 语音包独立分发（房主转发+本地播放）
   if (d.t === 'upd') {
     // 非房主 → 房主：位置/朝向上报，房主小世界权威更新与死亡判定
     if (!iAmHost) return;
+    if (!isVec3(d.p)) return;                 // v3.43：缺字段/伪造向量直接丢（旧版 fromArray 会抛）
     if (d.seq !== undefined) { if (d.seq <= (lastUpdSeq[rid] || 0)) return; lastUpdSeq[rid] = d.seq; }
     const now = performance.now();
     const pl = planes[rid];
     if (pl) {
       pl.tPos.fromArray(d.p);
-      if (d.q) pl.tQuat.set(d.q[0], d.q[1], d.q[2], d.q[3]);
+      if (isQuat(d.q)) pl.tQuat.set(d.q[0], d.q[1], d.q[2], d.q[3]);
       pl.lastState = now;
       // 撞地检测：房主权威判定非房主飞机坠毁
       // ★ v3.12：必须走 peerDie 统一死亡出口。旧版直接置 alive=false + checkRoundEnd，
@@ -98,8 +103,8 @@ export function onPeerState(peerId, d) {
     const ag = aaguns[rid];
     if (ag) {
       ag.tPos.fromArray(d.p);
-      if (typeof d.ty === 'number') { ag.tTurretYaw = d.ty; ag.tTurretPitch = d.tp || 0; }
-      if (typeof d.by === 'number') ag.tBodyYaw = d.by;
+      if (Number.isFinite(d.ty)) { ag.tTurretYaw = d.ty; ag.tTurretPitch = Number.isFinite(d.tp) ? d.tp : 0; }
+      if (Number.isFinite(d.by)) ag.tBodyYaw = d.by;
       ag.lastState = now;
       // 防空车出海（>430）房主权威判死（同上：走 peerDie 才能记账/播报）
       if (ag.alive && !STATE.roundOver && Math.hypot(d.p[0], d.p[2]) > 430) {
@@ -201,8 +206,42 @@ function inheritVec(d) {
   if (x === 0 && y === 0 && z === 0) return null;
   return _ivTmp.set(x, y, z);
 }
+/* ================= 报文校验（v3.43） =================
+   客户端能伪造报文里的**任何字段**，房主只应相信传输层给出的连接身份。
+   ★ rid：房主侧一律用连接 key（peerId），不看 d.sender —— 那个字段是发送方自己填的，
+     伪造它就能把命中/碰撞算到别人头上（栽赃），或者顶掉别人的 seq 去重。
+     非房主侧保留 d.sender：房主转发时要靠它认出原始发送者。 */
+function isVec3(a) {
+  return Array.isArray(a) && a.length >= 3 &&
+    Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2]);
+}
+function isQuat(a) {
+  return Array.isArray(a) && a.length >= 4 &&
+    Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2]) && Number.isFinite(a[3]);
+}
+function num(v, lo, hi, dflt) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : dflt;
+}
+/* 拒绝一名加入者：先发 kick（客户端提示后回菜单），稍后关连接。 */
+function rejectPeer(key, payload) {
+  const n = nets[key];
+  if (n && n.connected) { try { n.sendEvent(Object.assign({ sender: myPeerId }, payload)); } catch (e) { /* 已断 */ } }
+  setTimeout(() => { try { if (n && n.pc) n.pc.close(); } catch (e) { /* 已关 */ } }, 600);
+}
+/* 房主小世界里某玩家当前的载具位置（用于碰撞/距离类校验）。取不到返回 null。 */
+function peerPosOf(id) {
+  if (id === myPeerId) return meIsAAGun ? (myAAGun && myAAGun.group ? myAAGun.group.position : null)
+    : (myPlane && myPlane.group ? myPlane.group.position : null);
+  const pl = planes[id];
+  if (pl && pl.plane && pl.plane.group) return pl.plane.group.position;
+  const ag = aaguns[id];
+  if (ag && ag.aagun && ag.aagun.group) return ag.aagun.group.position;
+  return null;
+}
 export function onPeerEvent(peerId, d) {
-  const rid = d.sender || peerId;
+  if (!d || typeof d !== 'object') return;
+  const rid = iAmHost ? peerId : (d.sender || peerId);
   // 广播类消息（带 seq）去重：直连+转发双通道可能重复到达
   if (d.seq !== undefined) {
     if (d.seq <= (lastEventSeq[rid] || 0)) return;
@@ -212,29 +251,40 @@ export function onPeerEvent(peerId, d) {
     /* ---- 房主：非房主开火 → 重建子弹特效并广播（v3.0：子弹只是特效，房主不判定伤害） ---- */
     case 'fire': {
       if (!iAmHost || STATE.roundOver) break;   // 回合已结束：不再生成子弹特效
+      /* v3.43：向量/标量全部校验。旧版直接 fromArray(d.o) —— 发一条缺字段的
+         {t:'fire'} 就能让这里抛 TypeError（畸形报文 = 免费干扰房主）。 */
+      if (!isVec3(d.o) || !isVec3(d.d)) break;
+      const sp = num(d.s, 1, 6000, BULLET_MUZZLE);
+      const dm = num(d.dm, 1, 40, BASE_DMG);
+      const sl = num(d.sl, 0, 40, 0);
       const o = new THREE.Vector3().fromArray(d.o);
-      const dir = new THREE.Vector3().fromArray(d.d).normalize();
+      const dir = new THREE.Vector3().fromArray(d.d);
+      if (dir.lengthSq() < 1e-8) break;
+      dir.normalize();
       const cv = inheritVec(d);
-      const b = spawnBullet(o, dir, d.s || BULLET_MUZZLE, 'foeVis', d.dm || BASE_DMG, d.sl || 0, cv);
+      const b = spawnBullet(o, dir, sp, 'foeVis', dm, sl, cv);
       // 记下归属（射手 + fid）：命中广播到达时各端据此移除对应弹道特效
       if (b) { b.fid = d.fid || 0; b.fFrom = rid; }
-      netBroadcast({ t: 'blt', o: d.o, d: d.d, from: rid, fid: d.fid, s: d.s, dm: d.dm, sl: d.sl, iv: d.iv });
+      netBroadcast({ t: 'blt', o: d.o, d: d.d, from: rid, fid: d.fid, s: sp, dm, sl, iv: d.iv });
       effects.muzzle(o);
       // 他方开火声（v3.14.1）：用合速度算多普勒，与真实弹道一致
-      { const sp = d.s || BULLET_MUZZLE; audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) }); }
+      audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) });
       break;
     }
     case 'fireRocket': {
       // 房主：非房主发射火箭/投弹 → 重建弹道特效并广播（命中由发射者判定，房主只做位置校验）
       if (!iAmHost || STATE.roundOver) break;
+      if (!isVec3(d.o) || !isVec3(d.d)) break;   // v3.43：缺字段直接丢（旧版会抛异常）
       const r = spawnRemoteProjectile(d, 'foeVis');
       if (r) { r.fid = d.fid || 0; r.fFrom = rid; }
       netBroadcast(d.bomb
-        ? { t: 'rkt', o: d.o, d: d.d, from: rid, fid: d.fid, bomb: 1, v: d.v, g: d.g, br: d.br, lr: d.lr, life: d.life }
+        ? { t: 'rkt', o: d.o, d: d.d, from: rid, fid: d.fid, bomb: 1, v: d.v, g: num(d.g, 1, 60, 0), br: num(d.br, 1, 40, 0), lr: num(d.lr, 0, 40, 0), life: num(d.life, 1, 60, 0) }
         : { t: 'rkt', o: d.o, d: d.d, from: rid, fid: d.fid, cv: d.cv });
       if (!d.bomb) {
         const o0 = new THREE.Vector3().fromArray(d.o);
-        const d0 = new THREE.Vector3().fromArray(d.d).normalize();
+        const d0 = new THREE.Vector3().fromArray(d.d);
+        if (d0.lengthSq() < 1e-8) break;
+        d0.normalize();
         effects.muzzle(o0);
         audio.enemyLaunchAt(o0, { x: d0.x * ROCKET_AVG_SPEED, y: d0.y * ROCKET_AVG_SPEED, z: d0.z * ROCKET_AVG_SPEED });
       }
@@ -243,11 +293,14 @@ export function onPeerEvent(peerId, d) {
     case 'rkt': {
       // 房主广播的火箭/炸弹（含房主自己的）：本地只显示弹道特效；发射者本人已有本地实体，跳过
       if (iAmHost || d.from === myPeerId) break;
+      if (!isVec3(d.o) || !isVec3(d.d)) break;
       const r = spawnRemoteProjectile(d, 'foeVis');
       if (r) { r.fid = d.fid || 0; r.fFrom = d.from || null; }
       if (!d.bomb) {
         const o0 = new THREE.Vector3().fromArray(d.o);
-        const d0 = new THREE.Vector3().fromArray(d.d).normalize();
+        const d0 = new THREE.Vector3().fromArray(d.d);
+        if (d0.lengthSq() < 1e-8) break;
+        d0.normalize();
         effects.muzzle(o0);
         audio.enemyLaunchAt(o0, { x: d0.x * ROCKET_AVG_SPEED, y: d0.y * ROCKET_AVG_SPEED, z: d0.z * ROCKET_AVG_SPEED });
       }
@@ -256,14 +309,18 @@ export function onPeerEvent(peerId, d) {
     case 'blt': {
       // 房主广播的子弹（含房主自己的）：本地只做特效显示（v3.0 不判定伤害）；开火者本人已有本地子弹，跳过
       if (iAmHost || d.from === myPeerId) break;
+      if (!isVec3(d.o) || !isVec3(d.d)) break;
+      const sp = num(d.s, 1, 6000, BULLET_MUZZLE);
       const o = new THREE.Vector3().fromArray(d.o);
-      const dir = new THREE.Vector3().fromArray(d.d).normalize();
+      const dir = new THREE.Vector3().fromArray(d.d);
+      if (dir.lengthSq() < 1e-8) break;
+      dir.normalize();
       const cv = inheritVec(d);
-      const b = spawnBullet(o, dir, d.s || BULLET_MUZZLE, 'foeVis', d.dm || BASE_DMG, d.sl || 0, cv);
+      const b = spawnBullet(o, dir, sp, 'foeVis', num(d.dm, 1, 40, BASE_DMG), num(d.sl, 0, 40, 0), cv);
       if (b) { b.fid = d.fid || 0; b.fFrom = d.from || null; }
       effects.muzzle(o);
       // 敌方开火（v3.14）：传世界坐标 + 弹丸合速度矢量 → 按声速延迟 + 多普勒音高
-      { const sp = d.s || BULLET_MUZZLE; audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) }); }
+      audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) });
       break;
     }
     case 'hitReject': {
@@ -279,10 +336,14 @@ export function onPeerEvent(peerId, d) {
       break;
     }
     case 'kick': {
-      // 被房主移出房间（v3.0 延迟门槛）：提示后回主菜单
+      // 被房主移出房间（v3.0 延迟门槛；v3.43 增加满员/身份冲突两种）
       if (iAmHost) break;
-      const why = d.reason === 'ping' ? ('网络延迟过高（' + (d.ms | 0) + ' ms），已被移出房间') : '已被移出房间';
-      menuToast(why + '，请检查网络后重新加入', '#ff7a6b', 5);
+      let why, tail = '，请检查网络后重新加入';
+      if (d.reason === 'ping') why = '网络延迟过高（' + (d.ms | 0) + ' ms），已被移出房间';
+      else if (d.reason === 'full') { why = '房间已满，无法加入'; tail = '，请稍后再试'; }
+      else if (d.reason === 'badid') why = '身份校验失败，已被移出房间';
+      else why = '已被移出房间';
+      menuToast(why + tail, '#ff7a6b', 5);
       STATE.matchEnded = true;   // 冻结对局逻辑，避免继续上报
       setTimeout(() => backToMenu(), 2600);   // v3.11.2：软重置回菜单（不再刷新页面）
       break;
@@ -311,7 +372,7 @@ export function onPeerEvent(peerId, d) {
       } else if (planes[d.id] && planes[d.id].alive) tgtPos = planes[d.id].plane.group.position;
       else if (aaguns[d.id] && aaguns[d.id].alive) tgtPos = aaguns[d.id].aagun.group.position;
       if (!tgtPos) { netSendEventTo(rid, { t: 'hitReject', fid: d.fid, dead: 1 }); break; }   // 目标已被别人打死：不是位置问题
-      const pRep = tmpHitPos.fromArray(d.p || [0, 0, 0]);
+      const pRep = isVec3(d.p) ? tmpHitPos.fromArray(d.p) : tmpHitPos.set(0, 0, 0);
       if (tgtPos.distanceTo(pRep) > HIT_TOLERANCE) {   // 位置严重不符（错目标/瞬移/改包）→ 拒绝本次命中
         netSendEventTo(rid, { t: 'hitReject', fid: d.fid, far: 1 });
         break;
@@ -328,6 +389,10 @@ export function onPeerEvent(peerId, d) {
       break;
     }
     case 'rig': {
+      /* v3.43：rig 是**房主 → 全员**的状态广播，房主自己不该应用客户端的 rig。
+         旧版没有守卫：任意客户端发 {t:'rig', dead:1} 就能在房主小世界里把平台炸掉
+         （rigSync 只允许降血/置毁，不能回血，所以是纯破坏）。 */
+      if (iAmHost) break;
       const fn = modeField('rigSync', null);
       if (fn) fn(d);
       break;
@@ -342,7 +407,9 @@ export function onPeerEvent(peerId, d) {
       if (iAmHost && d.relay) {
         const out = Object.assign({}, d);
         delete out.relay;
-        if (!out.from) out.from = rid;
+        /* v3.43：转发时**强制**用连接身份覆盖 from（旧版只在缺失时才填）。
+           否则客户端可以填 from=别人，让其余端把破坏/炮击特效算到对方头上。 */
+        out.from = rid;
         netBroadcast(out);
       }
       break;
@@ -427,8 +494,9 @@ export function onPeerEvent(peerId, d) {
       setMyPickSide(myTeam);
       setMySlot(d.slot || 0);
       upsertRoster(myPeerId, myTeam, mySlot);
-      for (const m of (d.m || [])) upsertRoster(m[0], myTeam, m[1]);
-      for (const f of (d.f || [])) upsertRoster(f[0], 1 - myTeam, f[1]);
+      // v3.43：d.m / d.f 必须是数组（旧版对非数组直接 for...of → TypeError）
+      for (const m of (Array.isArray(d.m) ? d.m : [])) if (m && m[0]) upsertRoster(m[0], myTeam, m[1] | 0);
+      for (const f of (Array.isArray(d.f) ? d.f : [])) if (f && f[0]) upsertRoster(f[0], 1 - myTeam, f[1] | 0);
       hideAllPanels();
       menuToast('你的阵营：' + sideLabelOf(myTeam), '#ffd76b', 2.6);   // 菜单阶段可见（banner 在隐藏的 HUD 里）
       /* ★ v3.12 延迟与渲染分离的唯一渲染点：
@@ -526,13 +594,28 @@ export function onPeerEvent(peerId, d) {
       }
       const entry = roster.find(p => p.peerId === key);
       if (entry && entry.team < 0) {
+        /* v3.43：身份校验 —— 旧版直接采信 hello 里的 id，第二个客户端可以把 id 填成
+           别人的 peerId 顶替身份（冒名进 roster、抢阵营位）。这里要求：
+             · id 是非空字符串（真实 peerId 是 10 位 base36）
+             · 不等于房主自己，也不能已经在名单里 */
+        if (typeof realId !== 'string' || !realId || realId.length > 32 ||
+            realId === myPeerId || roster.some(p => p.peerId === realId)) {
+          rejectPeer(key, { t: 'kick', reason: 'badid' });
+          menuToast('已拒绝一名玩家：身份标识冲突', '#ffd76b', 4);
+          break;
+        }
         const ts = netSize / 2;
         const c0 = roster.filter(p => p.team === 0 && p.peerId !== key).length;
         const c1 = roster.filter(p => p.team === 1 && p.peerId !== key).length;
         const can0 = c0 < ts, can1 = c1 < ts;
-        let team;
-        if (can0 && can1) team = Math.random() < 0.5 ? 0 : 1;
-        else team = can0 ? 0 : 1;
+        /* v3.43：两边都满必须拒绝。旧版 `team = can0 ? 0 : 1` 在 can0/can1 都为 false 时
+           仍会把第 (2*ts+1) 个人塞进 1 队 —— 超出 netSize，出生点/结算全乱。 */
+        if (!can0 && !can1) {
+          rejectPeer(key, { t: 'kick', reason: 'full' });
+          menuToast('已拒绝一名玩家：房间已满', '#ffd76b', 4);
+          break;
+        }
+        const team = (can0 && can1) ? (Math.random() < 0.5 ? 0 : 1) : (can0 ? 0 : 1);
         const slot = roster.filter(p => p.team === team).length;
         entry.peerId = realId; entry.team = team; entry.slot = slot;
         /* 加入方名字（v3.14.3）：三条来源依次兜底 ——
@@ -552,8 +635,12 @@ export function onPeerEvent(peerId, d) {
       break;
     }
     case 'team': {
+      /* v3.43：team 是**房主 → 加入方**的分配报文。房主侧收到它一律丢弃 ——
+         旧版没有守卫，任意客户端发一条 {t:'team', myId:'x'} 就能改写房主自己的
+         阵营 / hostPeerId / roster，甚至触发 startMapLobby。 */
+      if (iAmHost) break;
       // 主机分配阵营：设置自己的 team/slot，并记录主机(房主)的真实 ID 与阵营
-      setMyTeam(d.team); setMySlot(d.slot);
+      setMyTeam(d.team === 1 ? 1 : 0); setMySlot(Math.max(0, Math.min(15, d.slot | 0)));
       // 对局规则（v3.15）：歼灭 / 死斗 + 死斗击杀目标，以房主为准
       if (d.mt) STATE.matchType = d.mt === 'dm' ? 'dm' : 'elim';
       if (d.kt) STATE.killTarget = Math.max(DM_KT_MIN, Math.min(DM_KT_MAX, d.kt | 0));
@@ -610,7 +697,11 @@ export function onPeerEvent(peerId, d) {
       break;
     }
     case 'roster':
-      setRoster(d.roster);
+      /* v3.43：名单是房主权威下发的。旧版没有守卫 —— 客户端发一条 {t:'roster'}
+         就能把房主本地的 roster 整个替换掉（阵营/槽位/名单全乱）。 */
+      if (iAmHost) break;
+      if (!Array.isArray(d.roster)) break;
+      setRoster(d.roster.filter(p => p && typeof p.peerId === 'string'));
       /* v3.12：房间规模以房主为权威（d.ns），不要用 roster.length 反推。
          掉线后房主会 setNetSize(roster.length) 并重发名单，加入方必须拿到同一个数，
          否则 nextRound 里 spawnPos(team, slot, netSize/2) 两端算出的出生点不一致（开局位置跳变）。 */
@@ -629,40 +720,58 @@ export function onPeerEvent(peerId, d) {
         } else setPingMs(rtt);               // 非房主：HUD 延迟显示
       }
       break;
-    case 'rematch': applyRematch(); break;
+    case 'rematch':
+      /* v3.43：只在对局已结束时才接受重赛。重赛本来双向可发（任何玩家点按钮），
+         但旧版没有状态校验 —— 对局中途发一条 {t:'rematch'} 就能把比分/局号清零。 */
+      if (STATE.matchEnded) applyRematch();
+      break;
     case 'scoreboard':
       // 房主权威战绩表（比赛结束广播）：全队同表，按净击杀排名
       if (iAmHost) break;
       setSbRows(d.rows || []);
       renderScoreboard(sbRows);
       break;
-    case 'crash':
-      // 碰撞权威结算（房主小世界）：非房主检测到碰撞后上报，房主统一裁决（不复核距离——碰撞是各端本地判定）
-      // fatal=同归于尽（现在是唯一路径：飞机互撞不分敌我 / 撞防空车）；
-      // dmg 分支保留仅为兼容旧版本客户端（v0.3.14 起友军相撞也走 fatal）
-      if (!iAmHost || !d.target) break;
-      if (!markCrashPair(d.sender, d.target)) break;   // 双方各自检测并各自上报，只结算一次
+    case 'crash': {
+      /* 碰撞权威结算（房主小世界）：非房主检测到碰撞后上报，房主裁决。
+         fatal=同归于尽（现在是唯一路径：飞机互撞不分敌我 / 撞防空车）。
+         ★ v3.43：不再无条件采信。旧版直接用报文里的 d.sender / d.target：
+           任何人都能发 {t:'crash', target:'某人', fatal:1} 把对方直接判死。
+           现在要求：发送者取自连接（rid）、目标必须是活着的实体、
+           两台载具在房主世界里的距离 < 80m（碰撞只可能发生在近距离）。
+           阈值 80m = HIT_TOLERANCE(40) 的两倍，覆盖 20Hz 插值 + 高速对撞的误差。 */
+      if (!iAmHost || STATE.roundOver) break;
+      if (typeof d.target !== 'string' || !d.target || d.target === rid) break;
+      const _cpA = peerPosOf(rid), _cpB = peerPosOf(d.target);
+      if (!_cpA || !_cpB || _cpA.distanceTo(_cpB) > 80) break;
+      if (!markCrashPair(rid, d.target)) break;   // 双方各自检测并各自上报，只结算一次
       if (d.dmg) {
         // 轻撞互扣：击杀归因为对方（碰撞致死同样计入台账）
-        if (d.sender && d.sender !== myPeerId) { setLastDmgFrom(d.target); applyPeerDamage(d.sender, d.dmg); setLastDmgFrom(null); }
-        if (d.target === myPeerId) { setLastDmgFrom(d.sender); if (meIsAAGun) applyMeAAGunDamage(d.dmg); else applyMeDamage(d.dmg); setLastDmgFrom(null); }
-        else { setLastDmgFrom(d.sender); applyPeerDamage(d.target, d.dmg); setLastDmgFrom(null); }
+        const dmg = num(d.dmg, 1, 200, 1);
+        if (rid !== myPeerId) { setLastDmgFrom(d.target); applyPeerDamage(rid, dmg); setLastDmgFrom(null); }
+        if (d.target === myPeerId) { setLastDmgFrom(rid); if (meIsAAGun) applyMeAAGunDamage(dmg); else applyMeDamage(dmg); setLastDmgFrom(null); }
+        else { setLastDmgFrom(rid); applyPeerDamage(d.target, dmg); setLastDmgFrom(null); }
       } else if (d.fatal) {
         if (d.target === myPeerId) {
-          setLastDmgFrom(d.sender);   // 是对方撞的我
-          STATE.lastHit = { by: d.sender, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
+          setLastDmgFrom(rid);   // 是对方撞的我
+          STATE.lastHit = { by: rid, part: '撞击', splash: false, dmg: 9999, t: performance.now() };
           if (meIsAAGun) { if (meAAGun && meAAGun.alive) selfDestructAAGun(); }
           else if (me && me.alive) selfDestruct();
           setLastDmgFrom(null);
-          if (d.sender && d.sender !== myPeerId) { setLastDmgFrom(myPeerId); peerDie(d.sender); setLastDmgFrom(null); }   // 同归于尽：我也撞死了对方
+          if (rid !== myPeerId) { setLastDmgFrom(myPeerId); peerDie(rid); setLastDmgFrom(null); }   // 同归于尽：我也撞死了对方
         } else {
-          setLastDmgFrom(d.sender); peerDie(d.target); setLastDmgFrom(null);          // 上报者撞死了 target
-          broadcastCrashHit(d.target, d.sender);   // 远端被撞者也要收到「被撞击」与击杀镜头
-          if (d.sender && d.sender !== myPeerId) { setLastDmgFrom(d.target); peerDie(d.sender); setLastDmgFrom(null); }   // target 撞死了上报者
+          setLastDmgFrom(rid); peerDie(d.target); setLastDmgFrom(null);          // 上报者撞死了 target
+          broadcastCrashHit(d.target, rid);   // 远端被撞者也要收到「被撞击」与击杀镜头
+          if (rid !== myPeerId) { setLastDmgFrom(d.target); peerDie(rid); setLastDmgFrom(null); }   // target 撞死了上报者
         }
       }
       break;
+    }
     case 'peerGone':
+      /* v3.43：掉线通知是**房主 → 全员**。旧版没有守卫 —— 客户端发一条
+         {t:'peerGone', id:'受害者的id'} 就能让房主把小世界里那个玩家整个删掉
+         （实体消失、名单除名、回合结算当成阵亡）。 */
+      if (iAmHost) break;
+      if (typeof d.id !== 'string' || !d.id) break;
       // 房主通知某玩家掉线：同步清理本地实体与 roster（避免幽灵实体）
       removePeerLocal(d.id);
       // 非房主对称感知：对手全掉线时房主端会就地结束比赛但不会广播 matchEnd，

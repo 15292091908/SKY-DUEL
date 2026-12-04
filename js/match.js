@@ -2,28 +2,28 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1590';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1591';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
   setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows,
   setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-} from './state.js?v=1590';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1590';
-import { scene, canvas } from './core.js?v=1590';
-import { buildPlane, makeFighter } from './plane.js?v=1590';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1590';
-import { Bot, AAGunBot } from './ai.js?v=1590';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1590';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1590';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1590';
-import { clearRespawnTimers } from './combat.js?v=1590';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
-import { clearKillcam } from './killcam.js?v=1590';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1590';
-import { netBroadcast } from './netev.js?v=1590';
-import { beginMatch } from './sdp.js?v=1590';
-import { DM_KILL_TARGET } from './config.js?v=1590';
+} from './state.js?v=1591';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1591';
+import { scene, canvas } from './core.js?v=1591';
+import { buildPlane, makeFighter } from './plane.js?v=1591';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1591';
+import { Bot, AAGunBot } from './ai.js?v=1591';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1591';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1591';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1591';
+import { clearRespawnTimers } from './combat.js?v=1591';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
+import { clearKillcam } from './killcam.js?v=1591';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1591';
+import { netBroadcast } from './netev.js?v=1591';
+import { beginMatch } from './sdp.js?v=1591';
+import { DM_KILL_TARGET } from './config.js?v=1591';
 
 export function resetState() {
   STATE.started = false;

@@ -7,21 +7,21 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1590';
+import { scene, camera, effects, audio } from '../../core.js?v=1591';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
   planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
-} from '../../state.js?v=1590';
+} from '../../state.js?v=1591';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1590';
-import { showPart, setReticleVisible } from '../../hud.js?v=1590';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1590';
-import { HeliDuelBot } from './ai.js?v=1590';
-import { partDamageHeli2 } from '../../damage.js?v=1590';   // 全游戏部位倍率表（v3.32.9 合表）
-import { RIGS } from './maps/oilrig.js?v=1590';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1590';
+} from '../../combat.js?v=1591';
+import { showPart, setReticleVisible } from '../../hud.js?v=1591';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1591';
+import { HeliDuelBot } from './ai.js?v=1591';
+import { partDamageHeli2 } from '../../damage.js?v=1591';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1591';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1591';
 
 // ── 本模式参数 ──
 export const DUEL = {

@@ -1,8 +1,8 @@
 // js/hud.js — HUD 与提示层（v3.4 从 main.js 抽出）
 // 职责：DOM 元素引用、横幅/浮层提示（banner/subBanner/menuToast）、命中提示（showPart/showHitmark）、
 //       比分圆点（updateScore）、击杀播报（addKillFeed/clearKillFeed）、提示计时器（tickHudTimers）
-import { STATE, roster, myPeerId, myName, mode } from './state.js?v=1591';
-import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1591';
+import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1592';
+import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1592';
 
 /* ================= DOM ================= */
 export const $ = (id) => document.getElementById(id);
@@ -176,6 +176,10 @@ export function nameOfPlayer(id) {
   if (!id) return '';
   // 练习模式没有「房主」这个概念：本地玩家一律叫「你」（旧版会把上一间房留下的 myName=房主 带进来）
   if (id === myPeerId) return (mode === 'practice' ? '' : myName) || '你';
+  /* v3.44：练习模式 3v3/5v5 会有多台 AI，名字由各模式 spawnPractice 登记在 state.botNames
+     （僚机 1 / 敌机 2 …）。单机位的老 id 'bot' 仍走兜底文案。 */
+  const bn = botNames[id];
+  if (bn) return bn;
   if (id === 'bot') return '练习对手';
   const p = roster.find(x => x.peerId === id);
   return (p && p.name) || '未知玩家';

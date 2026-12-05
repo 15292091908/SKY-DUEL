@@ -12,8 +12,9 @@
 //   net.js     联机契约（组队/地面载具/同步字段）
 //   maps.js + maps/  本模式的地图目录与地形文件
 //   lobby.css  本模式的大厅皮肤（切到本模式时动态注入）
-import { AirBot } from './ai.js?v=1591';
-import { partDamageAir } from '../../damage.js?v=1591';   // 全游戏部位倍率表（v3.32.9 合表）
+import { AirBot } from './ai.js?v=1592';
+import { partDamageAir } from '../../damage.js?v=1592';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1592';   // v3.44 练习编成零件
 
 export const MODE = {
 
@@ -51,19 +52,26 @@ export const MODE = {
   spawnPractice,
 };
 
-// 练习模式编成：玩家飞机 vs 1 架 AI 飞机（阵营由选择决定，AI 站对面）
-// ctx 由 match.js 提供（含实体工厂、容器、setter 与实时 getter）
+// 练习模式编成（v3.44：1v1 / 3v3 / 5v5）
+// 玩家占本队 0 号位，剩下的位置由 AI 填满 —— 己方是僚机、对面是敌机。
+// ctx 由 match.js 提供（含实体工厂、容器、setter 与实时 getter、teamSize）
 export function spawnPractice(ctx) {
-  const { THREE, scene, side } = ctx;
-  ctx.set.myTeam(side === 1 ? 1 : 0);
+  const { scene } = ctx;
+  const ts = Math.max(1, ctx.teamSize | 0);          // 每队单位数（1 / 3 / 5）
+  const myTeam = ctx.side === 1 ? 1 : 0;
+  ctx.set.myTeam(myTeam);
   ctx.set.meIsAAGun(false);
   ctx.set.myPlane(ctx.buildPlane(ctx.color.ally)); scene.add(ctx.myPlane.group);
   ctx.set.me(ctx.makeFighter(ctx.myPlane));
-  const fp = ctx.buildPlane(ctx.color.foe); scene.add(fp.group);
-  const b = new AirBot(fp); b.id = 'bot';   // 空战 AI（js/modes/air/ai.js）
-  ctx.planes['bot'] = {
-    id: 'bot', plane: fp, team: 1 - ctx.myTeam, slot: 0,
-    alive: true, hp: 100, tPos: new THREE.Vector3(), tQuat: new THREE.Quaternion(),
-    lastState: 0, isBot: true, bot: b
-  };
+  for (const team of [myTeam, 1 - myTeam]) {
+    const first = team === myTeam ? 1 : 0;           // 本队 0 号位是玩家，AI 从 1 号开始
+    for (let slot = first; slot < ts; slot++) {
+      const idx = team === myTeam ? slot - 1 : slot; // 显示名里的序号（僚机/敌机都从 1 数起）
+      const id = nextBotId();   // v3.44：全局发号，避免两队 id 撞车
+      const fp = ctx.buildPlane(team === myTeam ? ctx.color.ally : ctx.color.foe); scene.add(fp.group);
+      const b = new AirBot(fp); b.id = id;           // 空战 AI（js/modes/air/ai.js）
+      addBotPlane(id, fp, team, slot, b);
+      nameBot(id, team, myTeam, idx);
+    }
+  }
 }

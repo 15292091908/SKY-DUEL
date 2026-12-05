@@ -11,12 +11,12 @@
 //    152px 的方寸里，能分清"哪里有房子、队友在哪、敌人从哪个方向来"就够了。
 import {
   STATE, planes, aaguns, roster, killLedger, myPeerId, myName, myTeam, mySlot,
-  myPlane, me, myAAGun, meAAGun, meIsAAGun, mode, world,
-} from './state.js?v=1591';
-import { AAGUN_HP } from './config.js?v=1591';
+  myPlane, me, myAAGun, meAAGun, meIsAAGun, mode, world, botNames,
+} from './state.js?v=1592';
+import { AAGUN_HP } from './config.js?v=1592';
 import * as THREE from 'three';
-import { modeField } from './mode.js?v=1591';
-import { $ } from './hud.js?v=1591';
+import { modeField } from './mode.js?v=1592';
+import { $ } from './hud.js?v=1592';
 
 const _fwd = new THREE.Vector3();
 
@@ -93,8 +93,8 @@ function collectRows() {
     const L = killLedger[id] || { k: 0, d: 0 };
     let name = rosterName[id];
     if (!name) {
-      if (id === myPeerId) name = myName || '你';
-      else if (isBot) name = 'AI';
+      if (id === myPeerId) name = (mode === 'practice' ? '你' : (myName || '你'));
+      else if (isBot) name = botNames[id] || 'AI';   // v3.44：练习 3v3/5v5 的「僚机 2 / 敌机 3」
       else name = 'P' + ((slot | 0) + 1);
     }
     rows.push({

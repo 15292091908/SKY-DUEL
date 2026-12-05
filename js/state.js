@@ -5,7 +5,7 @@
 // 这样拆分无需大规模改写引用，显著降低回归风险。
 
 /* ---------- 容器（直接改属性/增删键，无需求 setter） ---------- */
-import { makePeerId } from './net.js?v=1591';
+import { makePeerId } from './net.js?v=1592';
 
 // 本机玩家 ID（全生命周期不变，故用 const 导出）
 export const myPeerId = makePeerId();
@@ -23,12 +23,19 @@ export const lastEventSeq = {};   // event 通道去重
 export const lastUpdSeq = {};   // state 通道 upd 去重
 export const lastSyncSeq = {};   // sync 快照去重
 export const pickSelections = {};   // 房主：peerId -> 0/1 分配记录
+/* v3.44：练习模式人机的显示名（id -> 名字）。
+   3v3/5v5 练习里一台 AI 一个 id（'bot' / 'bot2' / …），击杀播报与观战条都要认出它们，
+   而 hud.js 不认识具体是哪个模式生成的 —— 由各模式 spawnPractice 写进来，这里只做容器。 */
+export const botNames = Object.create(null);
 
 /* ---------- 标量（写：setXxx；读：直接 import 名字） ---------- */
 export let myTeam = 0;
 export let mySlot = 0;
 export let mode = null;
-export let practiceSize = 2;
+export let practiceSize = 2;   // 练习模式规模（2 / 6 / 10 = 1v1 / 3v3 / 5v5）
+/* v3.44：练习模式 AI 难度（'low' / 'mid' / 'high'）。
+   只影响练习模式；联机房里的 AI 不存在，所以不需要广播/对齐。 */
+export let aiDifficulty = 'mid';
 export let netSize = 2;
 export let hostPeerId = null;
 export let roster = [];
@@ -86,6 +93,7 @@ export function setMyTeam(v) { myTeam = v; }
 export function setMySlot(v) { mySlot = v; }
 export function setMode(v) { mode = v; }
 export function setPracticeSize(v) { practiceSize = v; }
+export function setAiDifficulty(v) { aiDifficulty = v; }
 export function setNetSize(v) { netSize = v; }
 export function setHostPeerId(v) { hostPeerId = v; }
 export function setRoster(v) { roster = v; }

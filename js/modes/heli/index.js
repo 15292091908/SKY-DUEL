@@ -5,13 +5,14 @@
 //   一号武器 机枪（右键 = 机头枪镜：隐藏常规准星，改用摄像机准星，能看到枪口火焰）
 //   二号武器 航空炸弹（继承载机速度的抛物线，顶部投弹视角 + 大号落点投影，不穿模）
 import * as THREE from 'three';
-import { scene, camera, effects } from '../../core.js?v=1591';
-import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1591';
-import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1591';
-import { showPart, setReticleVisible } from '../../hud.js?v=1591';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1591';
-import { HeliBot } from './ai.js?v=1591';
-import { partDamageHeli } from '../../damage.js?v=1591';   // 全游戏部位倍率表（v3.32.9 合表）
+import { scene, camera, effects } from '../../core.js?v=1592';
+import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1592';
+import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1592';
+import { showPart, setReticleVisible } from '../../hud.js?v=1592';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1592';
+import { HeliBot } from './ai.js?v=1592';
+import { partDamageHeli } from '../../damage.js?v=1592';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1592';
 
 // ── 本模式参数 ──
 export const HELI_MODE = {
@@ -115,7 +116,7 @@ export function fireHeli(kind, ctx) {
     ctx.setMyFireSeq(fid);
     if (shot.bullet) { shot.bullet.fid = fid; shot.bullet.fFrom = myPeerId; }
     const payload = { o: shot.origin.toArray(), d: shot.dir.toArray(), ...bulletNetParams(shot) };
-    if (ctx.iAmHost) ctx.netBroadcast({ t: 'blt', from: myPeerId, ...payload });
+    if (ctx.iAmHost) ctx.netBroadcast({ t: 'blt', from: myPeerId, fid, ...payload });   // fid：远端命中后据此销毁弹道
     // ★ 必须带齐 s/dm/sl：接收端按上报速度重建弹道，漏了会退回 BULLET_MUZZLE 默认值
     //   （直升机子弹是 fighter.speed+BULLET_MUZZLE，悬停/高速能差 8%~20%，弹道位置对不上命中点）
     else ctx.netBroadcast({ t: 'fire', fid, o: shot.origin.toArray(), d: shot.dir.toArray(), ...bulletNetParams(shot) });
@@ -257,7 +258,7 @@ function aiDropBomb(f, ctx) {
   if (f.plane.bombRack && f.plane.bombRack[side]) f.plane.bombRack[side].visible = false;
   const v0 = (f.vel ? f.vel.clone() : new THREE.Vector3()).setY((f.vel ? f.vel.y : 0) - HELI_MODE.bombEject);
   const pos = releasePos(f, side, new THREE.Vector3());
-  const r = spawnRocketFx(pos, _bombDown, 'bot', 'bot');
+  const r = spawnRocketFx(pos, _bombDown, 'bot', (f && f.id) || 'bot');   // v3.44：多台 AI 各自归因
   if (!r) {
     f.bombs[side] = true;
     if (f.plane.bombRack && f.plane.bombRack[side]) f.plane.bombRack[side].visible = true;
@@ -529,48 +530,49 @@ export function menuProp(p, ctx) {
   return true;
 }
 
-/* ================= 练习编成（spawnPractice）================= */
+/* ================= 练习编成（spawnPractice）v3.44：1v1 / 3v3 / 5v5 =================
+   team0 = 直升机，team1 = 防空车（与联机一致）。玩家占本队 0 号位，其余由 AI 补齐。 */
 export function spawnPractice(ctx) {
-  const { THREE, scene, side } = ctx;
-  if (side === 1) {
-    // 玩家开防空车，AI 直升机来袭
-    ctx.set.myTeam(1); ctx.set.meIsAAGun(true);
+  const { scene } = ctx;
+  const ts = Math.max(1, ctx.teamSize | 0);
+  const myTeam = ctx.side === 1 ? 1 : 0;
+  const iAmAAGun = (myTeam === 1);
+  ctx.set.myTeam(myTeam);
+  ctx.set.meIsAAGun(iAmAAGun);
+
+  // ── 玩家 ──
+  if (iAmAAGun) {
     ctx.set.myAAGun(ctx.buildAAGun(ctx.color.ally)); scene.add(ctx.myAAGun.group);
     ctx.set.meAAGun(ctx.makeAAGun(ctx.myAAGun));
-    ctx.myAAGun.group.position.copy(ctx.aagunSpawnPos(0, ctx.aaSpawns));
-    const h = ctx.buildAir(ctx.color.foe); scene.add(h.group);
-    const ent = ctx.makeAir(h);
-    resetHeli(ent, Math.PI);
-    h.group.position.set(0, HELI_MODE.cruiseAlt, -180);
-    const _ai = new HeliBot(h);   // 直升机专属 AI：接近 → 悬停压制 → 被逼近才后退（js/modes/heli/ai.js）
-    ctx.planes['bot'] = {
-      id: 'bot', plane: h, team: 0, slot: 0,
-      alive: true, hp: 100, tPos: new THREE.Vector3(), tQuat: new THREE.Quaternion(),
-      lastState: 0, isBot: true, bot: _ai,
-    };
+    ctx.myAAGun.group.position.copy(ctx.aagunSpawnPos(0, ctx.aaSpawns, myTeam));
   } else {
-    // 玩家开直升机，地面 1 辆 AI 防空车
-    ctx.set.myTeam(0); ctx.set.meIsAAGun(false);
     const h = ctx.buildAir(ctx.color.ally); scene.add(h.group);
-    ctx.set.myPlane(h);
     const ent = ctx.makeAir(h);
-    ctx.set.me(ent);
+    ctx.set.myPlane(h); ctx.set.me(ent);
     resetHeli(ent, 0);
-    h.group.position.set(0, 120, 260);
-    for (let i = 0; i < 1; i++) {
-      const ag = ctx.buildAAGun(ctx.color.foe); scene.add(ag.group);
-      const ent2 = ctx.makeAAGun(ag);
-      const id = i === 0 ? 'bot' : ('bot' + i);
-      aaguns[id] = {
-        id, aagun: ag, ent: ent2, team: 1, slot: i,
-        alive: true, hp: ctx.AAGUN_HP,
-        // tBodyYaw 必填（v3.10.6）：bot 掉出 AI 分支时 loop 的"远程同步"分支用
-        // `tBodyYaw - ent.bodyYaw` 插值；缺字段 = undefined - 数值 = NaN →
-        // 车体/炮塔旋转全变 NaN → 出膛点 NaN → 该车的火箭永远不判定碰撞/近炸
-        tPos: new THREE.Vector3(), tTurretYaw: 0, tTurretPitch: 0, tBodyYaw: 0,
-        lastState: 0, isBot: true, bot: new ctx.AAGunBot(ent2),
-      };
-      aaguns[id].aagun.group.position.copy(ctx.aagunSpawnPos(i, ctx.aaSpawns));
+  }
+
+  // ── 两队 AI ──
+  for (const team of [0, 1]) {
+    const mine = team === myTeam;
+    const first = mine ? 1 : 0;
+    for (let slot = first; slot < ts; slot++) {
+      const idx = mine ? slot - 1 : slot;
+      const id = nextBotId();   // v3.44：全局发号，避免两队 id 撞车
+      const color = mine ? ctx.color.ally : ctx.color.foe;
+      if (team === 1) {
+        const ag = ctx.buildGround(color); scene.add(ag.group);
+        const ent2 = ctx.makeGround(ag);
+        addBotGround(id, ag, ent2, team, slot, ctx.groundHp, new ctx.AAGunBot(ent2));
+        ag.group.position.copy(ctx.aagunSpawnPos(slot, ctx.aaSpawns, team));
+      } else {
+        const h2 = ctx.buildAir(color); scene.add(h2.group);
+        const ent2 = ctx.makeAir(h2);
+        resetHeli(ent2, myTeam === 0 ? Math.PI : 0);
+        /* 直升机专属 AI：接近 → 悬停压制 → 被逼近才后退（js/modes/heli/ai.js） */
+        addBotPlane(id, h2, team, slot, new HeliBot(h2));
+      }
+      nameBot(id, team, myTeam, idx);
     }
   }
 }

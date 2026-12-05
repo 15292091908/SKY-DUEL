@@ -4,15 +4,15 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1591';
-import { AAGUN_BODY_R, DM_KILL_TARGET } from './config.js?v=1591';
-import { modeField, loadMode, modeList } from './mode.js?v=1591';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1591';
-import { audio } from './core.js?v=1591';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1591';
-import { backToMenu } from './reset.js?v=1591';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1591';
-import { startPickPhase } from './pick.js?v=1591';
+} from './state.js?v=1592';
+import { AAGUN_BODY_R, DM_KILL_TARGET } from './config.js?v=1592';
+import { modeField, loadMode, modeList } from './mode.js?v=1592';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1592';
+import { audio } from './core.js?v=1592';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1592';
+import { backToMenu } from './reset.js?v=1592';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1592';
+import { startPickPhase } from './pick.js?v=1592';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {
@@ -259,17 +259,50 @@ export async function setMenuGm(gm) {
 }
 
 // 练习模式（v2.4 与联机同流程）：先选地图、再选阵营，选齐后点「开始战斗」
-let practiceSel = { map: null, side: -1 };
+// v3.44：再加「规模（1v1/3v3/5v5）」与「AI 难度（低/中/高）」
+let practiceSel = { map: null, side: -1, size: 2, diff: 'mid' };
+function practiceSizeLabel(n) { return n >= 10 ? '5v5' : (n >= 6 ? '3v3' : '1v1'); }
+function practiceDiffLabel(k) { return k === 'low' ? '低' : (k === 'high' ? '高' : '中'); }
 function updatePracticeStart() {
   const ok = !!practiceSel.map && practiceSel.side >= 0;
   const btn = $('btnPracticeStart');
   if (btn) btn.disabled = !ok;
-  $('practiceStatus').textContent = ok ? '一切就绪，点「开始战斗」升空' : '选择地图与阵营后开始';
+  const st = $('practiceStatus');
+  if (st) {
+    st.textContent = ok
+      ? (practiceSizeLabel(practiceSel.size) + ' · AI 难度「' + practiceDiffLabel(practiceSel.diff) + '」 · 点「开始战斗」升空')
+      : '选择地图与阵营后开始';
+  }
+}
+function bindPracticeChoices() {
+  const sizeBox = $('practiceSizeChoice');
+  if (sizeBox) {
+    sizeBox.querySelectorAll('.sizeCard').forEach((c) => {
+      c.classList.toggle('sel', (+c.dataset.size) === practiceSel.size);
+      c.onclick = () => {
+        practiceSel.size = (+c.dataset.size) || 2;
+        sizeBox.querySelectorAll('.sizeCard').forEach((x) => x.classList.toggle('sel', x === c));
+        updatePracticeStart();
+      };
+    });
+  }
+  const diffBox = $('practiceDiffChoice');
+  if (diffBox) {
+    diffBox.querySelectorAll('.sizeCard').forEach((c) => {
+      c.classList.toggle('sel', c.dataset.diff === practiceSel.diff);
+      c.onclick = () => {
+        practiceSel.diff = c.dataset.diff || 'mid';
+        diffBox.querySelectorAll('.sizeCard').forEach((x) => x.classList.toggle('sel', x === c));
+        updatePracticeStart();
+      };
+    });
+  }
 }
 export function refreshPracticePanel() {
-  practiceSel = { map: null, side: -1 };
+  practiceSel = { map: null, side: -1, size: practiceSel.size || 2, diff: practiceSel.diff || 'mid' };
   renderMapCards('practiceMapChoice', (m) => { practiceSel.map = m.id; updatePracticeStart(); });
   renderSideCards('practiceSideChoice', (side) => { practiceSel.side = side; updatePracticeStart(); });
+  bindPracticeChoices();
   updatePracticeStart();
 }
 /* 帮助弹层：网页版已把它移到落地页「游戏指南」，这里保留判空绑定兼容老页面。
@@ -291,5 +324,5 @@ $('btnPractice').onclick = async () => {
 $('btnBackFromPractice').onclick = () => backToMenu();   // v3.11.2：软重置
 $('btnPracticeStart').onclick = () => {
   if (!practiceSel.map || practiceSel.side < 0) return;
-  startPractice(gamemode, practiceSel.side, practiceSel.map);
+  startPractice(gamemode, practiceSel.side, practiceSel.map, practiceSel.size, practiceSel.diff);
 };

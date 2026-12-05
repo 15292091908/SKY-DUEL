@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1591';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1592';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
@@ -9,26 +9,26 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch,
-} from './state.js?v=1591';
-import { playerMagSelect } from './magazine.js?v=1591';
+} from './state.js?v=1592';
+import { playerMagSelect } from './magazine.js?v=1592';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1591';
-import { effects, audio, scene } from './core.js?v=1591';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1591';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1591';
-import { forwardOf } from './plane.js?v=1591';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1591';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1591';
-import { showKillcam, clearKillcam } from './killcam.js?v=1591';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1591';
-import { nextRound } from './match.js?v=1591';
+} from './config.js?v=1592';
+import { effects, audio, scene } from './core.js?v=1592';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1592';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1592';
+import { forwardOf } from './plane.js?v=1592';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1592';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1592';
+import { showKillcam, clearKillcam } from './killcam.js?v=1592';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1592';
+import { nextRound } from './match.js?v=1592';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1591';
+import { deathPos, setFiring } from './loop.js?v=1592';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -330,7 +330,9 @@ export function detonateRocket(r, mainPl, blastPos) {
   const pos = blastPos || r.pos;
   lastRocketBlast.copy(pos);
   effects.explosion(pos, 2.4); audio.explosionAt(pos); effects.shake(0.35);
-  const killer = (r.src === 'bot') ? 'bot' : (r.src === 'me' ? myPeerId : (r.fFrom || null));
+  /* v3.44：练习 3v3/5v5 有多台 AI，火箭的归属从 r.owner 取（旧版一律记成 'bot'，
+     播报里就分不清是哪架敌机打的）。 */
+  const killer = (r.src === 'bot') ? (r.owner || 'bot') : (r.src === 'me' ? myPeerId : (r.fFrom || null));
   const victims = [];
   const seen = {};
   // 本发爆炸参数：航空炸弹可自定义半径与致死区（r.blastR / r.lethalR）
@@ -386,7 +388,7 @@ export function detonateRocket(r, mainPl, blastPos) {
         const o = v.isAAGun ? aaguns[v.id] : planes[v.id];
         if (!o) continue;
         setLastDmgFrom(killer);
-        o.hp -= v.dmg; if (o.hp <= 0) peerDie(o.isBot ? 'bot' : v.id);
+        o.hp -= v.dmg; if (o.hp <= 0) peerDie(v.id);
         setLastDmgFrom(null);
       }
     } else if (iAmHost) {
@@ -1326,7 +1328,16 @@ export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr,
   if (tgtIsMe) { hpAfter = meIsAAGun ? meAAGun.hp : me.hp; aliveAfter = meIsAAGun ? meAAGun.alive : me.alive; }
   else { hpAfter = Math.max(0, ent.hp); aliveAfter = ent.alive; }
   const msg = { t: 'hit', s: shooterId, v: targetId, part: part || '', pos: posArr, dmg, hp: Math.max(0, Math.round(hpAfter)), fatal: aliveAfter ? 0 : 1, fid, splash: splash ? 1 : 0, dis: dis || '' };
-  netBroadcast(msg);
+  /* v3.44：非致命命中只发给「射手 + 被击者」，不再全员广播。
+     星型拓扑里一次命中原来要占房主 N-1 条上行 + N-1 条下行；5v5 的高射速武器下这是
+     最大的一股消息量。旁观者需要的信息（谁掉了多少血、谁死了）20Hz 快照里本来就全有，
+     真正只对当事双方有意义的只有"命中提示 / 受击反馈"。致命命中仍然广播 ——
+     那一发的爆炸、尸体消失与击杀播报必须即时且所有人一致。 */
+  if (msg.fatal) netBroadcast(msg);
+  else {
+    if (shooterId && shooterId !== myPeerId && nets[shooterId]) netSendEventTo(shooterId, msg);
+    if (targetId && targetId !== myPeerId && targetId !== shooterId && nets[targetId]) netSendEventTo(targetId, msg);
+  }
   /* v3.30：坦克的履带 / 发动机损伤在房主小世界同样立刻生效（AI 车、房主自己的车）。
      客户端收到 hit 后按 dis 自行应用；致命那一发不再挂损伤（车已经炸了）。 */
   if (tankDis && aliveAfter) {

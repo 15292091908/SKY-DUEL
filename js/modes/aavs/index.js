@@ -4,8 +4,9 @@
 // 放这里的 = 只有本模式才需要的东西：阵营卡片 / 大厅文案 / 模式名 / 可选地图集 / 默认地图 /
 //   菜单 3D 展示参数（防空车停跑道 + 天上飞机悬停）。
 // 模式包结构见 docs/modes.md（mode.json / net.js / maps.js / maps/ / lobby.css）。
-import { AavsBot } from './ai.js?v=1591';
-import { partDamageAAVS } from '../../damage.js?v=1591';   // 全游戏部位倍率表（v3.32.9 合表）
+import { AavsBot } from './ai.js?v=1592';
+import { partDamageAAVS } from '../../damage.js?v=1592';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1592';
 
 export const MODE = {
 
@@ -49,35 +50,48 @@ export const MODE = {
   spawnPractice,
 };
 
-// 练习模式编成：side1 = 玩家开防空车（AI 飞机来打）；side0 = 玩家开飞机（AI 防空车在地面）
+// 练习模式编成（v3.44：1v1 / 3v3 / 5v5）
+// side1 = 玩家开防空车（team1，AI 飞机 team0 来打）；side0 = 玩家开飞机（team0，AI 防空车 team1 在地面）
+// 两队各 ts 台：玩家占本队 0 号位，其余由 AI 补齐。
 export function spawnPractice(ctx) {
-  const { THREE, scene, side } = ctx;
-  if (side === 1) {
-    ctx.set.myTeam(1); ctx.set.meIsAAGun(true);
+  const { scene } = ctx;
+  const ts = Math.max(1, ctx.teamSize | 0);
+  const myTeam = ctx.side === 1 ? 1 : 0;
+  const iAmAAGun = (myTeam === 1);
+
+  // ── 玩家 ──
+  ctx.set.myTeam(myTeam);
+  ctx.set.meIsAAGun(iAmAAGun);
+  if (iAmAAGun) {
     ctx.set.myAAGun(ctx.buildAAGun(ctx.color.ally)); scene.add(ctx.myAAGun.group);
     ctx.set.meAAGun(ctx.makeAAGun(ctx.myAAGun));
-    ctx.myAAGun.group.position.copy(ctx.aagunSpawnPos(0, ctx.aaSpawns));
-    const fp = ctx.buildPlane(ctx.color.foe); scene.add(fp.group);
-    const b = new AavsBot(fp); b.id = 'bot';   // 对地扫射 AI（js/modes/aavs/ai.js）
-    ctx.planes['bot'] = {
-      id: 'bot', plane: fp, team: 0, slot: 0,
-      alive: true, hp: 100, tPos: new THREE.Vector3(), tQuat: new THREE.Quaternion(),
-      lastState: 0, isBot: true, bot: b
-    };
+    ctx.myAAGun.group.position.copy(ctx.aagunSpawnPos(0, ctx.aaSpawns, myTeam));
   } else {
-    ctx.set.myTeam(0); ctx.set.meIsAAGun(false);
     ctx.set.myPlane(ctx.buildPlane(ctx.color.ally)); scene.add(ctx.myPlane.group);
     ctx.set.me(ctx.makeFighter(ctx.myPlane));
-    const ag = ctx.buildAAGun(ctx.color.foe); scene.add(ag.group);
-    const ent = ctx.makeAAGun(ag);
-    const ab = new ctx.AAGunBot(ent);
-    ctx.aaguns['bot'] = {
-      id: 'bot', aagun: ag, ent, team: 1, slot: 0,
-      alive: true, hp: ctx.AAGUN_HP,
-      // tBodyYaw 必填（v3.10.6）：缺字段会让远程同步分支算出 NaN → 车体旋转/出膛点全 NaN
-      tPos: new THREE.Vector3(), tTurretYaw: 0, tTurretPitch: 0, tBodyYaw: 0,
-      lastState: 0, isBot: true, bot: ab
-    };
-    ctx.aaguns['bot'].aagun.group.position.copy(ctx.aagunSpawnPos(0, ctx.aaSpawns));
+  }
+
+  // ── 两队 AI ──
+  for (const team of [0, 1]) {
+    const mine = team === myTeam;
+    const teamIsGround = (team === 1);            // 本模式：team1 恒为防空车阵营
+    const first = mine ? 1 : 0;
+    for (let slot = first; slot < ts; slot++) {
+      const idx = mine ? slot - 1 : slot;
+      const id = nextBotId();   // v3.44：全局发号，避免两队 id 撞车
+      const color = mine ? ctx.color.ally : ctx.color.foe;
+      if (teamIsGround) {
+        const ag = ctx.buildGround(color); scene.add(ag.group);
+        const ent = ctx.makeGround(ag);
+        const ab = new ctx.AAGunBot(ent);
+        addBotGround(id, ag, ent, team, slot, ctx.groundHp, ab);
+        ag.group.position.copy(ctx.aagunSpawnPos(slot, ctx.aaSpawns, team));
+      } else {
+        const fp = ctx.buildAir(color); scene.add(fp.group);
+        const b = new AavsBot(fp); b.id = id;   // 对地扫射 AI（js/modes/aavs/ai.js）
+        addBotPlane(id, fp, team, slot, b);
+      }
+      nameBot(id, team, myTeam, idx);
+    }
   }
 }

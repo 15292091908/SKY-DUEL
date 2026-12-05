@@ -2,28 +2,30 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1591';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1592';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
-  setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows,
+  setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows, botNames, setAiDifficulty,
   setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-} from './state.js?v=1591';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1591';
-import { scene, canvas } from './core.js?v=1591';
-import { buildPlane, makeFighter } from './plane.js?v=1591';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1591';
-import { Bot, AAGunBot } from './ai.js?v=1591';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1591';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1591';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1591';
-import { clearRespawnTimers } from './combat.js?v=1591';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
-import { clearKillcam } from './killcam.js?v=1591';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1591';
-import { netBroadcast } from './netev.js?v=1591';
-import { beginMatch } from './sdp.js?v=1591';
-import { DM_KILL_TARGET } from './config.js?v=1591';
+} from './state.js?v=1592';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1592';
+import { scene, canvas } from './core.js?v=1592';
+import { buildPlane, makeFighter } from './plane.js?v=1592';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1592';
+import { Bot, AAGunBot } from './ai.js?v=1592';
+import { applyBotDifficulty } from './aidiff.js?v=1592';
+import { resetBotSeq } from './practice-units.js?v=1592';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1592';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1592';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1592';
+import { clearRespawnTimers } from './combat.js?v=1592';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
+import { clearKillcam } from './killcam.js?v=1592';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1592';
+import { netBroadcast } from './netev.js?v=1592';
+import { beginMatch } from './sdp.js?v=1592';
+import { DM_KILL_TARGET } from './config.js?v=1592';
 
 export function resetState() {
   STATE.started = false;
@@ -48,19 +50,25 @@ export function resetState() {
   clearRespawnTimers();
 }
 
-// 练习模式（人机对决）：固定 1v1
+// 练习模式（人机对决）：v3.44 支持 1v1 / 3v3 / 5v5 与 AI 难度（低/中/高）
 // side: 0 = 红队（空战）/ 飞机阵营（aavs），1 = 蓝队 / 防空车阵营；bot 自动站对面阵营
 
-export function startPractice(gm, side, map) {
+export function startPractice(gm, side, map, size, diff) {
   // ★进对局前清掉菜单 3D 展示件（坦克/直升机），否则会留在场景里（用户反馈）
   clearMenuProps();   // ★进对局前清掉菜单 3D 展示件（坦克/直升机）
   setMode('practice');
-  setPracticeSize(2);
+  /* 规模：2 / 6 / 10（= 1v1 / 3v3 / 5v5）。非法值退回 1v1，避免手改 DOM 开出 7v7。 */
+  const _pz = (size === 6 || size === 10) ? size : 2;
+  setPracticeSize(_pz);
+  const _lv = (diff === 'low' || diff === 'high') ? diff : 'mid';
+  setAiDifficulty(_lv);
   setGamemode(gm);
   STATE.matchType = 'elim';   // 练习模式固定按歼灭规则（五局三胜），死斗只在联机房间可选
   clearKillcam();
   clearRespawnTimers();
   setMySlot(0);
+  for (const k in botNames) delete botNames[k];   // v3.44：人机显示名按本局重新登记
+  resetBotSeq();                                  // 人机 id 从 'bot' 重新发号
   rebuildWorld(map);
   clearUnits();
   const aaSpawns = (world && world.aaSpawns) ? world.aaSpawns : null;
@@ -68,6 +76,8 @@ export function startPractice(gm, side, map) {
   // 编成交给「游戏内」模式模块（新增玩法 = 自己写一个 spawnPractice，不用改本文件）
   modeDef().spawnPractice({
     THREE, scene, side, world, planes, aaguns,
+    teamSize: _pz / 2,          // v3.44：每队单位数（1 / 3 / 5）
+    difficulty: _lv,
     buildPlane, makeFighter, buildAAGun, makeAAGun, Bot, AAGunBot,
     buildAir: modeDef().buildAir || buildPlane,   // 空中单位模型交给模式（直升机=buildHeli）
     makeAir: modeDef().makeAir || makeFighter,
@@ -85,6 +95,10 @@ export function startPractice(gm, side, map) {
     get myAAGun() { return myAAGun; },
     set: { myTeam: setMyTeam, meIsAAGun: setMeIsAAGun, myAAGun: setMyAAGun, meAAGun: setMeAAGun, myPlane: setMyPlane, me: setMe },
   });
+  /* v3.44：难度统一在编成之后兜底挂一遍 —— 模式自己 new 出来的 Bot / AAGunBot / TankBot
+     都从这里拿到 aiLv，不需要每个模式各写一行（以后加模式也不会漏）。 */
+  for (const id in planes) if (planes[id].isBot && planes[id].bot) applyBotDifficulty(planes[id].bot, _lv);
+  for (const id in aaguns) if (aaguns[id].isBot && aaguns[id].bot) applyBotDifficulty(aaguns[id].bot, _lv);
   beginMatch();
 }
 

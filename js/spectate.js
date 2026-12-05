@@ -2,24 +2,31 @@
 /* 死亡观战：联机 + 已开局 + 我死亡 + 比赛未结束 → 轨道环绕存活单位（优先队友），
    鼠标增量=环视 / 滚轮=距离 / 左键=切换目标；目标阵亡自动换人；复活/终局自动退出。
    多人状态栏：两队队员血量，死亡变灰。 */
-import { planes, aaguns, myTeam, me, meAAGun, meIsAAGun, mode, STATE } from './state.js?v=1591';
-import { rosterPanel, rosterMineUnits, rosterFoeUnits } from './hud.js?v=1591';
-import { AAGUN_HP } from './config.js?v=1591';
-import { modeField } from './mode.js?v=1591';
+import { planes, aaguns, myTeam, me, meAAGun, meIsAAGun, mode, STATE, botNames, practiceSize } from './state.js?v=1592';
+import { rosterPanel, rosterMineUnits, rosterFoeUnits } from './hud.js?v=1592';
+import { AAGUN_HP } from './config.js?v=1592';
+import { modeField } from './mode.js?v=1592';
 
 // 观战状态：模块先于 main.js 求值 → 天然避开输入监听器的 TDZ（原 main.js 顶部声明已迁移至此）
 export const spec = { active: false, killcam: false, yaw: 0.6, pitch: 0.32, dist: 30, targetId: null };
 let specLabel = null;
 
+function unitName(id, isBot, slot, fallback) {
+  if (isBot) return botNames[id] || 'AI';
+  return '玩家' + (slot + 1);
+}
+/* 练习 1v1 保持旧观感：状态栏不出现（只有一架敌机，条形图没信息量）。
+   3v3/5v5 才显示 —— 队友血量与谁还活着是团队局的必要信息。 */
+function practiceTabHidden() { return mode === 'practice' && practiceSize <= 2; }
 function specTargets() {
   const list = [];
   for (const id in planes) {
     const pl = planes[id];
-    if (pl.alive) list.push({ id, obj: pl.plane.group, team: pl.team, name: pl.isBot ? 'AI' : '玩家' + (pl.slot + 1) });
+    if (pl.alive) list.push({ id, obj: pl.plane.group, team: pl.team, name: unitName(id, pl.isBot, pl.slot, 'AI') });
   }
   for (const id in aaguns) {
     const ag = aaguns[id];
-    if (ag.alive) list.push({ id, obj: ag.aagun.group, team: ag.team, name: ag.isBot ? 'AI防空车' : '玩家' + (ag.slot + 1) });
+    if (ag.alive) list.push({ id, obj: ag.aagun.group, team: ag.team, name: ag.isBot ? (botNames[id] || 'AI防空车') : ('玩家' + (ag.slot + 1)) });
   }
   list.sort((a, b) => ((a.team === myTeam ? 0 : 1) - (b.team === myTeam ? 0 : 1)));   // 队友优先
   return list;
@@ -45,7 +52,9 @@ export function specUpdateActive() {
   const dm = STATE.matchType === 'dm';
   const kc = STATE.killcam;
   // 死斗（v3.15）：没有歼灭式的自由观战 —— 只有击杀镜头（跟随击杀者），重生即退出
-  const on = mode === 'net' && STATE.started && !STATE.matchEnded && dead && (!dm || !!kc);
+  /* v3.44：练习模式 3v3/5v5 里我先阵亡、队友还活着 → 也要能观战，
+     否则镜头上会一直停在坠机点，直到回合结束（1v1 时回合立刻结束，所以以前没暴露）。 */
+  const on = (mode === 'net' || mode === 'practice') && STATE.started && !STATE.matchEnded && dead && (!dm || !!kc);
   if (on && !spec.active) {
     spec.active = true;
     spec.killcam = dm;
@@ -82,7 +91,9 @@ function buildRosterRow(container, units, cls) {
   }
 }
 export function updateRoster() {
-  if (mode === 'practice') { rosterPanel.classList.add('hidden'); return; }
+  /* v3.44：练习模式 3v3/5v5 也有队友/对手了，状态栏要显示（1v1 时只有一名 AI，条形图意义不大，
+     但一起显示不会有副作用 —— 玩家能看到僚机血量）。 */
+  if (mode === 'practice' && practiceTabHidden()) { rosterPanel.classList.add('hidden'); return; }
   rosterPanel.classList.remove('hidden');
   const mine = [], foe = [];
   const pushUnit = (team, name, hp, alive, max) => (team === myTeam ? mine : foe).push({ name, hp, alive, max });
@@ -90,11 +101,11 @@ export function updateRoster() {
   else pushUnit(myTeam, '我', me ? me.hp : 0, me ? me.alive : false, 100);
   for (const id in planes) {
     const pl = planes[id];
-    pushUnit(pl.team, pl.isBot ? 'AI' : 'P' + (pl.slot + 1), pl.hp, pl.alive, 100);
+    pushUnit(pl.team, pl.isBot ? (botNames[id] || 'AI') : ('P' + (pl.slot + 1)), pl.hp, pl.alive, 100);
   }
   for (const id in aaguns) {
     const ag = aaguns[id];
-    pushUnit(ag.team, ag.isBot ? 'AA' : 'AA' + (ag.slot + 1), ag.hp, ag.alive, modeField('groundHp', AAGUN_HP));
+    pushUnit(ag.team, ag.isBot ? (botNames[id] || 'AA') : ('AA' + (ag.slot + 1)), ag.hp, ag.alive, modeField('groundHp', AAGUN_HP));
   }
   buildRosterRow(rosterMineUnits, mine, 'mine');
   buildRosterRow(rosterFoeUnits, foe, 'foe');

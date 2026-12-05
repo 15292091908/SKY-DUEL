@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1591';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1591';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1592';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1592';
+/* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
+   不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
+import { lv } from './aidiff.js?v=1592';
 
 /* v3.17：子弹有重力和阻力，AI 必须自己抬枪 ——
    否则 500m 外弹着点会低 3m，AI 一发都打不中（练习模式直接变沙包）。
@@ -120,7 +123,7 @@ export class Bot {
 
     // 受伤 → 规避机动（空中目标才做；被打一下就开始扭）
     if (!isGround && this.hp < this.hpPrev - 0.5 && this.evadeT <= 0) {
-      this.evadeT = 1.2 + Math.random() * 0.9;
+      this.evadeT = (1.2 + Math.random() * 0.9) * lv(this, 'evadeMul', 1);
       this.evadeDir.set(Math.random() - 0.5, Math.random() * 0.55, Math.random() - 0.5).normalize();
     }
     // 被咬尾 → 规避机动（原有逻辑保留）
@@ -128,7 +131,7 @@ export class Bot {
       const myFwd = forwardOf(this, _v2);
       const fromMe = _v3.copy(p).sub(mePos).normalize();
       if (myFwd.dot(fromMe) > 0.93 && dist < 260) {
-        this.evadeT = 1.6 + Math.random() * 1.4;
+        this.evadeT = (1.6 + Math.random() * 1.4) * lv(this, 'evadeMul', 1);
         this.evadeDir.set(Math.random() - 0.5, Math.random() * 0.6 - 0.1, Math.random() - 0.5).normalize();
       }
     }
@@ -234,7 +237,7 @@ export class Bot {
     /* 手抖幅度：子类可用 this.swayScale 覆盖（直升机对决的 AI 要明显更飘，
        否则玩家永远打不过 —— 见 js/modes/heli2/ai.js）。默认对地 1.0 / 对空 0.5。 */
     if (this.mode === 'attack') {
-      const swayK = (this.swayScale !== undefined) ? this.swayScale : (isGround ? 1 : 0.5);
+      const swayK = ((this.swayScale !== undefined) ? this.swayScale : (isGround ? 1 : 0.5)) * lv(this, 'swayMul', 1);
       aimPoint.add(swayOffset(this.age, this.swayPhase, aimPoint.distanceTo(p), _swayV, swayK));
     }
 
@@ -254,11 +257,11 @@ export class Bot {
     const d = _v3.copy(aimPoint).sub(p).normalize();
     const wantYaw = Math.atan2(-d.x, -d.z);
     let wantPitch = Math.asin(THREE.MathUtils.clamp(d.y, -1, 1));
-    wantPitch += dropComp(aimPoint.distanceTo(p), 0.65);   // v3.18.1：只补偿 65%（真人算不了那么准）
+    wantPitch += dropComp(aimPoint.distanceTo(p), 0.65 * lv(this, 'dropMul', 1));   // v3.18.1：只补偿 65%（真人算不了那么准）
     // ★ 对地攻击限制俯冲角（-0.55 rad ≈ -31°）：从 100~200m 扫射地面目标足够，
     //   不限制的话 AI 会把机头压到 -60° 直接扎进地里（实测 dMin 触到 1m 后坠毁）
     if (isGround) wantPitch = Math.max(wantPitch, -0.55);
-    const maxTurn = this.turnRate * dt;
+    const maxTurn = this.turnRate * lv(this, 'turnMul', 1) * dt;
     const dy = wrapAngle(wantYaw - this.yaw);
     const stepYaw = THREE.MathUtils.clamp(dy, -maxTurn, maxTurn);
     this.yaw += stepYaw;
@@ -280,14 +283,17 @@ export class Bot {
          固定 0.965（15°）会让 AI 在落点已经对准的那一帧被判"没对准"、始终投不出弹。
          子类可用 groundFireDot 放宽（HeliBot = 0.92），其余 AI 仍是 0.965。 */
       const _gdot = (this.groundFireDot !== undefined) ? this.groundFireDot : 0.965;
+      /* v3.44：难度偏移。低档 −0.03 → 允许偏 3° 出枪（命中率明显下降），
+         高档 +0.004 → 出枪窗口更短，但是更"咬得住"。 */
+      const _dd = lv(this, 'dotDelta', 0);
       const canFire = isGround
-        ? (fwd.dot(toMe) > _gdot && dist < 560)
-        : (me.alive && fwd.dot(toMe) > (dist < 300 ? 0.978 : 0.992) && dist < 460);   // 近距放宽对准要求（高速掠过时开火窗口只有一两帧）
+        ? (fwd.dot(toMe) > _gdot + _dd && dist < 560)
+        : (me.alive && fwd.dot(toMe) > (dist < 300 ? 0.978 : 0.992) + _dd && dist < 460);   // 近距放宽对准要求（高速掠过时开火窗口只有一两帧）
       if (canFire) {
         /* v3.18.1：对地攻击拉长射击间隔（8.3 发/秒 → 5 发/秒）。
            真人飞行员对地扫射是点射，不会一直按住扳机；这也是防空车一轮就死的另一半原因。 */
         /* 射击间隔：子类可用 this.fireInterval 覆盖（默认对地 0.16 / 对空 0.12） */
-        this.fireT = (this.fireInterval !== undefined) ? this.fireInterval : (isGround ? 0.16 : 0.12);
+        this.fireT = ((this.fireInterval !== undefined) ? this.fireInterval : (isGround ? 0.16 : 0.12)) * lv(this, 'fireMul', 1);
         fireCb(this);
       }
     }
@@ -341,14 +347,14 @@ export class AAGunBot {
     const aimVec = _v3.copy(t).add(aim).sub(p);
     /* v3.18.1：炮塔也有手抖。幅度随距离缩放（500m 处 ±8m），近距仍然准。 */
     this.age += dt;
-    aimVec.add(swayOffset(this.age, this.swayPhase, dist, _swayV));
-    aimVec.y += Math.tan(dropComp(dist, 0.65)) * Math.max(1, dist);   // v3.18.1：只补偿 65%
+    aimVec.add(swayOffset(this.age, this.swayPhase, dist, _swayV, lv(this, 'swayMul', 1)));
+    aimVec.y += Math.tan(dropComp(dist, 0.65 * lv(this, 'dropMul', 1))) * Math.max(1, dist);   // v3.18.1：只补偿 65%
     const aimDir = aimVec.normalize();
     const wantYaw = Math.atan2(-aimDir.x, -aimDir.z);
     const wantPitch = Math.asin(THREE.MathUtils.clamp(aimDir.y, -1, 1));
 
     // 炮塔限速旋转
-    const maxTurn = 1.7 * dt;
+    const maxTurn = 1.7 * lv(this, 'turnMul', 1) * dt;
     this.turretYaw += THREE.MathUtils.clamp(wrapAngle(wantYaw - this.turretYaw), -maxTurn, maxTurn);
     this.turretPitch += THREE.MathUtils.clamp(wantPitch - this.turretPitch, -maxTurn * 0.8, maxTurn * 0.8);
     this.turretPitch = THREE.MathUtils.clamp(this.turretPitch, -0.15, 1.35);
@@ -377,8 +383,8 @@ export class AAGunBot {
     this.fireT -= dt;
     const fwd = forwardOfTurret(this.aagun, _v2);
     const toT = _v1.copy(t).sub(p).normalize();
-    if (fwd.dot(toT) > 0.988 && dist < 620 && this.fireT <= 0) {
-      this.fireT = 0.1;
+    if (fwd.dot(toT) > 0.988 + lv(this, 'dotDelta', 0) && dist < 620 && this.fireT <= 0) {
+      this.fireT = 0.1 * lv(this, 'fireMul', 1);
       fireCb(this.aagun);
     }
   }

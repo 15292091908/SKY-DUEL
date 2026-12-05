@@ -4,8 +4,8 @@
    ② 屏幕上方一张小卡显示「被谁击落/击毁 + 所属阵营」+ 重生倒计时；
       武器名默认不显示（v3.32.2），只有撞击/环境死亡才附死因。
    状态统一放在 STATE.killcam，重生报文到达时由 combat.applyRespawnLocal 清掉。 */
-import { STATE } from './state.js?v=1591';
-import { DM_RESPAWN_MS, DM_KILLCAM_HARD_MS } from './config.js?v=1591';
+import { STATE } from './state.js?v=1592';
+import { DM_RESPAWN_MS, DM_KILLCAM_HARD_MS } from './config.js?v=1592';
 
 let box = null, titleEl = null, metaEl = null, cdEl = null;
 

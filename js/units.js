@@ -5,12 +5,12 @@ import {
   planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world,
   me, meAAGun, meIsAAGun,
   setMyPlane, setMe, setMyAAGun, setMeAAGun, setBot, setMyTeam, setMySlot, setMeIsAAGun,
-} from './state.js?v=1591';
-import { AAGUN_HP, SPAWN_Z } from './config.js?v=1591';
-import { modeField } from './mode.js?v=1591';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
-import { scene } from './core.js?v=1591';
-import { buildPlane, makeFighter } from './plane.js?v=1591';
-import { buildAAGun, makeAAGun } from './aagun.js?v=1591';
+} from './state.js?v=1592';
+import { AAGUN_HP, SPAWN_Z } from './config.js?v=1592';
+import { modeField } from './mode.js?v=1592';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
+import { scene } from './core.js?v=1592';
+import { buildPlane, makeFighter } from './plane.js?v=1592';
+import { buildAAGun, makeAAGun } from './aagun.js?v=1592';
 
 export function spawnPos(team, slot, teamSize) {
   const x = (slot - (teamSize - 1) / 2) * 140;

@@ -1,7 +1,7 @@
 // js/config.js — 《苍穹对决》全局可调参数（v3.3 从 main.js 抽出）
 // 所有游戏性数值集中在此：改数值不必翻主文件。导出后各模块按需 import。
 
-export const GAME_VERSION = 'v3.43.0';
+export const GAME_VERSION = 'v3.44.0';
 export const MODE_SIZE = { 'net': 2 };
 export const SPAWN_Z = 900;
 export const AAGUN_HP = 150;

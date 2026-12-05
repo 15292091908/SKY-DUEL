@@ -7,21 +7,22 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1591';
+import { scene, camera, effects, audio } from '../../core.js?v=1592';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
   planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
-} from '../../state.js?v=1591';
+} from '../../state.js?v=1592';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1591';
-import { showPart, setReticleVisible } from '../../hud.js?v=1591';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1591';
-import { HeliDuelBot } from './ai.js?v=1591';
-import { partDamageHeli2 } from '../../damage.js?v=1591';   // 全游戏部位倍率表（v3.32.9 合表）
-import { RIGS } from './maps/oilrig.js?v=1591';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1591';
+} from '../../combat.js?v=1592';
+import { showPart, setReticleVisible } from '../../hud.js?v=1592';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1592';
+import { HeliDuelBot } from './ai.js?v=1592';
+import { partDamageHeli2 } from '../../damage.js?v=1592';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1592';
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1592';   // v3.44 练习编成零件
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1592';
 
 // ── 本模式参数 ──
 export const DUEL = {
@@ -141,7 +142,7 @@ function fireMachineGun(f, ctx) {
     ctx.setMyFireSeq(fid);
     if (shot.bullet) { shot.bullet.fid = fid; shot.bullet.fFrom = myPeerId; }
     const payload = { o: shot.origin.toArray(), d: shot.dir.toArray(), ...bulletNetParams(shot) };
-    if (ctx.iAmHost) ctx.netBroadcast({ t: 'blt', from: myPeerId, ...payload });
+    if (ctx.iAmHost) ctx.netBroadcast({ t: 'blt', from: myPeerId, fid, ...payload });
     else ctx.netBroadcast({ t: 'fire', fid, o: shot.origin.toArray(), d: shot.dir.toArray(), ...bulletNetParams(shot) });
   }
 }
@@ -178,7 +179,7 @@ function fireShotgun(f, ctx) {
       seq += 1; ctx.setMyFireSeq(seq);
       b.fid = seq; b.fFrom = myPeerId;
       const payload = { o: origin.toArray(), d: d.toArray(), ...bulletNetParams({ bullet: b }) };
-      if (ctx.iAmHost) ctx.netBroadcast({ t: 'blt', from: myPeerId, ...payload });
+      if (ctx.iAmHost) ctx.netBroadcast({ t: 'blt', from: myPeerId, fid: seq, ...payload });
       else ctx.netBroadcast({ t: 'fire', fid: seq, o: origin.toArray(), d: d.toArray(), ...bulletNetParams({ bullet: b }) });
     }
   }
@@ -227,6 +228,7 @@ export function botFire(botEnt, id, dist) {
     const b = spawnBullet(origin, d, DUEL.shotSpeed, 'bot', DUEL.shotDmg, 0, botEnt.vel, 12);
     if (!b) break;
     b.life = DUEL.shotLife;
+    b.owner = botEnt.id || 'bot';   // v3.44：多台 AI 的霰弹各自归因
   }
   effects.muzzle(origin, 1.1);
   audio.shoot();
@@ -607,23 +609,31 @@ export function menuProp(p, ctx) {
 
 /* ================= 练习编成：玩家直升机 vs AI 直升机 ================= */
 export function spawnPractice(ctx) {
-  const { THREE, scene, side } = ctx;
-  ctx.set.myTeam(side === 1 ? 1 : 0);
+  const { scene } = ctx;
+  const ts = Math.max(1, ctx.teamSize | 0);
+  const myTeam = ctx.side === 1 ? 1 : 0;
+  ctx.set.myTeam(myTeam);
   ctx.set.meIsAAGun(false);
+
+  // ── 玩家 ──
   ctx.set.myPlane(ctx.buildAir(ctx.color.ally)); scene.add(ctx.myPlane.group);
   const ent = ctx.makeAir(ctx.myPlane);
   ctx.set.me(ent);
-  resetHeli(ent, ctx.myTeam === 0 ? 0 : Math.PI);
-  ctx.myPlane.group.position.set(0, 110, 250);
+  resetHeli(ent, myTeam === 0 ? 0 : Math.PI);
 
-  const h = ctx.buildAir(ctx.color.foe); scene.add(h.group);
-  const ent2 = ctx.makeAir(h);
-  resetHeli(ent2, ctx.myTeam === 0 ? Math.PI : 0);
-  h.group.position.set(0, 108, -250);
-  const ai = new HeliDuelBot(h);
-  ctx.planes['bot'] = {
-    id: 'bot', plane: h, team: 1 - ctx.myTeam, slot: 0,
-    alive: true, hp: 100, tPos: new THREE.Vector3(), tQuat: new THREE.Quaternion(),
-    lastState: 0, isBot: true, bot: ai,
-  };
+  // ── 两队 AI（本模式双方都是直升机）──
+  for (const team of [0, 1]) {
+    const mine = team === myTeam;
+    const first = mine ? 1 : 0;
+    for (let slot = first; slot < ts; slot++) {
+      const idx = mine ? slot - 1 : slot;
+      const id = nextBotId();   // v3.44：全局发号，避免两队 id 撞车
+      const color = mine ? ctx.color.ally : ctx.color.foe;
+      const h = ctx.buildAir(color); scene.add(h.group);
+      const ent2 = ctx.makeAir(h);
+      resetHeli(ent2, team === 0 ? Math.PI : 0);
+      addBotPlane(id, h, team, slot, new HeliDuelBot(h));
+      nameBot(id, team, myTeam, idx);
+    }
+  }
 }

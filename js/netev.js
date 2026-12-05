@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1591';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1592';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,23 +10,23 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger,
-} from './state.js?v=1591';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX } from './config.js?v=1591';
-import { cleanName } from './net.js?v=1591';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1591';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1591';
+} from './state.js?v=1592';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX } from './config.js?v=1592';
+import { cleanName } from './net.js?v=1592';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1592';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1592';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, teamAliveCount, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit,
-} from './combat.js?v=1591';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1591';
-import { ledgerOf } from './combat.js?v=1591';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1591';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1591';
-import { clearKillcam } from './killcam.js?v=1591';
-import { renderScoreboard } from './scores.js?v=1591';
-import { rebuildWorld } from './scene3d.js?v=1591';
+} from './combat.js?v=1592';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1592';
+import { ledgerOf } from './combat.js?v=1592';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1592';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1592';
+import { clearKillcam } from './killcam.js?v=1592';
+import { renderScoreboard } from './scores.js?v=1592';
+import { rebuildWorld } from './scene3d.js?v=1592';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -48,10 +48,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1591';
-import { nextRound, applyRematch } from './match.js?v=1591';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1591';
-import { backToMenu } from './reset.js?v=1591';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1592';
+import { nextRound, applyRematch } from './match.js?v=1592';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1592';
+import { backToMenu } from './reset.js?v=1592';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -107,7 +107,9 @@ export function onPeerState(peerId, d) {
       if (Number.isFinite(d.by)) ag.tBodyYaw = d.by;
       ag.lastState = now;
       // 防空车出海（>430）房主权威判死（同上：走 peerDie 才能记账/播报）
-      if (ag.alive && !STATE.roundOver && Math.hypot(d.p[0], d.p[2]) > 430) {
+      /* v3.44：出界半径必须跟模式走 —— 坦克乡村地图是 780，写死 430 会让房主
+         把 430m 外的坦克玩家直接判死（玩家侧自己的判定用的是 modeField('groundBounds')）。 */
+      if (ag.alive && !STATE.roundOver && Math.hypot(d.p[0], d.p[2]) > (modeField('groundBounds', 430))) {
         setLastDmgFrom(null);
         peerDie(rid);
         setLastDmgFrom(null);
@@ -239,6 +241,60 @@ function peerPosOf(id) {
   if (ag && ag.aagun && ag.aagun.group) return ag.aagun.group.position;
   return null;
 }
+
+/* ================= 房主端限流（v3.44）=================
+   星型拓扑下房主是所有消息的必经之路：一条 `fire` 会被放大成 N-1 条 `blt`。
+   正常玩家永远打不到下面这些上限（机炮最快 24 发/秒 = 直升机霰弹），所以限流只掐"改包刷屏"：
+   没有它，一个客户端每秒发 1000 条 fire 就能让房主给全场转发 8000 条 —— 房子直接被自己人打死。
+   令牌桶用「计数 + 窗口」两段，实现简单、误差可接受。 */
+const _rl = Object.create(null);
+function allow(rid, key, max, winMs) {
+  const k = rid + '|' + key;
+  const now = performance.now();
+  let r = _rl[k];
+  if (!r) { r = _rl[k] = { t: now, n: 0 }; }
+  if (now - r.t > (winMs || 1000)) { r.t = now; r.n = 0; }
+  r.n++;
+  return r.n <= max;
+}
+
+/* ================= 子弹转发批处理（v3.44）=================
+   旧版：每发子弹一条 `blt`。5v5 全员开火时房主要发 ~700 条/秒（每条上百字节 + 帧头开销）。
+   现在房主把这一帧的 `blt` 收进队列，跟 20Hz 快照同拍发一条 `blts`（数组）：
+     · 消息条数 ≈ 原来的 1/5 ~ 1/10，JSON 序列化与 DataChannel.send 的调用次数同步下降；
+     · 代价是别人的曳光弹最多晚 50ms 出现 —— 与 20Hz 插值本身同量级，肉眼没有区别；
+     · 开火者自己的弹道是本地实体，完全不受影响。
+   队列一旦过长（改包刷屏 / 全场同时扫射）立刻单独发出去，避免无限堆积。 */
+const _bltQ = [];
+const BLT_BATCH_MAX = 48;
+function enqueueBlt(o) {
+  _bltQ.push({ o: o.o, d: o.d, from: o.from, fid: o.fid, s: o.s, dm: o.dm, sl: o.sl, iv: o.iv });
+  if (_bltQ.length > BLT_BATCH_MAX * 2) flushBlt();
+}
+export function flushBlt() {
+  if (!_bltQ.length) return;
+  const list = _bltQ.splice(0, BLT_BATCH_MAX);
+  sendToAll({ t: 'blts', list }, false);
+  if (_bltQ.length) setTimeout(flushBlt, 0);   // 还有剩余：下一拍继续（不要在一次 send 里塞几百条）
+}
+
+/* 一条"别人的子弹"在本地的重建（`blt` 与批量的 `blts` 共用）：
+   只做特效与音效，伤害/死亡由房主的 hit 广播驱动。 */
+function applyRemoteBullet(d) {
+  if (!isVec3(d.o) || !isVec3(d.d)) return;
+  const sp = num(d.s, 1, 6000, BULLET_MUZZLE);
+  const o = new THREE.Vector3().fromArray(d.o);
+  const dir = new THREE.Vector3().fromArray(d.d);
+  if (dir.lengthSq() < 1e-8) return;
+  dir.normalize();
+  const cv = inheritVec(d);
+  const b = spawnBullet(o, dir, sp, 'foeVis', num(d.dm, 1, 40, BASE_DMG), num(d.sl, 0, 40, 0), cv);
+  if (b) { b.fid = d.fid || 0; b.fFrom = d.from || null; }
+  effects.muzzle(o);
+  // 敌方开火（v3.14）：传世界坐标 + 弹丸合速度矢量 → 按声速延迟 + 多普勒音高
+  audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) });
+}
+
 export function onPeerEvent(peerId, d) {
   if (!d || typeof d !== 'object') return;
   const rid = iAmHost ? peerId : (d.sender || peerId);
@@ -251,6 +307,10 @@ export function onPeerEvent(peerId, d) {
     /* ---- 房主：非房主开火 → 重建子弹特效并广播（v3.0：子弹只是特效，房主不判定伤害） ---- */
     case 'fire': {
       if (!iAmHost || STATE.roundOver) break;   // 回合已结束：不再生成子弹特效
+      /* v3.44：房主要给每一条 fire 放大成 N-1 条 blt，必须限流 —— 否则一个客户端
+         刷 1000 条/秒就等于让房主向全场转发 8000 条/秒。上限 60/s 已高于最快的武器
+         （直升机霰弹 8 颗 × 3 发/秒 ≈ 24 颗/秒）。 */
+      if (!allow(rid, 'fire', 60, 1000)) break;
       /* v3.43：向量/标量全部校验。旧版直接 fromArray(d.o) —— 发一条缺字段的
          {t:'fire'} 就能让这里抛 TypeError（畸形报文 = 免费干扰房主）。 */
       if (!isVec3(d.o) || !isVec3(d.d)) break;
@@ -274,6 +334,7 @@ export function onPeerEvent(peerId, d) {
     case 'fireRocket': {
       // 房主：非房主发射火箭/投弹 → 重建弹道特效并广播（命中由发射者判定，房主只做位置校验）
       if (!iAmHost || STATE.roundOver) break;
+      if (!allow(rid, 'rkt', 12, 1000)) break;   // v3.44：火箭/炸弹限流（真实上限约 3 枚/秒）
       if (!isVec3(d.o) || !isVec3(d.d)) break;   // v3.43：缺字段直接丢（旧版会抛异常）
       const r = spawnRemoteProjectile(d, 'foeVis');
       if (r) { r.fid = d.fid || 0; r.fFrom = rid; }
@@ -309,18 +370,19 @@ export function onPeerEvent(peerId, d) {
     case 'blt': {
       // 房主广播的子弹（含房主自己的）：本地只做特效显示（v3.0 不判定伤害）；开火者本人已有本地子弹，跳过
       if (iAmHost || d.from === myPeerId) break;
-      if (!isVec3(d.o) || !isVec3(d.d)) break;
-      const sp = num(d.s, 1, 6000, BULLET_MUZZLE);
-      const o = new THREE.Vector3().fromArray(d.o);
-      const dir = new THREE.Vector3().fromArray(d.d);
-      if (dir.lengthSq() < 1e-8) break;
-      dir.normalize();
-      const cv = inheritVec(d);
-      const b = spawnBullet(o, dir, sp, 'foeVis', num(d.dm, 1, 40, BASE_DMG), num(d.sl, 0, 40, 0), cv);
-      if (b) { b.fid = d.fid || 0; b.fFrom = d.from || null; }
-      effects.muzzle(o);
-      // 敌方开火（v3.14）：传世界坐标 + 弹丸合速度矢量 → 按声速延迟 + 多普勒音高
-      audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) });
+      applyRemoteBullet(d);
+      break;
+    }
+    case 'blts': {
+      /* v3.44：房主 20Hz 合批下发的子弹数组（见 netev.js 顶部的 flushBlt）。
+         逐条走与单发 `blt` 完全相同的处理，只是省掉了消息条数。 */
+      if (iAmHost) break;
+      const arr = Array.isArray(d.list) ? d.list : [];
+      for (let i = 0; i < arr.length && i < 64; i++) {
+        const it = arr[i];
+        if (!it || it.from === myPeerId) continue;
+        applyRemoteBullet(it);
+      }
       break;
     }
     case 'hitReject': {
@@ -362,6 +424,9 @@ export function onPeerEvent(peerId, d) {
       // 房主只做位置合理性校验（HIT_TOLERANCE 内即采信）→ 权威扣血 → 广播 hit。
       if (!iAmHost || mode === 'practice' || STATE.roundOver) break;
       if (!d.fid || !d.id) break;
+      /* v3.44：命中上报限流。正常速度上限 ≈ 24 发/秒（直升机霰弹 8 颗全中）+ 少量溅射条目，
+         80/s 留足余量；再快的只可能是"一个 fid 接一个 fid 地刷伤害"的外挂。 */
+      if (!allow(rid, 'hit', 80, 1000)) break;
       const fkey = rid + ':' + d.fid + ':' + d.id;   // 复合键：fid 各玩家独立计数；尾缀目标 → 溅射可命中多辆车
       if (hitSettled.has(fkey)) break;  // 同一发子弹对同一目标只结算一次（防重复上报/重发）
       // 目标权威位置（房主小世界）；目标已死/不存在 → 拒绝
@@ -377,13 +442,29 @@ export function onPeerEvent(peerId, d) {
         netSendEventTo(rid, { t: 'hitReject', fid: d.fid, far: 1 });
         break;
       }
+      /* v3.44：射手与目标必须真的在同一个战场里。弹药的最大有效射程：机炮 3.4s × ~1000m/s
+         ≈ 3.4km，火箭燃料段 500m + 无动力滑翔 ≈ 1.5km —— 3.2km 足以放过所有合法弹道，
+         只拦"隔着整张地图点名"这种根本打不到的命中。 */
+      const _sp = peerPosOf(rid);
+      if (_sp && _sp.distanceTo(tgtPos) > 3200) { netSendEventTo(rid, { t: 'hitReject', fid: d.fid, far: 1 }); break; }
+      /* v3.44：溅射伤害上限。旧版 splash 直接吃 dmgRaw（夹在 2~300），于是一发机炮的
+         "溅射"可以被上报成 300 点。火箭/炸弹的爆心本来就是 150~300，其余（机炮溅射）最高
+         只有 40（30mm 高爆在 9.6m 内的理论上限远低于此）。 */
+      let _dmg = d.dmg;
+      if (d.splash) {
+        const _p = d.part || '';
+        const _rocket = (_p === '火箭弹' || _p === '航空炸弹' || _p === '殉爆' || _p === '平台爆炸' || _p === '爆炸');
+        const _cap = _rocket ? 300 : 40;
+        _dmg = Math.max(0, Math.min(_cap, Number(_dmg) || 0));
+      }
       hitSettled.set(fkey, performance.now());
-      hostSettleHit(rid, d.id, d.part, !!d.splash, d.dmg, d.p, d.fid, d.df, d.wd, d.dis, d.pen, d.ex);
+      hostSettleHit(rid, d.id, d.part, !!d.splash, _dmg, d.p, d.fid, d.df, d.wd, d.dis, d.pen, d.ex);
       break;
     }
     /* ---- 模式专属可破坏物（钻井平台）：客户端累计伤害上报 → 房主权威扣血并广播 ---- */
     case 'rigHit': {
       if (!iAmHost || mode === 'practice' || STATE.roundOver) break;
+      if (!allow(rid, 'rig', 60, 1000)) break;   // v3.44：限流
       const fn = modeField('rigDamage', null);
       if (fn && d.id) fn(d.id, Math.max(0, Math.min(600, d.dmg | 0)));
       break;
@@ -403,6 +484,8 @@ export function onPeerEvent(peerId, d) {
     case 'modeEvt': {
       const fn = modeField('netEvent', null);
       if (!fn) break;
+      /* v3.44：模式事件（建筑破坏/弹坑/燃烧）会被房主二次转发，必须限流。 */
+      if (iAmHost && !allow(rid, 'mev', 80, 1000)) break;
       fn(d, rid);
       if (iAmHost && d.relay) {
         const out = Object.assign({}, d);
@@ -417,6 +500,7 @@ export function onPeerEvent(peerId, d) {
     case 'envDmg': {
       // 非房主环境伤害上报（撞地/出界），房主权威扣血（sync 确认后本地预判生效）
       if (!iAmHost || mode === 'practice') break;
+      if (!allow(rid, 'env', 6, 1000)) break;   // v3.44：合法节奏是 2 次/秒（每 0.5s 一次）
       const dm = Math.max(1, Math.min(20, d.dmg | 0));
       if (rid && rid !== myPeerId) { setLastDmgFrom(null); applyPeerDamage(rid, dm); }   // 环境伤害：无击杀者
       break;
@@ -539,7 +623,19 @@ export function onPeerEvent(peerId, d) {
       }
       break;
     }
-    case 'died': if (iAmHost && d.id && d.id !== myPeerId) { setLastDmgFrom(null); peerDie(d.id); } break;   // 自毁/环境死上报：无击杀者
+    case 'died': {
+      /* 自毁/环境死上报：无击杀者。
+         ★ v3.44 安全修复：旧版只检查 d.id !== 房主自己 —— 任意客户端发一条
+           {t:'died', id:'别人的id'} 就能把那个人直接判死（远程处决外挂）。
+           现在只接受「上报者自己的连接身份」：rid 在房主侧就是连接 key（hello 后已迁移为真实 peerId），
+           客户端无法伪造（d.sender 在房主侧被忽略）。 */
+      if (!iAmHost) break;
+      if (typeof d.id !== 'string' || !d.id || d.id === myPeerId) break;
+      if (d.id !== rid) break;
+      setLastDmgFrom(null);
+      peerDie(d.id);
+      break;
+    }
     case 'kill':
       // 房主权威击杀播报（右上角白字）：谁击败了谁（名字由房主解析好直接带上）
       if (iAmHost || mode === 'practice') break;
@@ -740,6 +836,7 @@ export function onPeerEvent(peerId, d) {
            两台载具在房主世界里的距离 < 80m（碰撞只可能发生在近距离）。
            阈值 80m = HIT_TOLERANCE(40) 的两倍，覆盖 20Hz 插值 + 高速对撞的误差。 */
       if (!iAmHost || STATE.roundOver) break;
+      if (!allow(rid, 'crash', 6, 1000)) break;   // v3.44：限流（真实碰撞几秒一次）
       if (typeof d.target !== 'string' || !d.target || d.target === rid) break;
       const _cpA = peerPosOf(rid), _cpB = peerPosOf(d.target);
       if (!_cpA || !_cpB || _cpA.distanceTo(_cpB) > 80) break;
@@ -980,7 +1077,12 @@ function sendToAll(o, isState) {
   }
 }
 // 导出给 combat.js 等子模块使用（ES module 循环依赖，函数声明提升 → 加载期即可用）
-export function netBroadcast(o) { sendToAll(o, false); }
+export function netBroadcast(o) {
+  /* v3.44：房主端的子弹转发合批（见文件顶部 flushBlt）。只拦 blt ——
+     客户端发的是 fire / fireRocket，仍走即时转发（火箭稀少，且晚到会明显穿帮）。 */
+  if (iAmHost && mode === 'net' && o && o.t === 'blt') { enqueueBlt(o); return; }
+  sendToAll(o, false);
+}
 export function netSendState(o) { sendToAll(o, true); }
 // 定向消息（选阵营核对等）：直达目标（所有人只连房主，非房主经房主转发）
 export function netSendEventTo(peerId, o) {
@@ -1018,6 +1120,8 @@ export function resetNetState() {
   for (const k in lastEventSeq) delete lastEventSeq[k];
   for (const k in lastUpdSeq) delete lastUpdSeq[k];
   for (const k in lastSyncSeq) delete lastSyncSeq[k];
+  for (const k in _rl) delete _rl[k];
+  _bltQ.length = 0;
   crashPairs.clear();
   hitSettled.clear();
   lastREndShown = -1;
@@ -1030,19 +1134,31 @@ let lastKstatPush = 0;   // 击杀台账推送节流（同步层，随 pushWorld
 
 
 // 房主端：20Hz 推送小世界权威快照（所有玩家位置/血量/存活 + 队伍比分 + 局号）
+/* v3.44：数值压缩。
+   旧版直接 toArray() → JSON 里是 123.45678901234567 这种 17 位小数，一条 5v5 快照
+   能到 1.4KB，20Hz × 5 个客户端 ≈ 140KB/s，全压在一个房主的上行上。
+   位置 2 位小数（1cm）、四元数 3 位小数（≈0.1°）在这个尺度上完全看不出差别，
+   单条体积能砍掉一半左右。另外顺带把子弹转发队列冲出去（见 flushBlt）。 */
+const r2 = (v) => Math.round(v * 100) / 100;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const _pv3 = [0, 0, 0];
+function packPos(v) { _pv3[0] = r2(v.x); _pv3[1] = r2(v.y); _pv3[2] = r2(v.z); return _pv3.slice(); }
+function packQuat(q) { return [r3(q.x), r3(q.y), r3(q.z), r3(q.w)]; }
+
 export function pushWorldSync() {
+  flushBlt();   // 本帧的子弹转发与快照同拍发出（host 唯一出口）
   if (mode === 'practice' || Object.keys(nets).length === 0) return;
   const lst = [];
-  if (meIsAAGun) lst.push({ id: myPeerId, p: myAAGun.group.position.toArray(), hp: Math.max(0, Math.round(meAAGun.hp)), al: meAAGun.alive, ty: meAAGun.turretYaw, tp: meAAGun.turretPitch, by: meAAGun.bodyYaw });
-  else { const q = myPlane.group.quaternion; lst.push({ id: myPeerId, p: myPlane.group.position.toArray(), q: [q.x, q.y, q.z, q.w], hp: Math.max(0, Math.round(me.hp)), al: me.alive }); }
+  if (meIsAAGun) lst.push({ id: myPeerId, p: packPos(myAAGun.group.position), hp: Math.max(0, Math.round(meAAGun.hp)), al: meAAGun.alive, ty: r3(meAAGun.turretYaw), tp: r3(meAAGun.turretPitch), by: r3(meAAGun.bodyYaw) });
+  else lst.push({ id: myPeerId, p: packPos(myPlane.group.position), q: packQuat(myPlane.group.quaternion), hp: Math.max(0, Math.round(me.hp)), al: me.alive });
   for (const id in planes) {
-    const pl = planes[id]; const q = pl.tQuat;
-    const o = { id, p: pl.tPos.toArray(), q: [q.x, q.y, q.z, q.w], hp: Math.max(0, Math.round(pl.hp)), al: pl.alive };
+    const pl = planes[id];
+    const o = { id, p: packPos(pl.tPos), q: packQuat(pl.tQuat), hp: Math.max(0, Math.round(pl.hp)), al: pl.alive };
     lst.push(o);
   }
   for (const id in aaguns) {
     const ag = aaguns[id];
-    const o = { id, p: ag.tPos.toArray(), hp: Math.max(0, Math.round(ag.hp)), al: ag.alive, ty: ag.tTurretYaw, tp: ag.tTurretPitch, by: ag.tBodyYaw };
+    const o = { id, p: packPos(ag.tPos), hp: Math.max(0, Math.round(ag.hp)), al: ag.alive, ty: r3(ag.tTurretYaw), tp: r3(ag.tTurretPitch), by: r3(ag.tBodyYaw) };
     lst.push(o);
   }
   netSendState({ t: 'sync', lst, s0: STATE.s0, s1: STATE.s1, rn: STATE.roundNum, over: STATE.roundOver });

@@ -86,6 +86,26 @@ docs/
 > playerMagTick` 适配 `state.js` 的 `magAmmo / magReload / magLoaded / magSwap`；AI 侧直接持有
 > `bot.mag = { ammo, reload, loaded, want, stash }`。**改弹夹规则只改 magazine.js。**
 
+## 练习模式编成（v3.44）
+
+`startPractice(gm, side, map, size, diff)` 会把 **规模** 与 **AI 难度** 一起透传给 `spawnPractice(ctx)`：
+
+| ctx 字段 | 含义 |
+|---|---|
+| `ctx.side` | 玩家选的阵营编号（0/1） |
+| `ctx.teamSize` | **每队单位数** = 练习规模 / 2（1 / 3 / 5） |
+| `ctx.difficulty` | `'low' / 'mid' / 'high'`（真正生效是在 match.js 编成后统一调 `applyBotDifficulty`） |
+
+编成要点（照 air / aavs / heli / heli2 / tank 的 `spawnPractice` 抄）：
+
+- 玩家恒占本队 **0 号位**（`nextRound` 用 `spawnPos(team, mySlot, teamSize)` / `aagunSpawnPos(mySlot,…)`
+  复位，slot 不一致会在第二回合瞬移）；
+- AI 用 `js/practice-units.js` 的 `nextBotId()` 发号（**全局自增**，两队各自从 0 数会撞 id，
+  友军刚建好就被敌军覆盖 → 孤儿网格漂在原点）、`addBotPlane / addBotGround` 登记实体、
+  `nameBot(id, team, myTeam, idx)` 登记显示名（「僚机 1」「敌机 2」）；
+- 难度只读乘数：`js/aidiff.js` 的 `lv(bot, 'swayMul' | 'fireMul' | 'turnMul' | 'dropMul' | 'dotDelta' | …)`。
+  **不要**把乘数烘焙进 `bot.swayScale` 之类的字段 —— 各模式 `reset()` 会把它写回默认值，第二回合就失效。
+
 ## 共用部分（不要复制进模式包）
 
 `lobby.js / mode.js / match.js / combat.js / netev.js / sdp.js / loop.js / camera.js /

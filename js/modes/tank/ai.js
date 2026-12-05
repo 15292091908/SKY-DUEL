@@ -13,7 +13,9 @@
 //   命中率约提升到 230m 17% / 413m 8%，仍然不是狙击手：玩家横移+倒车能甩掉解算，
 //   配合 6.6~9.6s 的射击间隔，站着不动也扛得住半分钟以上。
 import * as THREE from 'three';
-import { TANK, tankMobility } from '../../tank.js?v=1591';
+import { TANK, tankMobility } from '../../tank.js?v=1592';
+/* v3.44：练习模式难度（低/中/高）——只读乘数，不烘焙进实例参数 */
+import { lv } from '../../aidiff.js?v=1592';
 
 const _e = new THREE.Euler();
 const _v1 = new THREE.Vector3();
@@ -64,8 +66,8 @@ export class TankBot {
     this.ent.trackL = false; this.ent.trackR = false; this.ent.engOut = false; this.ent.turretJammed = false; this.ent.immobilized = null;
     this.turretYaw = this.ent.bodyYaw; this.turretPitch = 0.02;
     /* 反应延迟：AI 不是"一出生就知道你在哪"。2.4~4s 内只转塔不扣扳机。 */
-    this.fireT = 2.4 + Math.random() * 1.6;
-    this.reactT = 2.4 + Math.random() * 1.6;
+    this.reactT = (2.4 + Math.random() * 1.6) * lv(this, 'reactMul', 1);
+    this.fireT = this.reactT;
     this.shotsFired = 0;
     this.hasAim = false;
     this.aimTick = 0;
@@ -96,7 +98,7 @@ export class TankBot {
     /* ---- 瞄准：阶梯式解算（每 1.4~2.4s 一次） + 手抖 ---- */
     this.aimTick -= dt;
     if (this.aimTick <= 0 || !this.hasAim) {
-      this.aimTick = 1.4 + Math.random() * 1.0;
+      this.aimTick = (1.4 + Math.random() * 1.0) * lv(this, 'aimTickMul', 1);
       const shellT = Math.min(1.4, dist / TANK.apSpeed);
       const aim = _v2.copy(t).addScaledVector(this._tv, shellT * 0.8);
       /* v3.32.9：瞄**车体**（1.45m）而不是 2.3m —— 2.3m 会把弹着点送进炮塔判定球，
@@ -113,14 +115,15 @@ export class TankBot {
       /* 手抖：210m 约 ±5.9m、413m 约 ±8.9m、660m 约 ±12.5m。
          车体判定球 r=3.0（直径 6m），所以 210m 命中率 ≈18%、413m ≈8%、660m ≈4%。
          再乘 80%（20% 算错一档）与首发 ×1.5，第一发仍然大概率打偏。 */
-      let sway = (3.4 + dist * 0.018) * (0.50 + Math.random() * 0.65);
+      let sway = (3.4 + dist * 0.018) * (0.50 + Math.random() * 0.65) * lv(this, 'swayMul', 1);
       if (!(this.shotsFired > 0)) sway *= 1.5;   // 第一发是测距校射，打得特别飘
       const sa = Math.random() * 6.283;
       aim.x += Math.cos(sa) * sway;
       aim.z += Math.sin(sa) * sway;
       aim.y += (Math.random() - 0.5) * sway * 0.30;
       /* 20% 概率"算错一档"：额外偏 5~11m，模拟炮长的失误 */
-      if (Math.random() < 0.20) {
+      const _mk = (this.aiLv && this.aiLv.mistake !== undefined) ? this.aiLv.mistake : 0.20;
+      if (Math.random() < _mk) {
         const a = Math.random() * 6.28, r = 5 + Math.random() * 6;
         aim.x += Math.cos(a) * r; aim.z += Math.sin(a) * r;
       }
@@ -136,7 +139,7 @@ export class TankBot {
     const dir = _v3.copy(aim).sub(from).normalize();
     const wantYaw = Math.atan2(-dir.x, -dir.z);
     const wantPitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
-    const maxTurn = 0.95 * dt;
+    const maxTurn = 0.95 * lv(this, 'turnMul', 1) * dt;
     if (!ent.turretJammed) {
       this.turretYaw += THREE.MathUtils.clamp(wrapPi(wantYaw - this.turretYaw), -maxTurn, maxTurn);
       this.turretPitch += THREE.MathUtils.clamp(wantPitch - this.turretPitch, -maxTurn * 0.7, maxTurn * 0.7);
@@ -208,8 +211,8 @@ export class TankBot {
     const fwd = _v1.set(0, 0, -1).applyEuler(_e);
     const toT = _v3.copy(t).add(new THREE.Vector3(0, 1.8, 0)).sub(p).normalize();
     const aligned = fwd.dot(toT);
-    if (this.fireT <= 0 && this.reactT <= 0 && dist < 640 && aligned > 0.9975) {
-      this.fireT = 6.6 + Math.random() * 3.0;          // 玩家 3.6s，AI 6.6~9.6s
+    if (this.fireT <= 0 && this.reactT <= 0 && dist < 640 && aligned > 0.9975 + lv(this, 'dotDelta', 0) * 0.25) {
+      this.fireT = (6.6 + Math.random() * 3.0) * lv(this, 'fireMul', 1);          // 玩家 3.6s，AI 6.6~9.6s
       this.aimTick = 0;                                // 后坐后重新解算
       this.shotsFired = (this.shotsFired || 0) + 1;
       if (fireCb) fireCb(ent);

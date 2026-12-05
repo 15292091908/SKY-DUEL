@@ -10,24 +10,25 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1591';
+import { scene, camera, effects, audio } from '../../core.js?v=1592';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1591';
+} from '../../state.js?v=1592';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1591';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1591';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1591';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1591';
-import { TankBot } from './ai.js?v=1591';
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1591';   // 全游戏部位倍率表
+} from '../../combat.js?v=1592';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1592';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1592';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1592';
+import { TankBot } from './ai.js?v=1592';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1592';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1592';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1591';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1591';
+} from './maps/farm.js?v=1592';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1592';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -500,7 +501,7 @@ function tankHitT(p0, p1, shooterTeam, skipMe) {
 
 /* 开火：单管，弹道沿炮塔指向 */
 const _dir = new THREE.Vector3(), _o = new THREE.Vector3(), _bodyV = new THREE.Vector3();
-function fireShell(ent, kind, ctx, src, team) {
+function fireShell(ent, kind, ctx, src, team, owner) {
   const sideTeam = (team === undefined) ? myTeam : team;
   const model = ent.aagun;
   model.group.updateMatrixWorld(true);
@@ -518,6 +519,7 @@ function fireShell(ent, kind, ctx, src, team) {
     setMyFireSeq(fid);
   }
   const s = spawnShell(_o, _dir, kind, src || 'me', fid, false, sideTeam);
+  if (owner) s.owner = owner;   // v3.44：多台 AI 车时，命中/击杀归因要认得出是哪一辆
   s.vel.add(_bodyV);
   /* v3.41：ke0 以"出膛瞬间"为基准（含车体自身速度）—— 否则边跑边打的炮弹
      会被算成"凭空多了/少了一截能量"，衰减系数就不是 1 了。 */
@@ -658,7 +660,8 @@ function hitTankWithShell(s, hit) {
     audio.explosionAt(s.pos);
 
     if (mode === 'practice') {
-      const shooter = s.src === 'bot' ? 'bot' : myPeerId;
+      /* v3.44：AI 车不再恒为 'bot' —— 3v3/5v5 里每辆 AI 车有自己的 id（s.owner）。 */
+      const shooter = s.src === 'bot' ? (s.owner || 'bot') : myPeerId;
       if (hit.isMe) {
         setLastDmgFrom(shooter);
         /* v3.30：弹药箱只有致命那一发才殉爆；履带/发动机一炮击穿就瘫痪 */
@@ -678,19 +681,19 @@ function hitTankWithShell(s, hit) {
         const ag = aaguns[hit.id];
         if (ag) {
           const _ammoBlow = effect === 'ammo' && ag.hp - dmg <= 0;
-          setLastDmgFrom(myPeerId);
+          setLastDmgFrom(shooter);
           ag.hp = _ammoBlow ? 0 : Math.max(0, ag.hp - dmg);
           if (ag.ent) ag.ent.hp = ag.hp;
           if (ag.hp <= 0) peerDie(hit.id);
           else if (ag.ent) applyTankDamage(ag.ent, effect);   // AI 车同样一炮瘫痪
           setLastDmgFrom(null);
-          if (_ammoBlow) ammoBlast(posArr, myPeerId, hit.id);
+          if (_ammoBlow) ammoBlast(posArr, shooter, hit.id);
         }
       }
     } else if (iAmHost) {
       /* ★ 传**基础伤害**（不是算好的 dmg）：房主会用 MODE.partDamage 再乘一次部位倍率。
          v3.41：这里的 baseDmg 已经含残余动能比（距离 + 穿墙），倍率仍由房主乘。 */
-      hostSettleHit(s.src === 'bot' ? 'bot' : myPeerId, hit.id, partName, false, 0, posArr, s.fid, 1, baseDmg, effect || '');
+      hostSettleHit(s.src === 'bot' ? (s.owner || 'bot') : myPeerId, hit.id, partName, false, 0, posArr, s.fid, 1, baseDmg, effect || '');
     } else if (s.src === 'me') {
       netSendEventTo(hostPeerId, {
         t: 'hitRep', fid: s.fid, id: hit.id, part: partName, dmg: 0, p: posArr,
@@ -1028,7 +1031,7 @@ export function botFireGround(ag, target, ent) {
   ent.tankNext = (dist < 300 && Math.random() < 0.35) ? 'rocket' : 'mg';
   const kind = ent.tankLoaded === 'rocket' ? 'heat' : 'ap';
   ent.tankReload = (kind === 'heat' ? TANK.heatReload : TANK.apReload) * (1 + TANK.heatReloadPenalty * (ent.heat || 0));
-  fireShell(ent, kind, {}, 'bot', ag.team);
+  fireShell(ent, kind, {}, 'bot', ag.team, ag.id);
   return true;
 }
 
@@ -1533,17 +1536,18 @@ function clearShells() {
    ===================================================================== */
 export function spawnPractice(ctx) {
   const { scene } = ctx;
+  const ts = Math.max(1, ctx.teamSize | 0);
   const team = ctx.side === 1 ? 1 : 0;
   ctx.set.myTeam(team);
   ctx.set.meIsAAGun(true);
 
-  // 玩家
+  // 玩家：恒占本队 0 号位（与 nextRound 的 aagunSpawnPos(mySlot) 对齐，换回合不会瞬移）
   const my = ctx.buildGround(ctx.color.ally);
   scene.add(my.group);
   const ent = ctx.makeGround(my);
   ctx.set.myAAGun(my);
   ctx.set.meAAGun(ent);
-  const sp = ctx.groundSpawnPos(2, team);
+  const sp = ctx.groundSpawnPos(0, team);
   my.group.position.copy(sp);
   ent.hp = ctx.groundHp;
   ent.bodyYaw = team === 0 ? 0 : Math.PI;
@@ -1553,19 +1557,23 @@ export function spawnPractice(ctx) {
   my.turret.rotation.y = 0;
   my.guns.rotation.x = 0.02;
 
-  // AI
-  const foe = ctx.buildGround(ctx.color.foe);
-  scene.add(foe.group);
-  const ent2 = ctx.makeGround(foe);
-  const sp2 = ctx.groundSpawnPos(2, 1 - team);
-  foe.group.position.copy(sp2);
-  const ai = new TankBot(ent2);
-  ai.reset(sp2, team === 0 ? Math.PI : 0);
-  ent2.aagun.group.rotation.y = ent2.bodyYaw;
-  ctx.aaguns['bot'] = {
-    id: 'bot', aagun: foe, ent: ent2, team: 1 - team, slot: 0,
-    alive: true, hp: ctx.groundHp,
-    tPos: new THREE.Vector3(), tTurretYaw: 0, tTurretPitch: 0, tBodyYaw: 0,
-    lastState: 0, isBot: true, bot: ai,
-  };
+  // 两队 AI 车
+  for (const t of [0, 1]) {
+    const mine = t === team;
+    const first = mine ? 1 : 0;
+    for (let slot = first; slot < ts; slot++) {
+      const idx = mine ? slot - 1 : slot;
+      const id = nextBotId();   // v3.44：全局发号，避免两队 id 撞车
+      const foe = ctx.buildGround(mine ? ctx.color.ally : ctx.color.foe);
+      scene.add(foe.group);
+      const ent2 = ctx.makeGround(foe);
+      const sp2 = ctx.groundSpawnPos(slot, t);
+      foe.group.position.copy(sp2);
+      const ai = new TankBot(ent2);
+      ai.reset(sp2, t === 0 ? Math.PI : 0);
+      ent2.aagun.group.rotation.y = ent2.bodyYaw;
+      addBotGround(id, foe, ent2, t, slot, ctx.groundHp, ai);
+      nameBot(id, t, team, idx);
+    }
+  }
 }

@@ -10,25 +10,25 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1592';
+import { scene, camera, effects, audio } from '../../core.js?v=1593';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1592';
+} from '../../state.js?v=1593';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1592';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1592';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1592';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1592';
-import { TankBot } from './ai.js?v=1592';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1592';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1592';   // 全游戏部位倍率表
+} from '../../combat.js?v=1593';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1593';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1593';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1593';
+import { TankBot } from './ai.js?v=1593';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1593';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1593';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1592';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1592';
+} from './maps/farm.js?v=1593';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1593';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -528,6 +528,8 @@ function fireShell(ent, kind, ctx, src, team, owner) {
   // 后坐：炮组向后一顶，tick 里回弹
   model.guns.position.z = 0.42;
   effects.muzzle(_o, kind === 'ap' ? 2.4 : 1.8);
+  /* v3.45：大弹壳。穿甲弹亮黄铜、燃烧弹（成型装药）铜红 —— 玩家余光就能分清自己打的是哪种弹。 */
+  effects.casing(_o, _dir, kind === 'heat' ? 'tank_heat' : 'tank_ap', _bodyV);
   effects.shake(kind === 'ap' ? 0.24 : 0.18);
   /* v3.28：炮声按音速传播 —— 自己的车立即响，别人的车按距离延迟（343 m/s）。
      炮口火光（effects.muzzle）仍是光速，只有声音会晚到。 */
@@ -1396,6 +1398,8 @@ export function netEvent(d) {
          远端只重建弹体 → 队友/对手的炮口看不到那三片弹托。 */
       if ((d.kind || 'ap') === 'ap') spawnSabots(o, dir);
       effects.muzzle(o, 2.0);
+      /* v3.45：别人的炮也要看得见抛壳，颜色跟弹种走 */
+      effects.casing(o, dir, (d.kind || 'ap') === 'heat' ? 'tank_heat' : 'tank_ap', null);
       /* v3.28：炮声按音速传播（343 m/s），不再"光速"到达 */
       {
         const _ear = myAAGun ? myAAGun.group.position : o;

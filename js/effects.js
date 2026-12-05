@@ -6,6 +6,31 @@ const SHAKE_DEG = 0.9;
 const _shE = new THREE.Euler(0, 0, 0, 'YXZ');
 const _shQ = new THREE.Quaternion();
 
+/* ================= 抛壳（v3.45）=================
+   所有载具的机枪/炮弹打完都会抛一枚弹壳出去：
+     · mg        飞机 / 防空车 / 直升机共用的机枪弹壳（黄铜）
+     · he        飞机高爆子弹的弹壳 —— 同一颗，只是偏红（玩家一眼分得出打的是哪种弹）
+     · tank_ap   坦克穿甲弹的大弹壳（亮黄铜）
+     · tank_heat 坦克燃烧弹的大弹壳（铜红）
+     · drum      直升机对决的霰弹弹巢 —— 6 发打空后整个抛下来（霰弹本身不抛单壳）
+   物理只做三件事：初速（侧向 + 向上 + 载具速度的 55%）、重力、落地即停。
+   落地/落海后 1 秒消失（用户口径）。刻意**不做**建筑碰撞检测 —— 弹壳直径只有 5cm，
+   落在屋顶或墙后本来就看不出区别，而每帧对上百枚弹壳做世界碰撞是纯浪费。
+   池子按种类预建，满了就丢新的（最坏情况是"这一发看不到弹壳"，不会掉帧）。 */
+const CASING_KINDS = {
+  mg:        { r: 0.052, h: 0.24, color: 0xc9a441, metalness: 0.78, roughness: 0.40, v: 3.4, up: 2.7, spin: 15, cap: 64 },
+  he:        { r: 0.052, h: 0.24, color: 0xd4532a, metalness: 0.55, roughness: 0.50, v: 3.4, up: 2.7, spin: 15, cap: 32 },
+  tank_ap:   { r: 0.095, h: 0.44, color: 0xd9b451, metalness: 0.72, roughness: 0.44, v: 4.2, up: 3.3, spin: 9,  cap: 18 },
+  tank_heat: { r: 0.095, h: 0.44, color: 0xb04a22, metalness: 0.48, roughness: 0.55, v: 4.2, up: 3.3, spin: 9,  cap: 18 },
+  drum:      { r: 0.155, h: 0.30, color: 0x8f959b, metalness: 0.85, roughness: 0.34, v: 1.7, up: 1.1, spin: 7,  cap: 6 },
+};
+const CASING_CULL_SQ = 110 * 110;   // 110m 外的弹壳是亚像素，直接不生成（也避免池子被远处占满）
+const CASING_LAND_LIFE = 1.0;       // 落地/落海后存活秒数（用户指定 1s）
+const _csUp = new THREE.Vector3(0, 1, 0);
+const _csRight = new THREE.Vector3();
+const _csTmp = new THREE.Vector3();
+
+
 // 发光贴图（用于冲击波/枪口闪光 Sprite）
 function makeGlowTexture() {
   const c = document.createElement('canvas');
@@ -21,10 +46,14 @@ function makeGlowTexture() {
 }
 
 export class Effects {
-  constructor(scene) {
+  constructor(scene, camera) {
     this.scene = scene;
+    this.camera = camera || null;      // 抛壳的距离剔除要用相机位置（core.js 传入）
+    this.groundFn = null;              // 地形高度（loop.js 在换图时注入；没有地形时按海平面 0）
+    this._groundWorld = undefined;
     this.bursts = [];   // 粒子组
     this.sprites = [];  // 冲击波 / 枪口闪光
+    this._casings = Object.create(null);   // 抛壳池（按种类懒建）
     this.shakeAmp = 0;
     this.shakeT = 0;              // 震屏相位（只由 applyShake 累加，见 methods）
     this.glowTex = makeGlowTexture();
@@ -117,6 +146,112 @@ export class Effects {
     this._spawnParticles(pos, { count: 18, color, size: 1.4, speed: 20, life: 0.4, gravity: 14, drag: 1.5 });
   }
 
+  /* ================= 抛壳 ================= */
+
+  _casingPool(kind) {
+    let s = this._casings[kind];
+    if (s) return s;
+    const K = CASING_KINDS[kind] || CASING_KINDS.mg;
+    /* 6 段圆柱 + 收口（底比口小 8%），远看就是一枚带锥度的弹壳 */
+    const geo = new THREE.CylinderGeometry(K.r, K.r * 0.92, K.h, 6, 1);
+    const mat = new THREE.MeshStandardMaterial({ color: K.color, metalness: K.metalness, roughness: K.roughness });
+    const list = [];
+    for (let i = 0; i < K.cap; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.visible = false;
+      m.castShadow = false; m.receiveShadow = false;
+      m.matrixAutoUpdate = true;
+      this.scene.add(m);
+      list.push({ mesh: m, active: false, vel: new THREE.Vector3(), spin: new THREE.Vector3(), landed: false, landT: 0, t: 0, half: K.h * 0.5 });
+    }
+    s = this._casings[kind] = { list, K };
+    return s;
+  }
+
+  /* 抛一枚弹壳。
+     pos  = 枪口/炮口世界坐标（内部会沿弹道后方 + 右侧挪到"抛壳窗"的位置）
+     dir  = 弹道方向（单位向量）
+     kind = 'mg' | 'he' | 'tank_ap' | 'tank_heat' | 'drum'
+     iv   = 载具速度（可选，弹壳会带走 55%，飞机高速时弹壳才不会"停在原地"） */
+  casing(pos, dir, kind, iv) {
+    const K = CASING_KINDS[kind] || CASING_KINDS.mg;
+    if (this.camera && this.camera.position.distanceToSquared(pos) > CASING_CULL_SQ) return;
+    const s = this._casingPool(kind in CASING_KINDS ? kind : 'mg');
+    let c = null;
+    for (let i = 0; i < s.list.length; i++) if (!s.list[i].active) { c = s.list[i]; break; }
+    if (!c) return;   // 池满：这一发不抛（比掉帧好）
+
+    /* 右侧 = dir × up。近乎垂直发射时叉积退化 → 退回世界 X 轴，保证弹壳仍朝侧面飞 */
+    _csRight.copy(dir).cross(_csUp);
+    if (_csRight.lengthSq() < 0.02) _csRight.set(1, 0, 0); else _csRight.normalize();
+
+    const m = c.mesh;
+    m.position.copy(pos)
+      .addScaledVector(_csRight, 0.22)
+      .addScaledVector(dir, -0.28);        // 抛壳窗在枪口后下方一点
+    m.quaternion.setFromEuler(new THREE.Euler(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
+    m.visible = true;
+
+    /* 初速：向右侧 + 向上 + 一点随机，再带走载具速度的一半 ——
+       飞机 150m/s 时弹壳会拉着一条弧线往后飘，不会被"甩在原地" */
+    c.vel.copy(_csRight).multiplyScalar(K.v * (0.65 + Math.random() * 0.7));
+    c.vel.y += K.up * (0.55 + Math.random() * 0.85);
+    c.vel.addScaledVector(dir, -(0.4 + Math.random() * 0.9));
+    if (iv && iv.lengthSq) c.vel.addScaledVector(iv, 0.55);
+    c.vel.x += (Math.random() - 0.5) * 0.7;
+    c.vel.z += (Math.random() - 0.5) * 0.7;
+
+    c.spin.set((Math.random() - 0.5) * K.spin, (Math.random() - 0.5) * K.spin, (Math.random() - 0.5) * K.spin);
+    c.landed = false; c.landT = 0; c.t = 0; c.active = true;
+
+    /* 弹巢是"整块掉下去"：初速小、不怎么转，落地时平躺更自然 */
+    if (kind === 'drum') { c.vel.multiplyScalar(0.55); c.spin.multiplyScalar(0.35); }
+  }
+
+  _groundAt(x, z) {
+    if (this.groundFn) { const g = this.groundFn(x, z); return (typeof g === 'number' && isFinite(g)) ? g : 0; }
+    return 0;   // 海面
+  }
+
+  _updateCasings(dt) {
+    for (const kind in this._casings) {
+      const list = this._casings[kind].list;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (!c.active) continue;
+        c.t += dt;
+        const m = c.mesh;
+        if (!c.landed) {
+          c.vel.y -= 9.8 * dt;
+          c.vel.multiplyScalar(Math.max(0, 1 - 0.25 * dt));
+          m.position.addScaledVector(c.vel, dt);
+          m.rotation.x += c.spin.x * dt;
+          m.rotation.y += c.spin.y * dt;
+          m.rotation.z += c.spin.z * dt;
+          const g = this._groundAt(m.position.x, m.position.z);
+          if (m.position.y - c.half <= g) {
+            m.position.y = g + c.half;
+            /* 一次很小的回弹（0.28 的垂直恢复 + 强烈水平摩擦）后立刻停住 ——
+               完全硬停看起来像"弹壳冻住了"，弹两下才有重量感 */
+            c.vel.y = -c.vel.y * 0.28;
+            c.vel.x *= 0.3; c.vel.z *= 0.3;
+            c.spin.multiplyScalar(0.25);
+            if (c.vel.y < 0.6) { c.vel.y = 0; c.landed = true; c.vel.set(0, 0, 0); c.spin.set(0, 0, 0); }
+          }
+          if (c.t > 6) { c.landed = true; c.landT = 0; }   // 兜底：掉进深坑/异常地形时 6s 后强制收
+          /* 高空抛壳（飞机 280m 高度）要落 7 秒多 —— 人早就飞走了，弹壳只是天上的一个亚像素点。
+             飞出去 1.2s 且离开镜头 40m 就直接收掉，把池子留给身边真正看得见的那几枚。 */
+          if (!c.landed && c.t > 1.2 && this.camera && this.camera.position.distanceToSquared(m.position) > 1600) {
+            c.active = false; m.visible = false; continue;
+          }
+        } else {
+          c.landT += dt;
+          if (c.landT >= CASING_LAND_LIFE) { c.active = false; m.visible = false; }
+        }
+      }
+    }
+  }
+
   // 爆炸：火球 + 浓烟 + 冲击波 + 闪光
   explosion(pos, scale = 1) {
     this._spawnParticles(pos, { count: 130, color: 0xffa53d, size: 2.6 * scale, speed: 42 * scale, life: 1.5, gravity: 11, drag: 1.4 });
@@ -171,5 +306,7 @@ export class Effects {
     this.flashLight.intensity = Math.max(0, this.flashLight.intensity - dt * 40);
     // 震屏衰减
     this.shakeAmp = Math.max(0, this.shakeAmp - dt * 2.2);
+    // 抛壳
+    this._updateCasings(dt);
   }
 }

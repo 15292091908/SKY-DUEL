@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1592';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1593';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,23 +10,23 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger,
-} from './state.js?v=1592';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX } from './config.js?v=1592';
-import { cleanName } from './net.js?v=1592';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1592';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1592';
+} from './state.js?v=1593';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX } from './config.js?v=1593';
+import { cleanName } from './net.js?v=1593';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1593';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1593';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, teamAliveCount, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit,
-} from './combat.js?v=1592';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1592';
-import { ledgerOf } from './combat.js?v=1592';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1592';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1592';
-import { clearKillcam } from './killcam.js?v=1592';
-import { renderScoreboard } from './scores.js?v=1592';
-import { rebuildWorld } from './scene3d.js?v=1592';
+} from './combat.js?v=1593';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1593';
+import { ledgerOf } from './combat.js?v=1593';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1593';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1593';
+import { clearKillcam } from './killcam.js?v=1593';
+import { renderScoreboard } from './scores.js?v=1593';
+import { rebuildWorld } from './scene3d.js?v=1593';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -48,10 +48,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1592';
-import { nextRound, applyRematch } from './match.js?v=1592';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1592';
-import { backToMenu } from './reset.js?v=1592';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1593';
+import { nextRound, applyRematch } from './match.js?v=1593';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1593';
+import { backToMenu } from './reset.js?v=1593';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -268,7 +268,7 @@ function allow(rid, key, max, winMs) {
 const _bltQ = [];
 const BLT_BATCH_MAX = 48;
 function enqueueBlt(o) {
-  _bltQ.push({ o: o.o, d: o.d, from: o.from, fid: o.fid, s: o.s, dm: o.dm, sl: o.sl, iv: o.iv });
+  _bltQ.push({ o: o.o, d: o.d, from: o.from, fid: o.fid, s: o.s, dm: o.dm, sl: o.sl, iv: o.iv, ck: o.ck });
   if (_bltQ.length > BLT_BATCH_MAX * 2) flushBlt();
 }
 export function flushBlt() {
@@ -291,6 +291,12 @@ function applyRemoteBullet(d) {
   const b = spawnBullet(o, dir, sp, 'foeVis', num(d.dm, 1, 40, BASE_DMG), num(d.sl, 0, 40, 0), cv);
   if (b) { b.fid = d.fid || 0; b.fFrom = d.from || null; }
   effects.muzzle(o);
+  /* v3.45：别人的机枪也要抛壳 —— 弹壳种类跟着子弹报文走（ck：1=高爆红壳 / 2=不抛）。
+     弹壳是纯视觉，不带任何判定，所以不需要单独报文，也不增加上行流量。 */
+  {
+    const ck = d.ck | 0;
+    if (ck !== 2) effects.casing(o, dir, ck === 1 ? 'he' : 'mg', cv);
+  }
   // 敌方开火（v3.14）：传世界坐标 + 弹丸合速度矢量 → 按声速延迟 + 多普勒音高
   audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) });
 }
@@ -322,11 +328,10 @@ export function onPeerEvent(peerId, d) {
       if (dir.lengthSq() < 1e-8) break;
       dir.normalize();
       const cv = inheritVec(d);
-      const b = spawnBullet(o, dir, sp, 'foeVis', dm, sl, cv);
-      // 记下归属（射手 + fid）：命中广播到达时各端据此移除对应弹道特效
-      if (b) { b.fid = d.fid || 0; b.fFrom = rid; }
-      netBroadcast({ t: 'blt', o: d.o, d: d.d, from: rid, fid: d.fid, s: sp, dm, sl, iv: d.iv });
-      effects.muzzle(o);
+      /* v3.45：本地重建走与客户端完全相同的 applyRemoteBullet —— 顺带把弹壳也抛出来
+         （以前房主这段是复制粘贴的另一份，加特效就得改两处）。 */
+      applyRemoteBullet({ o: d.o, d: d.d, s: sp, dm, sl, iv: d.iv, fid: d.fid, from: rid, ck: d.ck });
+      netBroadcast({ t: 'blt', o: d.o, d: d.d, from: rid, fid: d.fid, s: sp, dm, sl, iv: d.iv, ck: d.ck });
       // 他方开火声（v3.14.1）：用合速度算多普勒，与真实弹道一致
       audio.enemyShootAt(o, { x: dir.x * sp + (cv ? cv.x : 0), y: dir.y * sp + (cv ? cv.y : 0), z: dir.z * sp + (cv ? cv.z : 0) });
       break;

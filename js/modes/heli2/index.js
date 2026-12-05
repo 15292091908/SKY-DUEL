@@ -7,22 +7,22 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1592';
+import { scene, camera, effects, audio } from '../../core.js?v=1593';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
   planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
-} from '../../state.js?v=1592';
+} from '../../state.js?v=1593';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1592';
-import { showPart, setReticleVisible } from '../../hud.js?v=1592';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1592';
-import { HeliDuelBot } from './ai.js?v=1592';
-import { partDamageHeli2 } from '../../damage.js?v=1592';   // 全游戏部位倍率表（v3.32.9 合表）
-import { RIGS } from './maps/oilrig.js?v=1592';
-import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1592';   // v3.44 练习编成零件
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1592';
+} from '../../combat.js?v=1593';
+import { showPart, setReticleVisible } from '../../hud.js?v=1593';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1593';
+import { HeliDuelBot } from './ai.js?v=1593';
+import { partDamageHeli2 } from '../../damage.js?v=1593';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1593';
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1593';   // v3.44 练习编成零件
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1593';
 
 // ── 本模式参数 ──
 export const DUEL = {
@@ -105,6 +105,7 @@ export const MODE = {
   roundReset,
   sessionEnd,
   spawnPractice,
+  netEvent,                   // v3.45：联机抛弹巢（modeEvt 的 'drum'）
 };
 
 /* ================= 瞄准（复用 heli.js，多同步一次准星）================= */
@@ -147,6 +148,41 @@ function fireMachineGun(f, ctx) {
   }
 }
 
+/* ================= 弹巢抛壳（v3.45）=================
+   用户口径：直升机的双管霰弹**没有**单颗弹壳，而是一巢 6 发打完之后把整个弹巢抛下来。
+   本地立刻抛 + 联机走 modeEvt('drum')：房主收到后自己抛一次再转发给其余人（relay:1），
+   和坦克的炮击事件同一套通道（带 eid 去重、有限流保护）。 */
+let drumEidN = 0;
+const drumSeen = new Set();
+function dropDrum(origin, dir) {
+  effects.casing(origin, dir, 'drum', null);
+  if (mode === 'practice') return;
+  const eid = myPeerId + ':drum' + (++drumEidN);
+  drumSeen.add(eid);
+  const ev = {
+    t: 'modeEvt', k: 'drum', eid, from: myPeerId,
+    o: [+origin.x.toFixed(2), +origin.y.toFixed(2), +origin.z.toFixed(2)],
+    d: [+dir.x.toFixed(3), +dir.y.toFixed(3), +dir.z.toFixed(3)],
+  };
+  if (iAmHost) netBroadcast(ev);
+  else if (hostPeerId) netSendEventTo(hostPeerId, { ...ev, relay: 1 });
+}
+
+export function netEvent(d) {
+  if (!d || d.k !== 'drum') return;
+  if (d.from === myPeerId) return;                 // 自己抛的那一枚已经本地生成
+  if (d.eid) {
+    if (drumSeen.has(d.eid)) return;
+    drumSeen.add(d.eid);
+    if (drumSeen.size > 240) drumSeen.clear();
+  }
+  if (!Array.isArray(d.o) || !Array.isArray(d.d)) return;
+  const o = new THREE.Vector3().fromArray(d.o);
+  const dir = new THREE.Vector3().fromArray(d.d);
+  if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+  effects.casing(o, dir.normalize(), 'drum', null);
+}
+
 /* ---- 二号武器：双管霰弹 ----
    ★ 只能沿机身水平方向发射（用户口径：机翼固定，无法像机枪那样上下摆动）。
      dir 只随机身 yaw，不含 pitch —— 想打高/打低必须靠机体本身俯仰。 */
@@ -175,6 +211,7 @@ function fireShotgun(f, ctx) {
     const b = spawnBullet(origin, d, DUEL.shotSpeed, 'me', DUEL.shotDmg, 0, f.vel, 12);   // 霰弹弹丸穿深低
     if (!b) break;
     b.life = DUEL.shotLife;
+    b.casing = 2;   // v3.45：霰弹不抛单颗弹壳（8 颗弹丸共用一发，抛壳交给下面的弹巢）
     if (ctx.mode !== 'practice') {
       seq += 1; ctx.setMyFireSeq(seq);
       b.fid = seq; b.fFrom = myPeerId;
@@ -186,6 +223,8 @@ function fireShotgun(f, ctx) {
   if (ctx.audio) ctx.audio.shoot();
   effects.muzzle(origin, 1.1);
   effects.shake(DUEL.shotRecoil);
+  /* v3.45：弹巢里的最后一颗打出去 → 把整个弹巢抛下来（霰弹没有单颗弹壳） */
+  if (magAmmo <= 1) dropDrum(origin, _sDir);
   updateWeaponHud();
 }
 
@@ -206,6 +245,7 @@ export function botFire(botEnt, id, dist) {
   if (now < botSgT) return null;                     // 全局 1.4s 冷却（AI 之间也不会连喷）
   if (!botEnt.magPick('shot')) return false;
   if (!botEnt.magGate()) return false;
+  const _lastShell = (botEnt.mag.ammo <= 1);   // v3.45：这一发是不是弹巢最后一颗
   botEnt.magSpend();
   botSgT = now + 1400;
 
@@ -229,7 +269,9 @@ export function botFire(botEnt, id, dist) {
     if (!b) break;
     b.life = DUEL.shotLife;
     b.owner = botEnt.id || 'bot';   // v3.44：多台 AI 的霰弹各自归因
+    b.casing = 2;                   // v3.45：霰弹不抛单颗弹壳
   }
+  if (_lastShell) dropDrum(origin, _bSgFwd);
   effects.muzzle(origin, 1.1);
   audio.shoot();
   return { origin: origin.clone(), dir: _bSgFwd.clone() };

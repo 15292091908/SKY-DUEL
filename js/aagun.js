@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1592';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { ensureScopeSkin } from './hud.js?v=1593';   // 开镜外框皮肤（四台载具共用，v3.32.6）
 
 // 防空车：履带底盘 + 旋转炮塔 + 双管高射机枪（精细版）
 // 机头方向 -Z；turretYaw 控制炮塔水平旋转，turretPitch 控制枪管俯仰，bodyYaw 车体朝向

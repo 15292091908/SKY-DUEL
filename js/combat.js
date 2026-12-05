@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1592';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1593';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
@@ -9,26 +9,26 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch,
-} from './state.js?v=1592';
-import { playerMagSelect } from './magazine.js?v=1592';
+} from './state.js?v=1593';
+import { playerMagSelect } from './magazine.js?v=1593';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1592';
-import { effects, audio, scene } from './core.js?v=1592';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1592';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1592';
-import { forwardOf } from './plane.js?v=1592';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1592';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1592';
-import { showKillcam, clearKillcam } from './killcam.js?v=1592';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1592';
-import { nextRound } from './match.js?v=1592';
+} from './config.js?v=1593';
+import { effects, audio, scene } from './core.js?v=1593';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1593';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1593';
+import { forwardOf } from './plane.js?v=1593';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1593';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1593';
+import { showKillcam, clearKillcam } from './killcam.js?v=1593';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1593';
+import { nextRound } from './match.js?v=1593';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1592';
+import { deathPos, setFiring } from './loop.js?v=1593';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -67,6 +67,9 @@ export function bulletNetParams(shot) {
   // s = 纯枪口初速标量（不含载具速度），iv = 发射瞬间的载具速度矢量。
   // 接收端用 v(0) = dir·s + iv 重建出与射手端逐帧一致的唯一速度矢量。
   const p = { s: Math.round(b.muzzle || BULLET_MUZZLE), dm: Math.max(1, Math.round(b.dmg)), sl: Math.round(b.splashR || 0), fid: b.fid || 0 };
+  /* v3.45：抛壳种类只在"不是普通机枪壳"时才占位（省 6 字节/发）：
+       1 = 高爆红壳（飞机 aavs 的 2 号弹）、2 = 这一发不抛壳（直升机霰弹的 8 颗弹丸）。 */
+  if (b.casing) p.ck = b.casing;
   /* 载具速度（v3.18）：静止发射时为 0 → 报文不带这个字段。
      注意 b.iv 是**发射瞬间快照**，不随弹道衰减；衰减发生在 b.vel 上，两端各算各的但公式相同。 */
   if (b.iv && b.iv.lengthSq() > 0.04) p.iv = [Math.round(b.iv.x * 10) / 10, Math.round(b.iv.y * 10) / 10, Math.round(b.iv.z * 10) / 10];
@@ -105,6 +108,7 @@ export function spawnBullet(origin, dir, speed, src, dmg, splashR, carrier, pen0
   b.pen0 = pen0 || 26;                        // v3.28：部位装甲判定用的基准穿深（mm）
   // 复用防残留：弹池对象跨发复用，上一发的归属/编号/擦身标记必须清零（否则命中广播会销毁错误的弹道）
   b.fid = 0; b.fFrom = null; b._whiz = 0;
+  b.casing = 0;                               // v3.45：抛壳种类（0=普通机枪壳 / 1=高爆红壳 / 2=不抛）
   /* v3.32.8：`explosive` 也必须在这里清 —— 它是"这一发是不是高爆弹头"的命中提示标记
      （loop.js 据此决定要不要写「+爆炸」）。旧版只在 fireGun 里给高爆弹置 true、从不复位，
      于是打过一发高爆之后，这个池对象再被普通机炮复用时仍然是 true
@@ -183,6 +187,10 @@ export function fireGun(fighter, src, opts) {
      v3.32.8：两个方向都要写（spawnBullet 已经清成 false），避免池复用留下上一发的值。 */
   b.explosive = !!he;
   effects.muzzle(_gunPos, (opts && opts.muzzleScale) || 1);
+  /* v3.45：抛壳。高爆弹用同一颗弹壳、只是偏红（b.casing=1 也随报文发给远端）。
+     载具速度一起传进去，弹壳才会被气流带出弧线。 */
+  b.casing = he ? 1 : 0;
+  effects.casing(_gunPos, _fireDir, he ? 'he' : 'mg', b.iv);
   return { origin: _gunPos.clone(), dir: _fireDir.clone(), bullet: b, he };
 }
 // 机载火箭（v3.2 空战模式飞机 2 号武器）：机制/参数与防空车火箭完全相同，从机翼挂架发射
@@ -570,6 +578,8 @@ export function fireGunAAGun(ag, src) {
   // 高射机枪与机炮同属「子弹」：v3.14 一起提到枪口初速 880（原先 520）
   const b = spawnBullet(_agMuzzle, _agDir, BULLET_MUZZLE, src, AAGUN_DMG, 0, _agCarrier, 20);   // 高射机枪 20mm
   effects.muzzle(_agMuzzle);
+  /* v3.45：防空车与飞机共用同一种机枪弹壳 */
+  if (b) effects.casing(_agMuzzle, _agDir, 'mg', _agCarrier);
   return { origin: _agMuzzle.clone(), dir: _agDir.clone(), bullet: b };
 }
 

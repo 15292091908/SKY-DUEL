@@ -69,6 +69,14 @@ docs/
 | `planeWeaponName(w)` | 飞机武器显示名（aavs：`机炮-普通子弹` / `机炮-高爆子弹`），HUD 与切换提示共用 |
 | `heMag` / `heAmmo` | 高爆子弹的弹匣容量（默认 30，备弹 ∞，**玩家与 AI 共用**） / 历史字段（v3.34 起 AI 不再有独立备弹，`__heAmmo` 已删除） |
 | `tick(dt)` / `update(dt, ctx)` / `sessionEnd()` | 每帧全局逻辑 / 玩家操控时逻辑 / 退出清理 |
+| `netEvent(d)` | 本模式的自定义联机事件（`modeEvt` 通道，房主应用后 `relay` 转发；带 `eid` 去重） |
+
+> **v3.45 · 抛壳**：所有载具开火都要抛弹壳，统一走 `effects.casing(pos, dir, kind, iv)`：
+> `kind` = `'mg'`（飞机/防空车/直升机共用的机枪壳）/ `'he'`（飞机高爆子弹的红色壳）/
+> `'tank_ap'` / `'tank_heat'`（坦克大弹壳，两色区分）/ `'drum'`（直升机霰弹打空后整巢抛下）。
+> `iv` 传载具速度，弹壳才会被气流带走；落地/落海 1s 后自动回收，110m 外不生成（距离剔除）。
+> 联机时**不要单独发报文**：机枪/高爆靠子弹报文里的 `ck` 字段（`bulletNetParams` 自动带，
+> `applyRemoteBullet` 落到远端），坦克炮靠既有的 `shot` 事件，弹巢靠 `modeEvt('drum')`。
 
 > **v3.35 · 同枪管换弹**：共用一根枪管的 1/2 号（aavs 普通↔高爆、tank 穿甲↔燃烧）切换时**不换当前弹夹/炮膛**，
 > 只改"打空后装填什么"—— `planeWeapon` / `aagunWeapon` 是玩家的选择，`state.magLoaded` / `ent.tankLoaded`

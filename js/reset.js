@@ -13,19 +13,19 @@ import {
   mapLobbyTimerId, pickTimer, setHostPeerId, setIAmHost, setMode, setMyTeam, setMySlot,
   setKillCount, setSbRows, setPickPhase, setMyPickSide, setPickDealPending, setPickTimer,
   setMapLobbyTimerId, setLobbyPickedMap, setAimYaw, setAimPitch, setZoom, setFireT, setMyName,
-} from './state.js?v=1595';
-import { modeDef } from './mode.js?v=1595';
-import { clearUnits } from './units.js?v=1595';
-import { resetState } from './match.js?v=1595';
-import { rockets, bullets, resetKillLedger } from './combat.js?v=1595';
-import { resetNetState } from './netev.js?v=1595';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
-import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1595';
-import { hideAllPanels } from './lobby.js?v=1595';
-import { showMenuScene } from './scene3d.js?v=1595';
-import { stopMicSend } from './voice.js?v=1595';
-import { hideLiveStats } from './live.js?v=1595';   // F 实时战绩（v3.22）
-import { hidePlaneScope } from './plane.js?v=1595';    // 飞机机炮瞄准镜（v3.32.6）
-import { hideAAGunScope } from './aagun.js?v=1595';   // 防空车高炮指挥镜（v3.32.6）
+} from './state.js?v=1596';
+import { modeDef } from './mode.js?v=1596';
+import { clearUnits } from './units.js?v=1596';
+import { resetState } from './match.js?v=1596';
+import { rockets, bullets, resetKillLedger } from './combat.js?v=1596';
+import { resetNetState } from './netev.js?v=1596';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
+import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1596';
+import { hideAllPanels } from './lobby.js?v=1596';
+import { showMenuScene } from './scene3d.js?v=1596';
+import { stopMicSend } from './voice.js?v=1596';
+import { hideLiveStats } from './live.js?v=1596';   // F 实时战绩（v3.22）
+import { hidePlaneScope } from './plane.js?v=1596';    // 飞机机炮瞄准镜（v3.32.6）
+import { hideAAGunScope } from './aagun.js?v=1596';   // 防空车高炮指挥镜（v3.32.6）
 
 /* 回到主菜单。opts.silent = 不弹提示（调用方自己已经提示过） */
 export function backToMenu(opts) {

@@ -18,9 +18,9 @@
 
    调用方只需提供"自己是地面载具还是飞机"（容量不同：防空车机枪 300 / 飞机 100）。
 */
-import { modeField } from './mode.js?v=1595';
-import { HE_MAG } from './config.js?v=1595';
-import { magAmmo, magReload, magLoaded, magSwap, setMagAmmo, setMagReload, setMagLoaded, meIsAAGun, planeWeapon } from './state.js?v=1595';
+import { modeField } from './mode.js?v=1596';
+import { HE_MAG } from './config.js?v=1596';
+import { magAmmo, magReload, magLoaded, magSwap, setMagAmmo, setMagReload, setMagLoaded, meIsAAGun, planeWeapon } from './state.js?v=1596';
 
 /* 某个弹种的弹夹容量（与模式配置同一张表） */
 export function magCapOf(kind, isGround) {
@@ -65,14 +65,17 @@ export function magSelect(st, kind, isGround) {
     st.want = kind;
     return true;
   }
-  /* 不同枪管：存下刚离开那门的余弹，换用目标弹仓（并打断原枪管的换弹） */
-  st.stash[st.loaded] = st.ammo;
+  /* 不同枪管：把刚离开那门的**整仓状态（余弹 + 换弹进度）**存下，取目标那门的仓。
+     v3.48：换弹进度也要各自保存 —— 以前切走就 reload=0（等于白送一次"取消换弹"），
+     切回来又从满时长重新读条。现在两根管子各读各的条，来回切既不损失也不偷时间。 */
+  const cap = magCapOf(kind, isGround);
+  st.stash[st.loaded] = { a: st.ammo, r: st.reload };
   st.loaded = kind;
   st.want = kind;
   const keep = st.stash[kind];
-  const cap = magCapOf(kind, isGround);
-  st.ammo = keep !== undefined ? Math.min(keep, cap) : cap;
-  st.reload = 0;
+  if (keep === undefined) { st.ammo = cap; st.reload = 0; }
+  else if (typeof keep === 'number') { st.ammo = Math.min(keep, cap); st.reload = 0; }   // 兼容旧格式（纯数字余弹）
+  else { st.ammo = Math.min(Math.max(0, keep.a | 0), cap); st.reload = Math.max(0, keep.r || 0); }
   return true;
 }
 

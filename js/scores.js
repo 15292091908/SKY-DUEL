@@ -1,9 +1,9 @@
 // js/scores.js — 赛后战绩（v3.4 从 main.js 抽出）
 // 房主用权威击杀台账构建排名并广播，两端渲染同一张表；支持导出为等宽 txt。
-import { modeDef } from './mode.js?v=1595';
-import { roster, myPeerId, myName, myTeam, gamemode, killLedger, sbRows, setSbRows, STATE, mode } from './state.js?v=1595';
-import { $, menuToast } from './hud.js?v=1595';
-import { sideLabelOf } from './pick.js?v=1595';   // 阵营命名
+import { modeDef } from './mode.js?v=1596';
+import { roster, myPeerId, myName, myTeam, gamemode, killLedger, sbRows, setSbRows, STATE, mode } from './state.js?v=1596';
+import { $, menuToast } from './hud.js?v=1596';
+import { sideLabelOf } from './pick.js?v=1596';   // 阵营命名
 
 /* ================= 赛后战绩 =================
    房主用权威击杀台账构建排名并广播，两端渲染同一张表，可导出 txt。 */

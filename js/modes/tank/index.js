@@ -10,25 +10,25 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1595';
+import { scene, camera, effects, audio } from '../../core.js?v=1596';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1595';
+} from '../../state.js?v=1596';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1595';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1595';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1595';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1595';
-import { TankBot } from './ai.js?v=1595';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1595';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1595';   // 全游戏部位倍率表
+} from '../../combat.js?v=1596';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1596';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1596';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1596';
+import { TankBot } from './ai.js?v=1596';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1596';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1596';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1595';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1595';
+} from './maps/farm.js?v=1596';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1596';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -147,7 +147,8 @@ export const MODE = {
   zoomLabel: '观察窗',
   /* 切换武器的播报：只报弹种，不解释"备弹无限"这类规则（v3.22 精简 HUD 文案）。
      v3.35：炮管共用 —— 切换只决定"下一发装什么"，提示里说清楚。 */
-  weaponSwitchText: (w) => (w === 'rocket' ? '切换：燃烧弹（下一发）' : '切换：穿甲弹（下一发）'),
+  /* v3.48：一号二号都挂在同一根主炮上，名字直接写清「主炮-弹种」，避免和副武器混淆 */
+  weaponSwitchText: (w) => (w === 'rocket' ? '切换：主炮-燃烧弹（下一发）' : '切换：主炮-穿甲弹（下一发）'),
   hideWeaponHud: () => !!zoom,
 
   menu: {
@@ -585,6 +586,12 @@ export function ammoBlast(posArr, shooterId, excludeId) {
     if (ag.alive && id !== excludeId) hits.push({ id, pos: ag.aagun.group.position, me: false, ent: ag.ent });
   }
   for (const it of hits) {
+    /* v3.48：练习模式无友伤 —— 弹药架殉爆不波及队友（自己的自伤保留） */
+    if (mode === 'practice' && it.id !== shooterId) {
+      const _st = (shooterId === myPeerId) ? myTeam : (aaguns[shooterId] ? aaguns[shooterId].team : null);
+      const _vt = (it.id === myPeerId) ? myTeam : (aaguns[it.id] ? aaguns[it.id].team : null);
+      if (_st !== null && _st === _vt) continue;
+    }
     const d = it.pos.distanceTo(c);
     if (d > R) continue;
     /* 距离衰减：中心 62、8m ≈ 40、14m ≈ 22、边缘 6 —— 停在旁边的车会被一起带走 */
@@ -1252,7 +1259,7 @@ export function hud(ctx0) {
   if (!ent) return null;
   /* v3.23：武器条只报武器名，与其他模式完全一致。
      装填 / 过热状态改由左下角「弹药 0 / ∞」（换弹时数字变黄）与观察窗里的装填条表达。 */
-  const w = (ctx0 && ctx0.weapon === 'rocket') ? '🔥 燃烧弹' : '🎯 穿甲弹';
+  const w = (ctx0 && ctx0.weapon === 'rocket') ? '🔥 主炮-燃烧弹' : '🎯 主炮-穿甲弹';
   /* v3.30：装甲损伤常驻提示 —— 一炮瘫痪、本回合不恢复，玩家必须随时知道自己还能不能动 */
   let warn = '';
   if (ent.engOut) warn += '⚠ 发动机损毁 · ';

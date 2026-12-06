@@ -14,7 +14,8 @@
 //   · 相机跟"视角"而不是"炮塔"→ 机体追赶时画面不再被拽回（修复一抽一抽）
 //   · 所有角度差都做 ±π 归一 → 不会绕远路 / 下一回合原地狂转
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1593';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { ensureScopeSkin } from './hud.js?v=1595';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, wing, zCyl, rodGeo, ball, paintMat } from './modelkit.js?v=1595';
 
 export const HELI = {
   speedMax: 108, speedBack: -40,
@@ -54,22 +55,11 @@ export function wrapPi(a) {
    远景看着像浅蓝色塑料。旋翼/蒙皮这类大面积件必须粗糙。 */
 const std = (color, m = 0.25, r = 0.68, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, metalness: m, roughness: r }, extra || {}));
 
-const _UP = new THREE.Vector3(0, 1, 0);
-/* 两点之间摆一根圆柱：端点即几何端点，不用手算欧拉角（旧版靠 rx/rz 猜角度，
-   斜撑经常一端插进蒙皮、另一端浮在空中）。 */
-function rodMesh(geo, mat, p0, p1, parent) {
-  const m = new THREE.Mesh(geo, mat);
-  const a = new THREE.Vector3().fromArray(p0), b = new THREE.Vector3().fromArray(p1);
-  const d = new THREE.Vector3().subVectors(b, a);
-  const len = d.length();
-  m.position.copy(a).addScaledVector(d, 0.5);
-  m.quaternion.setFromUnitVectors(_UP, d.normalize());
-  m.scale.y = len;                     // 几何按 1m 长建，缩放到实际长度
-  return m;
-}
-
 /* =====================================================================
    MH-6 Little Bird（机头朝 -Z，全长 ≈ 8.7m，主旋翼直径 8.0m）
+   v3.46 重新建模：机身改「超椭圆截面放样」，旋翼 / 垂尾 / 平尾 / 桨叶走真实翼型，
+   蒙皮带接缝 + 铆钉贴图，零件按材质合批（74 个 Mesh → 约 12 个）。
+   ★ 所有对外坐标（弱点球 / 枪口 / 炮塔 / 旋翼盘 / 尾桨 / 滑橇 / 挂弹位）与旧版一致。
    ===================================================================== */
 export function buildHeli(color, opts) {
   const o = opts || {};
@@ -78,9 +68,12 @@ export function buildHeli(color, opts) {
   group.add(mesh);
 
   const team = new THREE.Color(color);
+  const hexOf = (c) => '#' + c.getHexString();
   const bodyColor = team.clone().lerp(new THREE.Color(0x1b2320), 0.62);   // 军绿/近黑
-  const body = std(bodyColor, 0.18, 0.62);
-  const bodyDark = std(bodyColor.clone().multiplyScalar(0.72), 0.2, 0.66);
+  const bodyHex = hexOf(bodyColor);
+  const darkHex = hexOf(bodyColor.clone().multiplyScalar(0.62));
+  const body = paintMat({ key: 'he' + bodyHex, base: bodyHex, size: 512, seed: 21, panels: [5, 4], grime: 0.45, scratch: 0.25, rough: 0.62, metalness: 0.2, lineAlpha: 0.42 });
+  const bodyDark = paintMat({ key: 'hed' + darkHex, base: darkHex, size: 256, seed: 22, panels: [4, 3], grime: 0.5, scratch: 0.25, rough: 0.66, metalness: 0.2 });
   const accent = std(team, 0.3, 0.5, { emissive: team.clone().multiplyScalar(0.16) });
   const metal = std(0x555d66, 0.72, 0.38);
   const tube = std(0x39424a, 0.28, 0.66);
@@ -90,197 +83,308 @@ export function buildHeli(color, opts) {
     color: 0x8fc4dd, metalness: 0.25, roughness: 0.06,
     transparent: true, opacity: 0.30, side: THREE.DoubleSide, depthWrite: false,
   });
+  const suit = std(0x2c3327, 0.05, 0.9);
+  const helmet = std(0x23282c, 0.2, 0.5);
 
-  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
-    (parent || mesh).add(m); return m;
+  const B = new Batch();
+
+  /* ---------- 1. 机身：超椭圆截面放样（机头 → 尾梁根部），略扁的"蛋形" ---------- */
+  const fusSec = [
+    { z: -3.05, w: 0.06, h: 0.06, y: -0.06, n: 2 },
+    { z: -2.90, w: 0.46, h: 0.44, y: -0.06, n: 2 },
+    { z: -2.62, w: 0.86, h: 0.82, y: -0.05, n: 2.1 },
+    { z: -2.20, w: 1.24, h: 1.22, y: -0.03, n: 2.2 },
+    { z: -1.65, w: 1.56, h: 1.58, y: -0.01, n: 2.3 },
+    { z: -1.05, w: 1.70, h: 1.78, y: 0.00, n: 2.35 },
+    { z: -0.45, w: 1.72, h: 1.84, y: 0.01, n: 2.35 },
+    { z: 0.05, w: 1.66, h: 1.80, y: 0.02, n: 2.35 },
+    { z: 0.55, w: 1.42, h: 1.58, y: 0.05, n: 2.3 },
+    { z: 0.95, w: 1.06, h: 1.22, y: 0.09, n: 2.25 },
+    { z: 1.25, w: 0.66, h: 0.80, y: 0.13, n: 2.2 },
+    { z: 1.45, w: 0.42, h: 0.50, y: 0.15, n: 2.1 },
+  ];
+  B.add(body, loft(fusSec, { segs: 28, uvU: 3, uvV: 4 }), null, 'keep');
+  // 机腹龙骨整流罩
+  B.add(bodyDark, loft([
+    { z: -1.90, w: 0.10, h: 0.06, y: -0.86, n: 2 },
+    { z: -1.30, w: 0.34, h: 0.16, y: -0.88, n: 2.4 },
+    { z: 0.10, w: 0.34, h: 0.16, y: -0.88, n: 2.4 },
+    { z: 0.90, w: 0.12, h: 0.08, y: -0.72, n: 2 },
+  ], { segs: 10, uvU: 1, uvV: 1 }), null, 'keep');
+
+  /* ---------- 2. 座舱：气泡风挡（放样穹顶）+ 贴合表面的框条 + 两名机组 ---------- */
+  const domeSec = [
+    { z: -2.86, w: 0.20, top: 0.02, bot: 0.0, y: 0.28, n: 2 },
+    { z: -2.60, w: 0.72, top: 0.26, bot: 0.0, y: 0.34, n: 2 },
+    { z: -2.15, w: 1.16, top: 0.56, bot: 0.0, y: 0.42, n: 2.1 },
+    { z: -1.60, w: 1.36, top: 0.74, bot: 0.0, y: 0.48, n: 2.2 },
+    { z: -1.05, w: 1.34, top: 0.72, bot: 0.0, y: 0.52, n: 2.2 },
+    { z: -0.62, w: 1.08, top: 0.50, bot: 0.0, y: 0.58, n: 2.1 },
+    { z: -0.40, w: 0.60, top: 0.16, bot: 0.0, y: 0.66, n: 2 },
+  ];
+  B.add(glass, loft(domeSec, { segs: 22, uvU: 1, uvV: 1, capStart: false, capEnd: false }), null, 'keep');
+  const domeAt = (z) => {
+    for (let i = 0; i < domeSec.length - 1; i++) {
+      const a = domeSec[i], b = domeSec[i + 1];
+      if (z >= a.z && z <= b.z) {
+        const k = (z - a.z) / (b.z - a.z);
+        return { w: a.w + (b.w - a.w) * k, top: a.top + (b.top - a.top) * k, y: a.y + (b.y - a.y) * k, n: a.n + (b.n - a.n) * k };
+      }
+    }
+    return domeSec[domeSec.length - 1];
   };
-  // 单位长（1m）圆柱，rodMesh 负责摆位 + 拉长
-  const rodGeo = (r0, r1, seg) => new THREE.CylinderGeometry(r0, r1, 1, seg || 8);
-  const rod = (p0, p1, r0, r1, mat, parent) => {
-    const m = rodMesh(rodGeo(r0, r1), mat, p0, p1);
-    (parent || mesh).add(m); return m;
-  };
-
-  /* ---------- 1. 机身：一条连续的旋成体（机头 → 尾梁根部） ----------
-     剖面 (半径, 轴向) 由机头 0 到 4.45；rotateX(90°) 映射到 +Z 后平移 -3.05
-     → 机头尖 z=-3.05，尾梁根部 z=1.40。半径峰值 0.945 在座舱后段，向后平顺收进尾梁。 */
-  const profile = [
-    [0.03, 0.00], [0.15, 0.09], [0.27, 0.22], [0.41, 0.40], [0.55, 0.61],
-    [0.68, 0.85], [0.79, 1.11], [0.87, 1.40], [0.92, 1.70], [0.945, 2.00],
-    [0.945, 2.26], [0.915, 2.50], [0.865, 2.72], [0.795, 2.94], [0.705, 3.14],
-    [0.605, 3.34], [0.505, 3.53], [0.405, 3.72], [0.325, 3.90], [0.265, 4.08],
-    [0.205, 4.24], [0.135, 4.38], [0.04, 4.45],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  const fusGeo = new THREE.LatheGeometry(profile, 30);
-  fusGeo.rotateX(Math.PI / 2);          // y → z（机头 -Z）
-  fusGeo.translate(0, 0, -3.05);
-  const fus = new THREE.Mesh(fusGeo, body);
-  fus.scale.x = 0.88;                   // 截面略扁：小鸟是"宽扁蛋形"，不是正圆
-  mesh.add(fus);
-
-  // 机腹龙骨：贴在最底下的一条窄整流罩（沿机身轴向，不切进蒙皮）
-  add(new THREE.CapsuleGeometry(0.15, 2.5, 4, 8), bodyDark, 0, -0.80, -0.30, Math.PI / 2, 0, 0).scale.y = 0.72;
-
-  /* ---------- 2. 座舱：气泡风挡 + 舱底沿 + 贴合表面的框条 ---------- */
-  // 气泡罩：上半球壳，底面落在机身背部 → 不与蒙皮打架
-  const domeGeo = new THREE.SphereGeometry(1, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5);
-  const dome = new THREE.Mesh(domeGeo, glass);
-  dome.position.set(0, 0.34, -1.74);
-  dome.scale.set(0.80, 0.80, 1.24);
-  mesh.add(dome);
-  // 舱底沿（椭圆环，压在玻璃与机身交界处）
-  const rim = add(new THREE.TorusGeometry(0.84, 0.032, 6, 30), dark, 0, 0.36, -1.74, Math.PI / 2, 0, 0);
-  rim.scale.set(1.0, 1.46, 1);
-  /* 框条：气泡座舱本来就没有几根框（MH-6 就是一块大玻璃）。
-     旧版在玻璃上"搭"了 5 根圆柱，杆子一半在玻璃里一半在空中，是最明显的穿模源；
-     现在只保留舱底沿这一圈，玻璃上不再有任何杆件。
-     （机头下颚窗也去掉了：那是第二个玻璃球，会在鼻子下方鼓出一块透明泡。） */
-
-  /* ---------- 3. 发动机舱 / 主减速器 / 排气 ---------- */
-  const deck = add(new THREE.CapsuleGeometry(0.34, 1.02, 5, 12), body, 0, 0.62, 0.28, Math.PI / 2, 0, 0);
-  deck.scale.set(1.0, 0.80, 1.0);                                              // 压扁：贴合机背的整流罩，不是圆罐
-  add(new THREE.BoxGeometry(0.58, 0.16, 0.54), metal, 0, 0.90, -0.36);          // 主减速器
-  // 排气：右侧向后上方，管口在罩子外侧（不再插进尾梁）
-  rod([0.30, 0.66, 0.66], [0.50, 0.80, 1.22], 0.15, 0.13, dark);
-  add(new THREE.TorusGeometry(0.14, 0.024, 5, 12), metal, 0.50, 0.80, 1.22, Math.PI / 2 - 0.34, 0, 0.22);
-  // 机身两侧队伍色识别条（贴在蒙皮外侧）
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.02, 0.05, 2.2), accent, s * 0.79, 0.14, -0.30);
-
-  /* ---------- 4. 尾梁 + 垂尾 + T 型平尾 + 尾桨 ----------
-     v3.28.4：整段尾段收进 tailBoom 组 —— 尾梁被打断时可以直接整段隐藏，
-     玩家一眼就能看出"尾巴没了"，而不是只看到机身莫名其妙地打转。 */
-  const tailBoom = new THREE.Group();
-  mesh.add(tailBoom);
-  rod([0, 0.16, 1.30], [0, 0.20, 5.72], 0.22, 0.125, body, tailBoom);
-  // 垂尾（后掠）
-  add(new THREE.BoxGeometry(0.09, 1.14, 0.50), body, 0, 0.76, 5.60, -0.18, 0, 0, tailBoom);
-  add(new THREE.BoxGeometry(0.08, 0.38, 0.30), accent, 0, 1.16, 5.76, -0.18, 0, 0, tailBoom);   // 顶帽（队伍色）
-  // T 型平尾：坐在垂尾顶端，两端带端板
-  add(new THREE.BoxGeometry(1.80, 0.05, 0.40), body, 0, 1.22, 5.56, -0.04, 0, 0, tailBoom);
-  for (const s of [-1, 1]) add(new THREE.BoxGeometry(0.08, 0.14, 0.26), dark, s * 0.90, 1.22, 5.56, 0, 0, 0, tailBoom);
-  // 尾撑斜杆（尾梁上表面 → 平尾）
-  rod([0, 0.30, 4.92], [0, 1.18, 5.52], 0.03, 0.03, tube, tailBoom);
-
-  // 尾桨（左侧）：桨毂 + 2 叶，扫掠面与垂尾留 0.06m 间隙
-  const tail = new THREE.Group(); tail.position.set(-0.28, 0.92, 5.62); tailBoom.add(tail);
-  add(new THREE.CylinderGeometry(0.09, 0.09, 0.16, 10), dark, 0, 0, 0, 0, 0, Math.PI / 2, tail);
-  for (let i = 0; i < 2; i++) {
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.62, 0.095), dark);
-    t.position.set(0, Math.sin(i * Math.PI) * 0.31, Math.cos(i * Math.PI) * 0.31);
-    t.rotation.x = i * Math.PI;
-    tail.add(t);
+  // 框条：风挡中梁 + 两道横框（沿穹顶截面取点连成弧管，贴在玻璃外 1cm）
+  for (const fz of [-2.30, -1.55, -0.80]) {
+    const s = domeAt(fz), ex = 2 / s.n;
+    const pts = [];
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * Math.PI;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      pts.push([Math.sign(ca) * Math.pow(Math.abs(ca), ex) * (s.w / 2 + 0.012), s.y + Math.pow(sa, ex) * (s.top + 0.012), fz]);
+    }
+    for (let i = 0; i < pts.length - 1; i++) B.add(dark, rodGeo(pts[i], pts[i + 1], 0.022, 0.022, 5));
+  }
+  // 风挡中梁（沿机身轴线的一道细梁）
+  for (let i = 0; i < domeSec.length - 1; i++) {
+    const a = domeSec[i], b = domeSec[i + 1];
+    B.add(dark, rodGeo([0, a.y + a.top + 0.012, a.z], [0, b.y + b.top + 0.012, b.z], 0.020, 0.020, 5));
+  }
+  // 舱底沿（玻璃与机身交界的一圈压条）
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < domeSec.length - 1; i++) {
+      const a = domeSec[i], b = domeSec[i + 1];
+      B.add(dark, rodGeo([s * a.w / 2, a.y + 0.01, a.z], [s * b.w / 2, b.y + 0.01, b.z], 0.028, 0.028, 5));
+    }
+  }
+  // 机组（左右各一）：座椅 + 躯干 + 头盔 + 护目镜
+  for (const s of [-1, 1]) {
+    B.add(dark, new THREE.BoxGeometry(0.46, 0.62, 0.10), tf([s * 0.36, 0.34, -1.02], [0.10, 0, 0]));
+    B.add(suit, new THREE.BoxGeometry(0.42, 0.40, 0.26), tf([s * 0.36, 0.26, -1.26], [0.08, 0, 0]));
+    B.add(helmet, ball(0.155, 12, 9), tf([s * 0.36, 0.60, -1.24], [0, 0, 0], [1, 0.95, 1.05]));
+    B.add(dark, new THREE.BoxGeometry(0.21, 0.07, 0.05), tf([s * 0.36, 0.60, -1.39]));
+  }
+  // 仪表板罩（风挡下方）
+  B.add(bodyDark, loft([
+    { z: -2.55, w: 0.70, top: 0.06, bot: 0.0, y: 0.40, n: 2.4 },
+    { z: -2.25, w: 1.00, top: 0.14, bot: 0.0, y: 0.50, n: 2.4 },
+    { z: -2.05, w: 1.00, top: 0.10, bot: 0.0, y: 0.54, n: 2.4 },
+  ], { segs: 12, uvU: 1, uvV: 1, capStart: false, capEnd: false }), null, 'keep');
+  // 舱门框（机身两侧的暗色门缝）
+  for (const s of [-1, 1]) {
+    B.add(dark, rodGeo([s * 0.845, 0.48, -1.95], [s * 0.845, -0.55, -1.95], 0.014, 0.014, 4));
+    B.add(dark, rodGeo([s * 0.86, 0.50, -0.85], [s * 0.86, -0.62, -0.85], 0.014, 0.014, 4));
   }
 
-  /* ---------- 5. 滑橇起落架：橇管 + 前后各两根斜撑（端点精确相连） ---------- */
+  /* ---------- 3. 发动机舱 / 主减速器 / 排气 ---------- */
+  B.add(body, loft([
+    { z: -0.55, w: 0.50, top: 0.10, bot: 0.0, y: 0.78, n: 2.4 },
+    { z: -0.20, w: 0.84, top: 0.30, bot: 0.0, y: 0.80, n: 2.6 },
+    { z: 0.55, w: 0.92, top: 0.36, bot: 0.0, y: 0.74, n: 2.6 },
+    { z: 1.10, w: 0.70, top: 0.28, bot: 0.0, y: 0.60, n: 2.5 },
+    { z: 1.42, w: 0.36, top: 0.14, bot: 0.0, y: 0.46, n: 2.3 },
+  ], { segs: 16, uvU: 2, uvV: 2 }), null, 'keep');
+  // 主减速器（旋翼桅杆基座）
+  B.add(metal, new THREE.BoxGeometry(0.52, 0.16, 0.52), tf([0, 1.06, -0.52]));
+  B.add(dark, new THREE.CylinderGeometry(0.20, 0.26, 0.14, 12), tf([0, 1.14, -0.52]));
+  // 进气格栅（发动机舱两侧）
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 4; i++) B.add(dark, new THREE.BoxGeometry(0.02, 0.05, 0.34), tf([s * 0.47, 0.86 + i * 0.05, 0.20]));
+  }
+  // 排气：右侧向后上方
+  B.add(dark, rodGeo([0.30, 0.86, 0.70], [0.52, 0.98, 1.26], 0.15, 0.13, 10));
+  B.add(metal, new THREE.TorusGeometry(0.135, 0.024, 6, 14), tf([0.52, 0.98, 1.26], [Math.PI / 2 - 0.30, 0, 0.22]));
+  // 机身两侧队伍色识别条（贴在蒙皮外侧）
+  for (const s of [-1, 1]) B.add(accent, new THREE.BoxGeometry(0.02, 0.06, 2.2), tf([s * 0.865, 0.10, -0.90]));
+
+  /* ---------- 4. 尾梁 + 垂尾 + T 型平尾 + 尾桨（整段挂在 tailBoom 组） ---------- */
+  const tailBoom = new THREE.Group();
+  mesh.add(tailBoom);
+  const TB = new Batch();
+  TB.add(body, loft([
+    { z: 1.30, w: 0.44, h: 0.50, y: 0.15, n: 2.1 },
+    { z: 2.20, w: 0.36, h: 0.40, y: 0.17, n: 2.1 },
+    { z: 3.60, w: 0.28, h: 0.31, y: 0.19, n: 2.1 },
+    { z: 5.00, w: 0.22, h: 0.24, y: 0.20, n: 2.0 },
+    { z: 5.72, w: 0.16, h: 0.18, y: 0.20, n: 2.0 },
+  ], { segs: 14, uvU: 2, uvV: 3 }), null, 'keep');
+  // 尾梁上的传动轴整流罩
+  TB.add(bodyDark, loft([
+    { z: 1.40, w: 0.14, top: 0.05, bot: 0.0, y: 0.40, n: 2 },
+    { z: 3.00, w: 0.12, top: 0.04, bot: 0.0, y: 0.36, n: 2 },
+    { z: 5.20, w: 0.09, top: 0.03, bot: 0.0, y: 0.32, n: 2 },
+  ], { segs: 8, uvU: 1, uvV: 1, capStart: false, capEnd: false }), null, 'keep');
+  // 垂尾（翼型，后掠）+ 顶帽（队伍色）
+  TB.add(body, wing([
+    { x: 0, y: 0.18, z: 5.22, c: 0.62, t: 0.12 },
+    { x: 0, y: 0.62, z: 5.36, c: 0.52, t: 0.11 },
+    { x: 0, y: 1.06, z: 5.52, c: 0.42, t: 0.10 },
+    { x: 0, y: 1.34, z: 5.66, c: 0.30, t: 0.09 },
+  ], { K: 6, vertical: true, uvU: 1, uvV: 1 }), null, 'keep');
+  TB.add(accent, wing([
+    { x: 0, y: 1.34, z: 5.66, c: 0.30, t: 0.09 },
+    { x: 0, y: 1.48, z: 5.76, c: 0.20, t: 0.09 },
+  ], { K: 6, vertical: true, uvU: 1, uvV: 1 }), null, 'keep');
+  // T 型平尾（翼型）+ 两端端板
+  const hStab = [
+    { x: 0, y: 1.22, z: 5.40, c: 0.42, t: 0.10 },
+    { x: 0.55, y: 1.22, z: 5.44, c: 0.38, t: 0.10 },
+    { x: 0.92, y: 1.22, z: 5.48, c: 0.33, t: 0.09 },
+  ];
+  TB.add(body, wing(hStab, { K: 6, uvU: 1, uvV: 1 }), null, 'keep');
+  TB.add(body, wing(hStab.map((s) => Object.assign({}, s, { x: -s.x })), { K: 6, uvU: 1, uvV: 1 }), null, 'keep');
+  for (const s of [-1, 1]) TB.add(dark, new THREE.BoxGeometry(0.05, 0.16, 0.30), tf([s * 0.95, 1.22, 5.64]));
+  // 尾撑斜杆 + 尾橇
+  TB.add(tube, rodGeo([0, 0.32, 4.90], [0, 1.18, 5.52], 0.026, 0.026, 6));
+  TB.add(tube, rodGeo([0, 0.14, 5.55], [0, -0.18, 5.86], 0.022, 0.022, 6));
+  // 尾桨减速器
+  TB.add(metal, new THREE.CylinderGeometry(0.11, 0.13, 0.22, 10), tf([-0.16, 0.92, 5.62], [0, 0, Math.PI / 2]));
+  TB.build(tailBoom, { name: 'heli-tail' });
+
+  // 尾桨（左侧）：桨毂 + 2 叶（翼型），绕 X 轴转
+  const tail = new THREE.Group(); tail.position.set(-0.28, 0.92, 5.62); tailBoom.add(tail);
+  const TR = new Batch();
+  TR.add(dark, new THREE.CylinderGeometry(0.07, 0.07, 0.14, 10), tf([0, 0, 0], [0, 0, Math.PI / 2]));
+  const tBlade = wing([
+    { x: 0.06, y: 0, z: -0.045, c: 0.09, t: 0.14 },
+    { x: 0.30, y: 0, z: -0.055, c: 0.11, t: 0.12 },
+    { x: 0.62, y: 0, z: -0.040, c: 0.08, t: 0.12 },
+  ], { K: 5, camber: 0.03, uvU: 1, uvV: 1 });
+  tBlade.rotateX(0.35);
+  tBlade.rotateZ(Math.PI / 2);          // 展向 X → Y
+  for (let i = 0; i < 2; i++) TR.add(dark, tBlade, tf([0, 0, 0], [i * Math.PI, 0, 0]));
+  TR.build(tail, { name: 'heli-tailrotor' });
+
+  /* ---------- 5. 滑橇起落架：橇管 + 前后各两根斜撑 + 横管 + 踏板 ---------- */
   const SKID_Y = -1.26, SKID_X = 0.78;
   for (const sx of [-1, 1]) {
     const x = sx * SKID_X;
-    // 橇管：主体 + 前段上翘 + 尾端上翘
-    rod([x, SKID_Y, -1.05], [x, SKID_Y + 0.06, 1.10], 0.052, 0.052, tube);
-    rod([x, SKID_Y + 0.06, -1.05], [x, SKID_Y + 0.34, -1.72], 0.05, 0.05, tube);
-    rod([x, SKID_Y + 0.06, 1.10], [x, SKID_Y + 0.30, 1.58], 0.048, 0.048, tube);
-    // 斜撑：橇管 → 机身下侧（两个端点都在实体表面，无穿插）
-    rod([x, SKID_Y, -0.60], [sx * 0.42, -0.78, -0.60], 0.042, 0.042, tube);
-    rod([x, SKID_Y, 0.82], [sx * 0.42, -0.76, 0.82], 0.042, 0.042, tube);
-    // 橇管端头防滑垫
-    add(new THREE.BoxGeometry(0.10, 0.04, 0.16), rubber, x, SKID_Y - 0.02, -1.70);
+    B.add(tube, rodGeo([x, SKID_Y, -1.05], [x, SKID_Y + 0.06, 1.10], 0.052, 0.052, 8));
+    B.add(tube, rodGeo([x, SKID_Y + 0.06, -1.05], [x, SKID_Y + 0.34, -1.72], 0.05, 0.05, 8));
+    B.add(tube, rodGeo([x, SKID_Y + 0.06, 1.10], [x, SKID_Y + 0.30, 1.58], 0.048, 0.048, 8));
+    B.add(tube, rodGeo([x, SKID_Y, -0.60], [sx * 0.42, -0.80, -0.60], 0.042, 0.042, 8));
+    B.add(tube, rodGeo([x, SKID_Y, 0.82], [sx * 0.42, -0.78, 0.82], 0.042, 0.042, 8));
+    B.add(rubber, new THREE.BoxGeometry(0.10, 0.04, 0.16), tf([x, SKID_Y - 0.02, -1.70]));
+    B.add(rubber, new THREE.BoxGeometry(0.10, 0.04, 0.16), tf([x, SKID_Y + 0.02, 1.10]));
+    // 踏板（橇管与机身之间的小踏板）
+    B.add(dark, new THREE.BoxGeometry(0.22, 0.03, 0.34), tf([sx * 0.66, -1.02, -0.10]));
+    B.add(tube, rodGeo([sx * 0.66, -1.02, -0.10], [sx * 0.60, -0.86, -0.10], 0.02, 0.02, 6));
   }
-  // 横向连接管（两根，接在橇管与斜撑交点上方）
-  rod([-SKID_X, SKID_Y, -0.60], [SKID_X, SKID_Y, -0.60], 0.038, 0.038, tube);
-  rod([-SKID_X, SKID_Y, 0.82], [SKID_X, SKID_Y, 0.82], 0.038, 0.038, tube);
+  B.add(tube, rodGeo([-SKID_X, SKID_Y, -0.60], [SKID_X, SKID_Y, -0.60], 0.038, 0.038, 8));
+  B.add(tube, rodGeo([-SKID_X, SKID_Y, 0.82], [SKID_X, SKID_Y, 0.82], 0.038, 0.038, 8));
 
   /* ---------- 6. MH-6 外挂长凳（特种部队侧座）：挂架 + 座板 + 靠背 ---------- */
   if (o.benches !== false) {
     for (const s of [-1, 1]) {
-      // 座板：贴着机腹外沿的窄条（离蒙皮 0.02m），不是整块大平板
-      add(new THREE.BoxGeometry(0.34, 0.05, 1.05), bodyDark, s * 0.99, -0.60, -0.62);
-      // 靠背：竖直板 + 两道斜撑连到机身
-      add(new THREE.BoxGeometry(0.04, 0.26, 1.05), bodyDark, s * 1.14, -0.46, -0.62);
-      rod([s * 1.13, -0.34, -1.05], [s * 0.72, -0.28, -1.05], 0.02, 0.02, metal);
-      rod([s * 1.13, -0.34, -0.20], [s * 0.72, -0.28, -0.20], 0.02, 0.02, metal);
-      // 座板 → 机腹的两根吊杆
-      rod([s * 0.98, -0.58, -1.02], [s * 0.66, -0.82, -1.02], 0.022, 0.022, metal);
-      rod([s * 0.98, -0.58, -0.22], [s * 0.66, -0.82, -0.22], 0.022, 0.022, metal);
+      B.add(bodyDark, new THREE.BoxGeometry(0.34, 0.05, 1.05), tf([s * 0.99, -0.60, -0.62]));
+      B.add(bodyDark, new THREE.BoxGeometry(0.04, 0.26, 1.05), tf([s * 1.14, -0.46, -0.62]));
+      B.add(metal, rodGeo([s * 1.13, -0.34, -1.05], [s * 0.72, -0.28, -1.05], 0.02, 0.02, 6));
+      B.add(metal, rodGeo([s * 1.13, -0.34, -0.20], [s * 0.72, -0.28, -0.20], 0.02, 0.02, 6));
+      B.add(metal, rodGeo([s * 0.98, -0.58, -1.02], [s * 0.66, -0.82, -1.02], 0.022, 0.022, 6));
+      B.add(metal, rodGeo([s * 0.98, -0.58, -0.22], [s * 0.66, -0.82, -0.22], 0.022, 0.022, 6));
+      // 挂弹架（makeHeli 会把航弹挂在 (±1.18, -0.56, 0.45)）
+      B.add(metal, rodGeo([s * 0.78, -0.44, 0.45], [s * 1.10, -0.50, 0.45], 0.03, 0.03, 6));
+      B.add(dark, new THREE.BoxGeometry(0.10, 0.05, 0.34), tf([s * 1.16, -0.49, 0.45]));
     }
   }
 
-  /* ---------- 7. 主旋翼：桅杆 + 桨毂 + 5 叶 + 桨盘 ---------- */
-  add(new THREE.CylinderGeometry(0.09, 0.12, 0.64, 10), metal, 0, 1.26, -0.52);
-  add(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 10), dark, 0, 1.58, -0.52);
+  /* ---------- 7. 主旋翼：桅杆 + 倾斜盘 + 桨毂 + 5 叶（翼型）+ 桨盘 ---------- */
+  B.add(metal, new THREE.CylinderGeometry(0.075, 0.10, 0.62, 10), tf([0, 1.34, -0.52]));
+  B.add(dark, new THREE.CylinderGeometry(0.20, 0.20, 0.05, 14), tf([0, 1.30, -0.52]));       // 倾斜盘
+  for (let i = 0; i < 5; i++) {                                                                // 变距拉杆
+    const a = (i * Math.PI * 2) / 5;
+    B.add(metal, rodGeo([Math.sin(a) * 0.20, 1.30, -0.52 + Math.cos(a) * 0.20], [Math.sin(a) * 0.26, 1.60, -0.52 + Math.cos(a) * 0.26], 0.012, 0.012, 5));
+  }
   const prop = new THREE.Group(); prop.position.set(0, 1.62, -0.52); mesh.add(prop);
-  add(new THREE.CylinderGeometry(0.14, 0.16, 0.18, 10), dark, 0, 0, 0, 0, 0, 0, prop);
+  const RB = new Batch();
+  RB.add(dark, new THREE.CylinderGeometry(0.15, 0.17, 0.18, 12), tf([0, 0, 0]));
+  RB.add(metal, new THREE.CylinderGeometry(0.09, 0.09, 0.26, 10), tf([0, 0.02, 0]));
+  const mBlade = wing([
+    { x: 0.30, y: 0, z: -0.11, c: 0.20, t: 0.14 },
+    { x: 0.90, y: 0, z: -0.14, c: 0.27, t: 0.12 },
+    { x: 2.20, y: 0, z: -0.14, c: 0.27, t: 0.11 },
+    { x: 3.40, y: 0, z: -0.13, c: 0.26, t: 0.10 },
+    { x: 3.92, y: 0, z: -0.11, c: 0.22, t: 0.09 },
+  ], { K: 6, camber: 0.03, uvU: 1, uvV: 3 });
+  mBlade.rotateX(0.10);                    // 桨叶安装角
   for (let i = 0; i < 5; i++) {
     const a = (i * Math.PI * 2) / 5;
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.06, 0.32), metal);
-    grip.position.set(Math.sin(a) * 0.24, 0, Math.cos(a) * 0.24);
-    grip.rotation.y = a; prop.add(grip);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.038, 3.64), dark);
-    blade.position.set(Math.sin(a) * 2.16, 0, Math.cos(a) * 2.16);
-    blade.rotation.y = a;
-    blade.rotation.x = 0.018;            // 轻微锥度
-    prop.add(blade);
-    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.042, 0.18), accent);
-    tip.position.set(Math.sin(a) * 3.92, 0, Math.cos(a) * 3.92);
-    tip.rotation.y = a;
-    prop.add(tip);
+    const dx = Math.cos(a), dz = -Math.sin(a);      // 桨叶展向（几何体沿 +X，绕 Y 转 a）
+    RB.add(dark, mBlade, tf([0, 0, 0], [0, a, 0]));
+    // 桨叶夹头 + 桨尖（队伍色）
+    RB.add(metal, new THREE.BoxGeometry(0.34, 0.07, 0.12), tf([dx * 0.24, 0, dz * 0.24], [0, a, 0]));
+    RB.add(accent, new THREE.BoxGeometry(0.16, 0.045, 0.20), tf([dx * 3.88, 0, dz * 3.88], [0, a, 0]));
   }
+  RB.build(prop, { name: 'heli-rotor' });
   // 旋翼盘（极淡，告诉玩家桨叶范围）
   const tipRing = new THREE.Mesh(
     new THREE.CylinderGeometry(3.92, 3.92, 0.012, 40, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xbcd2e4, transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false }));
   prop.add(tipRing);
 
-  /* ---------- 8. 光电球 / 天线 / 航行灯 ---------- */
-  add(new THREE.SphereGeometry(0.115, 12, 10), dark, 0, -0.06, -2.94);         // 机头光电球
-  add(new THREE.CylinderGeometry(0.011, 0.008, 0.54, 5), metal, 0, 0.60, 2.24, 0.26, 0, 0);   // 鞭状天线
+  /* ---------- 8. 光电球 / 天线 / 航行灯 / 割线器 ---------- */
+  B.add(dark, ball(0.115, 14, 10), tf([0, -0.06, -2.94]));                 // 机头光电球
+  B.add(metal, new THREE.CylinderGeometry(0.05, 0.05, 0.03, 10), tf([0, -0.06, -3.045], [Math.PI / 2, 0, 0]));
+  B.add(metal, new THREE.CylinderGeometry(0.011, 0.008, 0.54, 5), tf([0, 0.60, 2.24], [0.26, 0, 0]));   // 鞭状天线
+  B.add(dark, new THREE.BoxGeometry(0.03, 0.34, 0.10), tf([0, 1.16, -1.90], [-0.5, 0, 0]));               // 割线器
   const lampR = new THREE.MeshStandardMaterial({ color: 0x8a1f1f, emissive: 0xff2a2a, emissiveIntensity: 2.0 });
   const lampG = new THREE.MeshStandardMaterial({ color: 0x1f7a3a, emissive: 0x2aff5a, emissiveIntensity: 2.0 });
   const lampW = new THREE.MeshStandardMaterial({ color: 0xcfd8e0, emissive: 0xfff2c8, emissiveIntensity: 1.5 });
-  add(new THREE.SphereGeometry(0.042, 8, 6), lampR, -0.74, 0.06, -2.26);
-  add(new THREE.SphereGeometry(0.042, 8, 6), lampG, 0.74, 0.06, -2.26);
-  add(new THREE.SphereGeometry(0.038, 8, 6), lampW, 0, 0.32, 5.94);
+  const lampB = new THREE.MeshStandardMaterial({ color: 0x8a1f1f, emissive: 0xff3a2a, emissiveIntensity: 2.2 });
+  B.add(lampR, ball(0.042, 8, 6), tf([-0.76, 0.06, -2.26]));
+  B.add(lampG, ball(0.042, 8, 6), tf([0.76, 0.06, -2.26]));
+  B.add(lampW, ball(0.038, 8, 6), tf([0, 0.32, 5.94]));
+  B.add(lampB, ball(0.045, 8, 6), tf([0, 1.14, 0.95]));                    // 防撞灯（尾梁上方）
 
   /* ---------- 9. 机腹炮塔：挂架 + 转座 + 机炮 ----------
-     ★ 旧版把炮舱放在 y=-0.62，机身半径 0.95 → 整个炮舱埋在蒙皮里，只能看到一截枪管"长"出来。
-     新版：挂架吊在机腹下方（y=-0.86 → -1.06），转座在 y=-1.08，枪管轴 y=-1.14，
+     挂架吊在机腹下方（y=-0.86 → -1.06），转座在 y=-1.08，枪管轴 y=-1.13，
      两侧滑橇（y=-1.26 / x=±0.78）之内，扫掠范围与滑橇、蒙皮都不相交。 */
   const mgPod = new THREE.Group(); mgPod.position.set(0, -1.08, -1.42); mesh.add(mgPod);
-  // 挂架（不随炮塔转：固定吊挂，视觉上把炮舱"挂"在机腹）
-  rod([0, -0.80, -1.42], [0, -1.06, -1.42], 0.09, 0.09, metal);
-  add(new THREE.CylinderGeometry(0.125, 0.125, 0.10, 10), metal, 0, 0, 0, 0, 0, 0, mgPod);   // 转座
-  add(new THREE.BoxGeometry(0.32, 0.26, 0.58), bodyDark, 0, -0.06, -0.22, 0, 0, 0, mgPod);  // 炮舱
-  add(new THREE.SphereGeometry(0.15, 12, 9), dark, 0, -0.05, -0.52, 0, 0, 0, mgPod);        // 球形耳轴
-  // 枪管护套 + 枪管（都在炮舱前方，轴线 y 稳定在 -0.05）
-  add(new THREE.CylinderGeometry(0.058, 0.048, 0.26, 8), metal, 0, -0.05, -0.66, Math.PI / 2, 0, 0, mgPod);
-  add(new THREE.CylinderGeometry(0.036, 0.036, 0.74, 8), dark, 0, -0.05, -1.10, Math.PI / 2, 0, 0, mgPod);
-  add(new THREE.CylinderGeometry(0.050, 0.042, 0.11, 8), metal, 0, -0.05, -1.46, Math.PI / 2, 0, 0, mgPod);
-  // 供弹盒（挂在炮舱侧面，不进入机身）
-  add(new THREE.BoxGeometry(0.09, 0.24, 0.30), metal, 0.20, -0.02, -0.16, 0, 0, 0, mgPod);
+  B.add(metal, rodGeo([0, -0.84, -1.42], [0, -1.06, -1.42], 0.09, 0.09, 10));       // 挂架（不随炮塔转）
+  const MB = new Batch();
+  MB.add(metal, new THREE.CylinderGeometry(0.125, 0.125, 0.10, 12), tf([0, 0, 0]));  // 转座
+  MB.add(bodyDark, new THREE.BoxGeometry(0.32, 0.26, 0.58), tf([0, -0.06, -0.22]));  // 炮舱
+  MB.add(dark, ball(0.15, 14, 10), tf([0, -0.05, -0.52]));                           // 球形耳轴
+  // 转管机炮：护套 + 6 根枪管 + 枪口盘
+  MB.add(metal, new THREE.CylinderGeometry(0.085, 0.075, 0.26, 10), tf([0, -0.05, -0.66], [Math.PI / 2, 0, 0]));
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    MB.add(dark, zCyl(-1.46, -0.76, 0.016, 0.016, 6), tf([Math.sin(a) * 0.045, -0.05 + Math.cos(a) * 0.045, 0]));
+  }
+  MB.add(metal, new THREE.CylinderGeometry(0.070, 0.070, 0.04, 10), tf([0, -0.05, -1.18], [Math.PI / 2, 0, 0]));
+  MB.add(metal, new THREE.CylinderGeometry(0.062, 0.062, 0.05, 10), tf([0, -0.05, -1.45], [Math.PI / 2, 0, 0]));
+  MB.add(metal, new THREE.BoxGeometry(0.09, 0.24, 0.30), tf([0.20, -0.02, -0.16]));  // 供弹盒
+  MB.add(dark, rodGeo([0.20, 0.06, -0.30], [0.10, 0.10, -0.52], 0.03, 0.03, 6));     // 弹链
+  MB.build(mgPod, { name: 'heli-gun' });
   // 枪口节点（world 用；子弹/枪口焰从这里出）
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, -0.05, -1.54); mgPod.add(muzzle);
 
-  /* ---------- 10. 霰弹吊舱（新模式专用：机身两侧各一具双管） ----------
-     挂在机腹外扩挂梁上（x=±1.02），与滑橇（x=±0.78）、长凳（x=±0.99）错开高度：
-     吊舱 y=-0.64，长凳座板 y=-0.60 但 z 段不同（吊舱 z=-0.55 处机身半径更大），
-     实测两件不重叠；挂梁端点落在蒙皮外 0.02m。 */
+  /* ---------- 10. 霰弹吊舱（新模式专用：机身两侧各一具双管） ---------- */
   const shotPods = [];
   if (o.shotgun) {
     for (const s of [-1, 1]) {
       const pod = new THREE.Group();
       pod.position.set(s * 1.02, -0.66, -0.50);
       mesh.add(pod);
-      rod([s * 0.62, -0.52, -0.50], [s * 0.88, -0.64, -0.50], 0.045, 0.045, metal);
-      add(new THREE.BoxGeometry(0.28, 0.24, 0.80), bodyDark, 0, 0, -0.04, 0, 0, 0, pod);
-      add(new THREE.CylinderGeometry(0.034, 0.034, 0.74, 8), dark, s * 0.06, -0.03, -0.70, Math.PI / 2, 0, 0, pod);
-      add(new THREE.CylinderGeometry(0.028, 0.028, 0.74, 8), dark, s * 0.06, 0.05, -0.70, Math.PI / 2, 0, 0, pod);
+      B.add(metal, rodGeo([s * 0.62, -0.52, -0.50], [s * 0.88, -0.64, -0.50], 0.045, 0.045, 8));
+      const SB = new Batch();
+      SB.add(bodyDark, loft([
+        { z: -0.42, w: 0.26, h: 0.24, n: 2.6 },
+        { z: -0.30, w: 0.30, h: 0.28, n: 2.8 },
+        { z: 0.30, w: 0.30, h: 0.28, n: 2.8 },
+        { z: 0.44, w: 0.20, h: 0.20, n: 2.4 },
+      ], { segs: 12, uvU: 1, uvV: 1 }), null, 'keep');
+      SB.add(dark, zCyl(-1.06, -0.36, 0.034, 0.034, 8), tf([s * 0.06, -0.03, 0]));
+      SB.add(dark, zCyl(-1.06, -0.36, 0.028, 0.028, 8), tf([s * 0.06, 0.05, 0]));
+      SB.add(metal, new THREE.BoxGeometry(0.14, 0.20, 0.05), tf([s * 0.06, 0.01, -0.44]));
+      SB.build(pod, { name: 'heli-shotpod' });
       const tip = new THREE.Object3D();
       tip.position.set(s * 0.05, 0.015, -0.98);
       pod.add(tip);
       shotPods.push(tip);
     }
   }
+
+  B.build(mesh, { name: 'heli-body' });
 
   /* ---------- 弱点（局部坐标，判定球比模型略大一点，便于命中） ----------
      v3.31：判定球只负责几何；伤害倍率由 heli / heli2 模式文件夹的 damage.js 决定

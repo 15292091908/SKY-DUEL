@@ -2,10 +2,10 @@
 /* 死亡观战：联机 + 已开局 + 我死亡 + 比赛未结束 → 轨道环绕存活单位（优先队友），
    鼠标增量=环视 / 滚轮=距离 / 左键=切换目标；目标阵亡自动换人；复活/终局自动退出。
    多人状态栏：两队队员血量，死亡变灰。 */
-import { planes, aaguns, myTeam, me, meAAGun, meIsAAGun, mode, STATE, botNames, practiceSize } from './state.js?v=1593';
-import { rosterPanel, rosterMineUnits, rosterFoeUnits } from './hud.js?v=1593';
-import { AAGUN_HP } from './config.js?v=1593';
-import { modeField } from './mode.js?v=1593';
+import { planes, aaguns, myTeam, me, meAAGun, meIsAAGun, mode, STATE, botNames, practiceSize } from './state.js?v=1595';
+import { rosterPanel, rosterMineUnits, rosterFoeUnits } from './hud.js?v=1595';
+import { AAGUN_HP } from './config.js?v=1595';
+import { modeField } from './mode.js?v=1595';
 
 // 观战状态：模块先于 main.js 求值 → 天然避开输入监听器的 TDZ（原 main.js 顶部声明已迁移至此）
 export const spec = { active: false, killcam: false, yaw: 0.6, pitch: 0.32, dist: 30, targetId: null };
@@ -57,6 +57,7 @@ export function specUpdateActive() {
   const on = (mode === 'net' || mode === 'practice') && STATE.started && !STATE.matchEnded && dead && (!dm || !!kc);
   if (on && !spec.active) {
     spec.active = true;
+    document.body.classList.add('spectating');   // v3.46：收掉自机 HUD（准星/血条/武器条）
     spec.killcam = dm;
     spec.targetId = dm ? ((kc && kc.by) || null) : null;
     if (!dm) {
@@ -70,6 +71,7 @@ export function specUpdateActive() {
     }
   } else if (!on && spec.active) {
     spec.active = false; spec.killcam = false;
+    document.body.classList.remove('spectating');
     if (specLabel) specLabel.style.display = 'none';
     spec.targetId = null;
   }

@@ -8,7 +8,7 @@
 //       不做淡出、不做删除（质量守恒）。
 // 其它：草垛（可撞散）、木栅栏（可撞断）、麦田（冲击后倒伏）、稻草人、树、土路。
 import * as THREE from 'three';
-import { setupSun } from '../../../world/common.js?v=1593';
+import { setupSun, makeDetailTexture, prng } from '../../../world/common.js?v=1595';
 
 /* ================= 地形 ================= */
 export const FARM_SIZE = 900;
@@ -625,7 +625,7 @@ function buildRock(x, z, s) {
 
 /* ================= 地形网格 ================= */
 function buildGround() {
-  const seg = 150;
+  const seg = 300;   // v3.46：150 -> 300。地形高度函数没变，只是顶点色过渡更细腻（原来一格 12m，糊成色块）
   const geo = new THREE.PlaneGeometry(FARM_SIZE * 2, FARM_SIZE * 2, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -666,7 +666,14 @@ function buildGround() {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0 });
+  /* v3.46：叠一层可平铺的草地细节（接近白的灰度 albedo × 顶点色 + 法线），地面不再是糊开的色块。
+     高度函数 / 顶点色 / 碰撞都没动；弹坑照旧只改 position / color。 */
+  const det = makeDetailTexture(33, 0.9), tiles = (FARM_SIZE * 2) / 7;
+  det.map.repeat.set(tiles, tiles); det.normalMap.repeat.set(tiles, tiles);
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.97, metalness: 0,
+    map: det.map, normalMap: det.normalMap, normalScale: new THREE.Vector2(0.9, 0.9),
+  });
   groundMesh = new THREE.Mesh(geo, mat);
   groundMesh.receiveShadow = true;
   rootRef.add(groundMesh);
@@ -1127,7 +1134,7 @@ function buildFarm(root, colliders, dynamic, sunDir, quality) {
   fires.length = 0; craters.length = 0;
   PROPS.length = 0; uid = 0; wheat = null; debris = null; farmT = 0;
 
-  root.add(new THREE.HemisphereLight(0xdfeaff, 0x55663f, 0.95));
+  root.add(new THREE.HemisphereLight(0xdfeaff, 0x6e7a58, 1.5));   // 背光面靠它托底，太低会在 ACES 下压成死黑
   root.add(setupSun(sunDir, {
     color: 0xfff2d8, intensity: 2.15, dist: 1200,
     shadows: quality && quality.shadows, mapSize: quality ? quality.shadowSize : 0, half: 700,
@@ -1159,6 +1166,36 @@ function buildFarm(root, colliders, dynamic, sunDir, quality) {
 
   // 远处的风车（地标，不参与碰撞）
   buildWindmill(root, -560, -60);
+
+  buildHorizon(root);     // v3.46：地平线上的一圈远山（在出界半径之外，不需要碰撞）
+}
+
+/* ================= v3.46：远景 =================
+   战场外（出界半径 900 之外）原来是空的，地平线是一条生硬的直线。这里在外圈铺一圈草地带，
+   再放一串起伏的远山（1050~1750m），全在玩法范围外：不参与碰撞，也不依赖 Math.random。 */
+function buildHorizon(root) {
+  const rnd = prng(5150);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x78945a, roughness: 1 });   // 尽量贴近战场地表的颜色，减少接缝
+  const plain = new THREE.Mesh(new THREE.RingGeometry(FARM_SIZE - 12, 3400, 64), groundMat);
+  plain.rotation.x = -Math.PI / 2; plain.position.y = -0.35;
+  root.add(plain);
+  const hillGeo = new THREE.SphereGeometry(1, 28, 14);
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x5d7a42, roughness: 1 });
+  const farMat = new THREE.MeshStandardMaterial({ color: 0x6a8a5a, roughness: 1 });
+  const N = 34;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.12;
+    const far = rnd() < 0.4;
+    const d = far ? 1500 + rnd() * 320 : 1260 + rnd() * 220;
+    const h = far ? 110 + rnd() * 120 : 34 + rnd() * 52;
+    const w = Math.min(h * (4.5 + rnd() * 3.5), (d - 1010) * 0.6);   // 山脚不伸进出界半径 900
+    const m = new THREE.Mesh(hillGeo, far ? farMat : hillMat);
+    m.position.set(Math.cos(a) * d, -h * 0.36, Math.sin(a) * d);
+    m.scale.set(w, h, w * (0.7 + rnd() * 0.6));
+    m.rotation.y = rnd() * Math.PI;
+    m.receiveShadow = false; m.castShadow = false;
+    root.add(m);
+  }
 }
 
 function buildWindmill(root, x, z) {
@@ -1186,9 +1223,13 @@ export const MAP = {
   id: 'farm',
   name: '乡村',
   desc: '麦田 · 农舍 · 起伏丘陵',
-  sky: { top: 0x2a6cb8, horizon: 0xdfe9dc, elevation: 42, azimuth: 205 },
+  sky: {
+    top: 0x2666b4, mid: 0x7ab0da, horizon: 0xe2ead8,
+    elevation: 40, azimuth: 205,
+    sunTint: 0xffefcf, cloudColor: 0xfffdf6, cloudShade: 0xb4bfc8, clouds: 0.46,
+  },
   background: 0xa9c6dc,
-  fog: [0xd7e2d6, 820, 2400],
+  fog: [0xd4e0d2, 880, 2900],
   bounds: { warn: 820, hurt: 900, ceiling: 520 },
   /* 两队各 5 个出生点（坦克对决双方都是地面载具）。
      南侧红队 z≈+330，北侧蓝队 z≈-330，相距 660m —— 开局不在直射距离内，

@@ -126,6 +126,13 @@
   #lsTable .lsBarOuter{width:62px;height:6px;border-radius:3px;background:rgba(30,60,110,.16);
     overflow:hidden;display:inline-block;vertical-align:middle}
   #lsTable .lsBarFill{display:block;height:100%;width:100%}
+  /* v3.46：5v5 = 10 行，标准行高会顶满 78vh → 紧凑模式（行高/字号各收一档） */
+  #liveStats.dense{padding:10px 14px 8px}
+  #liveStats.dense .lsSelf{margin-top:6px}
+  #liveStats.dense #lsTable{margin-top:6px;font-size:12px}
+  #liveStats.dense #lsTable th{font-size:10px}
+  #liveStats.dense #lsTable th,#liveStats.dense #lsTable td{padding:3px 5px}
+  #liveStats.dense #lsTable .lsBarOuter{width:52px;height:5px}
   .lsFoot{margin-top:8px;text-align:center;font-size:11px;letter-spacing:2px;color:#8aa6c4}
 
   /* 多人状态栏（两队队员血量，死亡变灰）+ 击杀 —— v3.22 移入 F 战绩面板，不再钉左上角 */
@@ -677,6 +684,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1593"></script>
+<script type="module" src="../js/main.js?v=1595"></script>
 </body>
 </html>

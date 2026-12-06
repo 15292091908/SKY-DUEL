@@ -9,7 +9,7 @@
     之后是 'bot2'、'bot3'…（**不是** bot1，保持「bot = 第一个」的语义不破）。
 */
 import * as THREE from 'three';
-import { planes, aaguns, botNames } from './state.js?v=1593';
+import { planes, aaguns, botNames } from './state.js?v=1595';
 
 /* ★ 全局自增：两队都要造 AI，用「每队各自从 0 数」会在 3v3 里撞 id
    （友军 'bot' 刚建好就被敌军 'bot' 覆盖 → 友机变成孤儿网格漂在原点，
@@ -46,11 +46,12 @@ export function addBotGround(id, aagun, ent, team, slot, hp, bot) {
   return aaguns[id];
 }
 
-/* 人机显示名：己方 = 僚机 N，敌方 = 敌机 N。
-   击杀播报、观战条、赛后战绩都靠它（否则 3v3 里全是「练习对手」）。 */
+/* 人机显示名：己方 = 练习队友N，敌方 = 练习对手N（v3.46 按用户口径统一用词）。
+   击杀播报、观战条、赛后战绩都靠它。
+   ★ 不要再用「僚机 / 敌机」——坦克与防空车模式里没有"机"，跨模式用词不当。 */
 export function nameBot(id, team, myTeam, index) {
   const mine = (team === myTeam);
-  botNames[id] = (mine ? '僚机 ' : '敌机 ') + (index + 1);
+  botNames[id] = (mine ? '练习队友' : '练习对手') + (index + 1);
 }
 
 /* 队伍编号列表：本队 & 敌方（用于给每个 slot 造单位） */

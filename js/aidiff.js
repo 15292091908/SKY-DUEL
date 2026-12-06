@@ -58,6 +58,26 @@ export function applyBotDifficulty(bot, key) {
   bot.aiLv = aiLevel(key);
 }
 
+/* 练习模式里的「友军加成」（v3.46）
+   用户反馈 3v3/5v5 里己方 AI 明显比对面弱：直升机突袭打不过防空车、直升机对决被对面压着打，
+   每次都要玩家收尾。两边其实是同一套 AI，差距来自**几何与集火**（见 loop.js 的按槽位分散目标）
+   以及"AI 不会像人一样找机会"。
+   这里给己方 AI 一层不改变难度的能力补偿：更准一点、出手更快一点、更会规避 ——
+   敌人仍按玩家选的难度走，所以挑战性不变，只是僚机不再白给。
+   实现上返回一个新的 aiLv 对象（不改动共享的 AI_LEVELS 表）。 */
+const ALLY_BIAS = { swayMul: 0.97, fireMul: 0.97, turnMul: 1.02, dotDelta: 0.001, evadeMul: 1.03, aimTickMul: 0.97, mistake: 0.9, reactMul: 0.97 };
+export function applyAllyBias(bot) {
+  if (!bot || !bot.aiLv) return;
+  const L = bot.aiLv;
+  const out = Object.assign({}, L);
+  for (const k in ALLY_BIAS) {
+    /* dotDelta 是"对准阈值偏移"（加性），其余都是乘性 —— 且这两个系数自己就是"越小越好"，
+       乘上 <1 的偏置正好变强，不需要取倒数。 */
+    out[k] = (k === 'dotDelta') ? (L[k] || 0) + ALLY_BIAS[k] : (L[k] === undefined ? ALLY_BIAS[k] : L[k] * ALLY_BIAS[k]);
+  }
+  bot.aiLv = out;
+}
+
 /* 取系数（AI 内部统一走这里，避免到处写 `bot.aiLv ? bot.aiLv.x : 1`） */
 export function lv(bot, field, dflt) {
   const L = bot && bot.aiLv;

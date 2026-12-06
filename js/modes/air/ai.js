@@ -1,4 +1,4 @@
-import { Bot } from '../../ai.js?v=1593';
+import { Bot } from '../../ai.js?v=1595';
 
 /* 空战对决 AI：喷气机狗斗。
    直接用基类的「攻击 → 脱离 → 再进入」战术（见 js/ai.js 的 Bot.tactics）。

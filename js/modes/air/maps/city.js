@@ -1,6 +1,6 @@
 // js/modes/air/maps/city.js — 现代都市地图（曼哈顿风格：密集楼群 + 河流 + 高架 + 郊区带 + 公园）
 import * as THREE from 'three';
-import { rand, nearSpawn, setupSun, makeBuildingTexture, makeRoadTexture, makeTreeFactory } from '../../../world/common.js?v=1593';
+import { rand, nearSpawn, setupSun, makeBuildingTexture, makeRoadTexture, makeTreeFactory, makeOcean, makeGroundTexture } from '../../../world/common.js?v=1595';
 
 // 地铁"M"标牌贴图：蓝底白 M
 function makeMetroSign() {
@@ -20,7 +20,7 @@ function makeMetroSign() {
 }
 
 function buildCity(root, colliders, dynamic, glowTex, sunDir, quality) {
-  root.add(new THREE.HemisphereLight(0xcfe4ff, 0x4a5548, 0.65));
+  root.add(new THREE.HemisphereLight(0xcfe4ff, 0x7a8478, 1.35));   // 楼体的背光面靠它托底
   root.add(setupSun(sunDir, {
     color: 0xfff2dd, intensity: 2.4, dist: 2400,
     shadows: quality && quality.shadows, mapSize: quality ? quality.shadowSize : 0, half: 1750
@@ -28,6 +28,19 @@ function buildCity(root, colliders, dynamic, glowTex, sunDir, quality) {
 
   const RIVER_Z = 600, RIVER_HALF = 28;           // 穿城运河（东西向）
   const inRiver = (x, z, pad) => Math.abs(z - RIVER_Z) < RIVER_HALF + pad;
+
+  /* v3.46：环绕城市的水面 + 穿城运河，都换成动态水面着色器（每帧由 world.update 写 time）。
+     ★ 这两处替换的都是「1 个材质 → 1 个材质」，对象数不变，不会挪动后面的随机布局。 */
+  const oceanHarbor = makeOcean({
+    sunDir, sunTint: 0xfff2dd,
+    deep: 0x0c3a52, shallow: 0x2a6f88, horizon: 0xd2e9f8, top: 0x2266cc, waveScale: 1.0,
+  });
+  dynamic.waters.push(oceanHarbor);
+  const riverMat = makeOcean({
+    sunDir, sunTint: 0xfff2dd,
+    deep: 0x1c4a52, shallow: 0x3a7a80, horizon: 0xd2e9f8, top: 0x2266cc, waveScale: 0.45,
+  });
+  dynamic.waters.push(riverMat);
 
   // 城岛地面（街区基底色）
   const ground = new THREE.Mesh(
@@ -40,7 +53,7 @@ function buildCity(root, colliders, dynamic, glowTex, sunDir, quality) {
   // 水域环绕（曼哈顿是岛；PBR 低粗糙度反射天空）
   const water = new THREE.Mesh(
     new THREE.RingGeometry(2050, 4200, 64),
-    new THREE.MeshStandardMaterial({ color: 0x1a3a4a, roughness: 0.2, metalness: 0.05, envMapIntensity: 0.8 })
+    oceanHarbor          // v3.46：动态海面（仍是 1 个材质，随机消耗不变）
   );
   water.rotation.x = -Math.PI / 2;
   water.position.y = -1.5;
@@ -49,7 +62,7 @@ function buildCity(root, colliders, dynamic, glowTex, sunDir, quality) {
   // ===== 穿城运河：水面 + 两岸堤岸（高度分层防 z-fighting：地面0 < 水0.12 < 路0.4） =====
   const riverW = new THREE.Mesh(
     new THREE.BoxGeometry(4100, 0.24, RIVER_HALF * 2),
-    new THREE.MeshStandardMaterial({ color: 0x2e6a86, roughness: 0.12, metalness: 0.05, envMapIntensity: 1.0 })
+    riverMat             // v3.46：流动的河面（同样是 1 个材质）
   );
   riverW.position.set(0, 0.12, RIVER_Z);
   root.add(riverW);
@@ -146,7 +159,7 @@ function buildCity(root, colliders, dynamic, glowTex, sunDir, quality) {
     new THREE.MeshStandardMaterial({ map: makeBuildingTexture('#b8aa94', '#3a3f45', '#9a8d78'), roughness: 0.85 }),
     new THREE.MeshStandardMaterial({ map: makeBuildingTexture('#9a8f85', '#2e3d4c', '#7d746a'), roughness: 0.8 }),
     new THREE.MeshStandardMaterial({ map: makeBuildingTexture('#a8b2bc', '#26384a', '#848e98'), roughness: 0.7, metalness: 0.15 }),
-    new THREE.MeshStandardMaterial({ map: makeBuildingTexture('#3c5468', '#1f3244', '#2e4254'), roughness: 0.25, metalness: 0.55 })   // 玻璃幕墙塔
+    new THREE.MeshStandardMaterial({ map: makeBuildingTexture('#7f9ab0', '#527592', '#64788a'), roughness: 0.25, metalness: 0.55 })   // 玻璃幕墙塔
   ];
   const matDark = new THREE.MeshStandardMaterial({ color: 0x2a3138, metalness: 0.6, roughness: 0.45 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x5c6168, roughness: 0.9 });
@@ -412,15 +425,29 @@ function buildCity(root, colliders, dynamic, glowTex, sunDir, quality) {
     ltop += spH;
     colliders.push({ s: 1, x: lx, z: lz, hx: lw / 2, hz: ld / 2, h: ltop });
   }
+
+  /* ================= v3.46 观感收尾 =================
+     ★ 放在函数最后（所有随机抽取都已结束）：给人行道 / 中央公园铺上带法线的可平铺贴图。
+       只往已有材质上挂贴图，不新建网格、不动任何碰撞体。 */
+  const paveTex = makeGroundTexture('concrete', 5), parkTex = makeGroundTexture('grass', 11);
+  const tile = (t, rx, ry) => { const c = t.clone(); c.needsUpdate = true; c.repeat.set(rx, ry); return c; };
+  paveMat.map = tile(paveTex.map, 30, 30); paveMat.normalMap = tile(paveTex.normalMap, 30, 30);
+  paveMat.normalScale.set(0.9, 0.9); paveMat.color.set(0xffffff); paveMat.needsUpdate = true;
+  parkMat.map = tile(parkTex.map, 40, 55); parkMat.normalMap = tile(parkTex.normalMap, 40, 55);
+  parkMat.normalScale.set(1.0, 1.0); parkMat.color.set(0xffffff); parkMat.needsUpdate = true;
 }
 
 export const MAP = {
   id: 'city',
   name: '现代都市',
   desc: '摩天楼群 · 穿城运河',
-  sky: { top: 0x2266cc, horizon: 0xd2e9f8, elevation: 48, azimuth: 200 },
+  sky: {
+    top: 0x1f60c4, mid: 0x6aa6e2, horizon: 0xd2e9f8,
+    elevation: 50, azimuth: 200,
+    sunTint: 0xfff2dd, cloudColor: 0xffffff, cloudShade: 0xaab8c6, clouds: 0.45,
+  },
   background: 0x87b5d9,
-  fog: [0xa9c6de, 1200, 4400],
+  fog: [0xb2cde2, 1300, 4600],
   bounds: { warn: 1700, hurt: 2100, ceiling: 780 },
   aaSpawns: null,
   build(root, colliders, dynamic, ctx) {

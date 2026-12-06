@@ -1,165 +1,204 @@
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1593';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { ensureScopeSkin } from './hud.js?v=1595';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, profile, cbox, zCyl, rodGeo, ball, wheelX, beltGeo, trackLoop, paintMat, stdMat, trackMaps } from './modelkit.js?v=1595';
 
-// 防空车：履带底盘 + 旋转炮塔 + 双管高射机枪（精细版）
+// 防空车：履带底盘 + 旋转炮塔 + 双管高射机枪（v3.46 重做）
 // 机头方向 -Z；turretYaw 控制炮塔水平旋转，turretPitch 控制枪管俯仰，bodyYaw 车体朝向
+// ★ 判定几何（弱点球 / 枪口 / 火箭巢口 / 炮塔枢轴）与旧版完全一致，只换外观。
 export function buildAAGun(color) {
   const group = new THREE.Group();   // 位置（地面）+ 车体朝向（bodyYaw）
-  const matBody = new THREE.MeshStandardMaterial({ color, metalness: 0.35, roughness: 0.55, envMapIntensity: 0.85 });
-  const matArmor = new THREE.MeshStandardMaterial({ color: 0x3d4a3a, metalness: 0.3, roughness: 0.65, envMapIntensity: 0.85 });  // 装甲绿
-  const matDark = new THREE.MeshStandardMaterial({ color: 0x2a2f35, metalness: 0.5, roughness: 0.55 });
-  const matTrack = new THREE.MeshStandardMaterial({ color: 0x1a1d20, roughness: 0.95 });
-  const matTire = new THREE.MeshStandardMaterial({ color: 0x33363b, roughness: 0.9 });
+  const team = new THREE.Color(color);
+  const hexOf = (c) => '#' + c.getHexString();
+  const baseHex = hexOf(team);
+  const armorHex = hexOf(team.clone().lerp(new THREE.Color(0x3d4a3a), 0.55));
+  const darkHex = hexOf(team.clone().multiplyScalar(0.42));
 
-  // ===== 车体 =====
-  // 底盘
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.85, 4.9), matBody);
-  hull.position.y = 1.0;
-  group.add(hull);
-  // 上层结构
-  const upper = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.75, 4.0), matBody);
-  upper.position.y = 1.8;
-  group.add(upper);
-  // 前倾斜甲板
-  const glacis = new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.1, 0.22), matBody);
-  glacis.position.set(0, 1.5, -2.45);
-  glacis.rotation.x = 0.62;
-  group.add(glacis);
-  // 侧裙板
-  const skirtGeo = new THREE.BoxGeometry(0.16, 0.72, 4.7);
-  const skL = new THREE.Mesh(skirtGeo, matArmor); skL.position.set(-1.86, 1.15, 0); group.add(skL);
-  const skR = new THREE.Mesh(skirtGeo, matArmor); skR.position.set(1.86, 1.15, 0); group.add(skR);
+  const mBody = paintMat({ key: 'ag' + baseHex, base: baseHex, size: 512, seed: 31, panels: [4, 4], grime: 0.55, scratch: 0.35, rough: 0.62, metalness: 0.3, lineAlpha: 0.5, mottle: 0.34, mottleColor: armorHex });
+  const mArmor = paintMat({ key: 'aga' + armorHex, base: armorHex, size: 256, seed: 32, panels: [3, 3], grime: 0.6, scratch: 0.4, rough: 0.68, metalness: 0.28 });
+  const mDark = stdMat(0x2a2f35, 0.5, 0.55);
+  const mSteel = stdMat(0x5a6068, 0.75, 0.4);
+  const mBlack = stdMat(0x16191c, 0.3, 0.7);
+  const tm = trackMaps();
+  const mTrack = new THREE.MeshStandardMaterial({ map: tm.map, normalMap: tm.normalMap, roughness: 0.82, metalness: 0.35, side: THREE.DoubleSide });
+  const mRubber = stdMat(0x23262a, 0.1, 0.92);
+  const mLamp = new THREE.MeshStandardMaterial({ color: 0xd8dde2, emissive: 0xfff0c0, emissiveIntensity: 0.9 });
+
+  const B = new Batch();
+  const UV = 2.6;
+
+  // ===== 车体：侧视轮廓拉伸（下船体 + 上层结构），棱边倒角 =====
+  B.add(mBody, profile([
+    [-2.20, 0.60], [2.45, 0.60], [2.45, 1.52], [-2.46, 1.52], [-2.46, 1.08],
+  ], 3.30, 0.05), null, UV);
+  B.add(mBody, profile([
+    [-2.36, 1.50], [2.32, 1.50], [2.32, 1.82], [1.92, 2.18], [-1.32, 2.18], [-2.36, 1.64],
+  ], 2.90, 0.05), null, UV);
+  // 首上甲板附加装甲块（3 块）
+  for (let i = -1; i <= 1; i++) {
+    B.add(mArmor, cbox(0.86, 0.10, 1.06, 0.03), tf([i * 0.94, 1.90, -1.86], [0.48, 0, 0]));
+  }
+  // 发动机格栅（后甲板）
+  for (let i = 0; i < 5; i++) B.add(mBlack, new THREE.BoxGeometry(1.9, 0.03, 0.07), tf([0, 2.19, 0.90 + i * 0.16]));
+  // 挡泥板（盖住履带上支，带前后斜边）
+  for (const s of [-1, 1]) {
+    B.add(mBody, profile([
+      [-2.78, 1.26], [-2.56, 1.56], [2.58, 1.56], [2.78, 1.34], [2.74, 1.28], [2.54, 1.49], [-2.52, 1.49], [-2.72, 1.21],
+    ], 1.12, 0.02), tf([s * 1.95, 0, 0]), UV);
+    // 侧裙板（4 段装甲板）
+    for (let i = 0; i < 4; i++) {
+      B.add(mArmor, cbox(0.09, 0.56, 1.12, 0.025), tf([s * 2.54, 1.18, -1.72 + i * 1.16]));
+    }
+    // 裙板挂点
+    for (let i = 0; i < 5; i++) B.add(mSteel, new THREE.BoxGeometry(0.06, 0.08, 0.14), tf([s * 2.50, 1.48, -2.30 + i * 1.16]));
+  }
+  // 车体前部备用履带板（战地储备件）
+  for (let i = 0; i < 3; i++) {
+    B.add(mTrack, new THREE.BoxGeometry(0.5, 0.1, 0.42), tf([-0.62 + i * 0.62, 1.70, -2.30], [0.48, 0, 0]), 'keep');
+  }
+  // 车灯 + 护罩
+  for (const s of [-1, 1]) {
+    B.add(mSteel, zCyl(-2.44, -2.30, 0.13, 0.15, 10), tf([s * 1.10, 1.34, 0]));
+    B.add(mLamp, new THREE.CircleGeometry(0.11, 10), tf([s * 1.10, 1.34, -2.445], [0, Math.PI, 0]));
+  }
+  // 牵引钩（前后）
+  for (const s of [-1, 1]) {
+    B.add(mSteel, new THREE.TorusGeometry(0.10, 0.03, 6, 10), tf([s * 0.95, 0.92, -2.48], [0, Math.PI / 2, 0]));
+    B.add(mSteel, new THREE.TorusGeometry(0.10, 0.03, 6, 10), tf([s * 0.95, 0.92, 2.50], [0, Math.PI / 2, 0]));
+  }
+  // 车尾：备用油桶 ×2 + 拖钩 + 工具（铁锹 / 撬棍）
+  for (const s of [-1, 1]) {
+    B.add(mArmor, new THREE.CylinderGeometry(0.17, 0.17, 0.52, 10), tf([s * 0.62, 1.90, 2.44], [0, 0, Math.PI / 2]));
+    B.add(mSteel, new THREE.CylinderGeometry(0.175, 0.175, 0.04, 10), tf([s * 0.62, 1.90, 2.44], [0, 0, Math.PI / 2]));
+  }
+  B.add(mDark, new THREE.BoxGeometry(0.5, 0.18, 0.3), tf([0, 0.80, 2.60]));
+  B.add(mSteel, rodGeo([-1.30, 1.60, 2.40], [-1.30, 1.60, 0.90], 0.025, 0.025, 6));
+  B.add(mSteel, new THREE.BoxGeometry(0.22, 0.03, 0.30), tf([-1.30, 1.60, 0.78]));
+  B.add(mSteel, rodGeo([1.30, 1.60, 2.40], [1.30, 1.60, 1.10], 0.022, 0.022, 6));
 
   // ===== 履带 + 负重轮 =====
-  const trackGeo = new THREE.BoxGeometry(1.05, 0.85, 5.1);
-  const tL = new THREE.Mesh(trackGeo, matTrack); tL.position.set(-1.95, 0.72, 0); group.add(tL);
-  const tR = new THREE.Mesh(trackGeo, matTrack); tR.position.set(1.95, 0.72, 0); group.add(tR);
-  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 10);
-  wheelGeo.rotateZ(Math.PI / 2);
-  for (let i = 0; i < 5; i++) {
-    const wz = -1.85 + i * 0.92;
-    const wL = new THREE.Mesh(wheelGeo, matTire); wL.position.set(-1.95, 0.42, wz); group.add(wL);
-    const wR = new THREE.Mesh(wheelGeo, matTire); wR.position.set(1.95, 0.42, wz); group.add(wR);
+  const TR = { zF: -2.13, zR: 2.13, yC: 0.70, r: 0.42, yB: 0.03 };
+  const loop = trackLoop(TR);
+  for (const s of [-1, 1]) {
+    const tx = s * 1.95;
+    B.add(mTrack, beltGeo(loop, 1.02, 0.62), tf([tx, 0, 0]), 'keep');
+    // 履带内侧的深色填充（比负重轮窄，挡住镂空但不遮住轮子）
+    B.add(mBlack, new THREE.BoxGeometry(0.16, 0.86, 4.1), tf([tx, 0.62, 0]));
+    // 负重轮 ×5（胶圈 + 轮毂 + 轮轴盖）
+    for (let i = 0; i < 5; i++) {
+      const wz = -1.85 + i * 0.92;
+      B.add(mRubber, wheelX(0.40, 0.30, 16), tf([tx, 0.45, wz]));
+      B.add(mSteel, wheelX(0.27, 0.34, 12), tf([tx, 0.45, wz]));
+      B.add(mDark, wheelX(0.10, 0.40, 8), tf([tx, 0.45, wz]));
+    }
+    // 主动轮（后，带齿）+ 诱导轮（前）
+    for (const [wz, teeth] of [[TR.zR, true], [TR.zF, false]]) {
+      B.add(mSteel, wheelX(0.36, 0.30, 14), tf([tx, TR.yC, wz]));
+      B.add(mDark, wheelX(0.14, 0.36, 8), tf([tx, TR.yC, wz]));
+      if (teeth) {
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2;
+          B.add(mSteel, new THREE.BoxGeometry(0.26, 0.09, 0.09), tf([tx, TR.yC + Math.sin(a) * 0.40, wz + Math.cos(a) * 0.40], [a, 0, 0]));
+        }
+      }
+    }
+    // 托带轮 ×2
+    for (const wz of [-0.9, 0.9]) B.add(mSteel, wheelX(0.14, 0.24, 10), tf([tx, 1.02, wz]));
   }
+
+  B.build(group, { name: 'aagun-hull' });
 
   // ===== 炮塔组（yaw 旋转） =====
   const turret = new THREE.Group();
   turret.position.y = 2.2;
   group.add(turret);
-  // 炮塔底座
-  const tBase = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.32, 0.85, 10), matBody);
-  tBase.position.y = 0.42;
-  turret.add(tBase);
-  // 塔顶收窄段
-  const tTop = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 1.05, 0.42, 10), matBody);
-  tTop.position.y = 1.02;
-  turret.add(tTop);
-  // 舱盖
-  const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.16, 8), matDark);
-  hatch.position.set(0, 1.3, 0.45);
-  turret.add(hatch);
-  // 后部储物篮
-  const basket = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 0.75), matArmor);
-  basket.position.set(0, 0.55, 1.15);
-  turret.add(basket);
-  // 烟雾弹发射器（4联装）
-  const smokeGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.55, 6);
-  for (let i = 0; i < 4; i++) {
-    const sm = new THREE.Mesh(smokeGeo, matDark);
-    sm.rotation.x = Math.PI / 2 - 0.5;
-    sm.position.set(-0.45 + (i % 2) * 0.32, 0.95, 0.72 + Math.floor(i / 2) * 0.3);
-    turret.add(sm);
+  const T = new Batch();
+  // 座圈
+  T.add(mDark, new THREE.CylinderGeometry(1.34, 1.40, 0.14, 20), tf([0, 0.02, 0]));
+  // 炮塔主体：侧视轮廓拉伸（前后斜甲 + 顶板），棱边倒角
+  T.add(mBody, profile([
+    [-1.22, 0.08], [1.28, 0.08], [1.28, 0.62], [0.92, 1.06], [-0.72, 1.06], [-1.22, 0.60],
+  ], 2.16, 0.06), null, UV);
+  // 炮塔两侧附加装甲
+  for (const s of [-1, 1]) {
+    T.add(mArmor, cbox(0.10, 0.62, 1.70, 0.03), tf([s * 1.12, 0.50, 0.06]));
+    for (let i = 0; i < 3; i++) T.add(mSteel, new THREE.BoxGeometry(0.05, 0.07, 0.10), tf([s * 1.18, 0.78, -0.60 + i * 0.66]));
   }
+  // 舱盖（车长）+ 舱口环 + 潜望镜
+  T.add(mDark, new THREE.CylinderGeometry(0.36, 0.36, 0.14, 14), tf([0.42, 1.12, 0.42]));
+  T.add(mSteel, new THREE.TorusGeometry(0.36, 0.035, 6, 14), tf([0.42, 1.18, 0.42], [Math.PI / 2, 0, 0]));
+  T.add(mBlack, new THREE.BoxGeometry(0.16, 0.10, 0.06), tf([0.42, 1.24, 0.12]));
+  // 后部储物篮（框条 + 弹药箱）
+  T.add(mDark, new THREE.BoxGeometry(1.60, 0.06, 0.62), tf([0, 0.30, 1.52]));
+  for (const s of [-1, 1]) {
+    T.add(mSteel, rodGeo([s * 0.80, 0.30, 1.22], [s * 0.80, 0.86, 1.22], 0.022, 0.022, 6));
+    T.add(mSteel, rodGeo([s * 0.80, 0.86, 1.22], [s * 0.80, 0.86, 1.84], 0.022, 0.022, 6));
+    T.add(mSteel, rodGeo([s * 0.80, 0.86, 1.84], [s * 0.80, 0.30, 1.84], 0.022, 0.022, 6));
+  }
+  T.add(mSteel, rodGeo([-0.80, 0.86, 1.84], [0.80, 0.86, 1.84], 0.022, 0.022, 6));
+  T.add(mArmor, cbox(0.52, 0.34, 0.44, 0.03), tf([-0.36, 0.52, 1.52]));
+  T.add(mArmor, cbox(0.52, 0.34, 0.44, 0.03), tf([0.36, 0.52, 1.52]));
+  // 烟雾弹发射器（4 联装，两侧各 2）
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 2; i++) {
+      T.add(mDark, new THREE.CylinderGeometry(0.085, 0.085, 0.50, 8), tf([s * (0.70 + i * 0.20), 1.02, 0.86], [Math.PI / 2 - 0.55, 0, 0]));
+    }
+  }
+  // 火控雷达：桅杆 + 抛物面天线 + 馈源
+  T.add(mDark, rodGeo([0, 1.02, -0.55], [0, 1.95, -0.55], 0.05, 0.04, 8));
+  {
+    const dish = new THREE.LatheGeometry([
+      [0.0, 0.0], [0.18, 0.012], [0.34, 0.05], [0.46, 0.11], [0.54, 0.19],
+    ].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+    dish.rotateX(-Math.PI / 2);      // 凹面朝 -Z（机头方向）
+    T.add(mBody, dish, tf([0, 2.10, -0.50]));
+    T.add(mSteel, rodGeo([0, 2.10, -0.52], [0, 2.10, -0.82], 0.015, 0.015, 5));
+    T.add(mDark, ball(0.05, 8, 6), tf([0, 2.10, -0.84]));
+  }
+  // 通信天线
+  T.add(mDark, rodGeo([-0.86, 1.04, 0.96], [-0.96, 2.90, 1.06], 0.032, 0.012, 6));
+  T.build(turret, { name: 'aagun-turret' });
 
   // ===== 机枪组（pitch 俯仰） =====
   const guns = new THREE.Group();
   turret.add(guns);
-  // 双管机枪
-  const gunGeo = new THREE.CylinderGeometry(0.09, 0.12, 3.2, 8);
-  const gL = new THREE.Mesh(gunGeo, matDark); gL.rotation.x = Math.PI / 2; gL.position.set(-0.3, 0.78, -1.35); guns.add(gL);
-  const gR = new THREE.Mesh(gunGeo, matDark); gR.rotation.x = Math.PI / 2; gR.position.set(0.3, 0.78, -1.35); guns.add(gR);
-  // 枪口消焰器
-  const mzGeo = new THREE.CylinderGeometry(0.14, 0.17, 0.5, 8);
-  const mzL = new THREE.Mesh(mzGeo, matDark); mzL.rotation.x = Math.PI / 2; mzL.position.set(-0.3, 0.78, -2.9); guns.add(mzL);
-  const mzR = new THREE.Mesh(mzGeo, matDark); mzR.rotation.x = Math.PI / 2; mzR.position.set(0.3, 0.78, -2.9); guns.add(mzR);
-  // 枪盾
-  const shield = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 0.1), matArmor);
-  shield.position.set(0, 0.85, -0.55);
-  guns.add(shield);
-  // 两侧弹链箱
-  const ammoGeo = new THREE.BoxGeometry(0.52, 0.42, 0.65);
-  const amL = new THREE.Mesh(ammoGeo, matDark); amL.position.set(-0.62, 0.55, 0.1); guns.add(amL);
-  const amR = new THREE.Mesh(ammoGeo, matDark); amR.position.set(0.62, 0.55, 0.1); guns.add(amR);
-  // 火控雷达天线（小圆盘+杆）
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6), matDark);
-  rod.position.set(0, 1.55, -0.55);
-  turret.add(rod);
-  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.07, 10), matBody);
-  dish.rotation.x = Math.PI / 2;
-  dish.position.set(0, 2.1, -0.55);
-  turret.add(dish);
-  // 通信天线
-  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.0, 5), matDark);
-  ant.position.set(-0.8, 1.9, 0.9);
-  ant.rotation.z = 0.12;
-  turret.add(ant);
-
-  // ===== 精修细节 =====
-  // 炮管散热环（每管 3 道，punch 型高射机枪特征）
-  const coolGeo = new THREE.TorusGeometry(0.135, 0.028, 6, 10);
+  const G = new Batch();
   for (const gx of [-0.3, 0.3]) {
-    for (let i = 0; i < 3; i++) {
-      const ring = new THREE.Mesh(coolGeo, matDark);
-      ring.position.set(gx, 0.78, -1.6 - i * 0.38);
-      guns.add(ring);
-    }
+    // 枪管（后粗前细）+ 散热护套 + 消焰器
+    G.add(mDark, zCyl(-2.85, -0.60, 0.065, 0.085, 10), tf([gx, 0.78, 0]));
+    G.add(mSteel, zCyl(-1.60, -0.62, 0.115, 0.125, 12), tf([gx, 0.78, 0]));
+    for (let i = 0; i < 4; i++) G.add(mDark, new THREE.TorusGeometry(0.128, 0.02, 6, 12), tf([gx, 0.78, -0.80 - i * 0.22]));
+    // 消焰器（多孔）
+    G.add(mDark, zCyl(-3.12, -2.82, 0.115, 0.095, 10), tf([gx, 0.78, 0]));
+    for (let i = 0; i < 3; i++) G.add(mBlack, new THREE.BoxGeometry(0.24, 0.035, 0.05), tf([gx, 0.78, -2.90 - i * 0.07]));
   }
-  // 车体前部备用履带板（战地储备件）
-  const linkGeo = new THREE.BoxGeometry(0.5, 0.1, 0.42);
-  for (let i = 0; i < 3; i++) {
-    const link = new THREE.Mesh(linkGeo, matTrack);
-    link.position.set(-0.62 + i * 0.62, 2.12, -2.2);
-    link.rotation.x = 0.62;
-    group.add(link);
-  }
-  // 车尾备用油桶 + 拖钩
-  const jerry = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.2), matArmor);
-  jerry.position.set(1.2, 1.95, 2.1);
-  group.add(jerry);
-  const hitch = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.3), matDark);
-  hitch.position.set(0, 0.8, 2.6);
-  group.add(hitch);
-  // 炮塔侧检修舱门（圆形凸起）
-  const sideHatch = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10), matArmor);
-  sideHatch.rotation.z = Math.PI / 2;
-  sideHatch.position.set(1.08, 0.6, 0.2);
-  turret.add(sideHatch);
-
-  // 炮塔两侧火箭发射巢 ×2（v3.10.5：2 号武器火箭炮的视觉挂载，随炮塔俯仰）
-  // 位置：枪盾 (±0.65) 外侧、弹链箱前方，2×2 管口面板朝前
-  const rktPodGeo = new THREE.BoxGeometry(0.46, 0.46, 1.35);
-  const rktFaceGeo = new THREE.BoxGeometry(0.4, 0.4, 0.05);
-  const rktPortGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.06, 8);
+  // 枪架（连接两管）
+  G.add(mDark, new THREE.BoxGeometry(0.90, 0.16, 0.30), tf([0, 0.78, -0.74]));
+  G.add(mDark, new THREE.BoxGeometry(0.90, 0.12, 0.22), tf([0, 0.78, -1.50]));
+  // 枪盾（带观察窗的装甲板）
+  G.add(mArmor, cbox(1.40, 0.86, 0.09, 0.03), tf([0, 0.88, -0.56]));
+  G.add(mBlack, new THREE.BoxGeometry(0.26, 0.14, 0.02), tf([0.46, 1.12, -0.61]));
+  // 两侧弹链箱 + 弹链
   for (const s of [-1, 1]) {
-    const pod = new THREE.Mesh(rktPodGeo, matArmor);
-    pod.position.set(s * 1.05, 0.72, -0.75);
-    guns.add(pod);
-    const face = new THREE.Mesh(rktFaceGeo, matDark);
-    face.position.set(s * 1.05, 0.72, -1.45);
-    guns.add(face);
-    for (const [ox, oy] of [[-0.105, 0.105], [0.105, 0.105], [-0.105, -0.105], [0.105, -0.105]]) {
-      const port = new THREE.Mesh(rktPortGeo, matDark);
-      port.rotation.x = Math.PI / 2;
-      port.position.set(s * 1.05 + ox, 0.72 + oy, -1.48);
-      guns.add(port);
-    }
+    G.add(mArmor, cbox(0.50, 0.44, 0.66, 0.03), tf([s * 0.64, 0.52, 0.10]));
+    G.add(mSteel, new THREE.BoxGeometry(0.52, 0.04, 0.68), tf([s * 0.64, 0.76, 0.10]));
+    G.add(mDark, rodGeo([s * 0.56, 0.74, -0.16], [s * 0.36, 0.80, -0.60], 0.05, 0.05, 6));
   }
+  // 炮塔两侧火箭发射巢 ×2（v3.10.5：2 号武器火箭炮的视觉挂载，随炮塔俯仰）
+  // 位置与出膛点保持旧版：巢体中心 (±1.05, 0.72, -0.75)，面板 z=-1.45
+  for (const s of [-1, 1]) {
+    const px = s * 1.05;
+    G.add(mArmor, cbox(0.46, 0.46, 1.35, 0.04), tf([px, 0.72, -0.75]));
+    G.add(mDark, new THREE.BoxGeometry(0.40, 0.40, 0.05), tf([px, 0.72, -1.45]));
+    for (const [ox, oy] of [[-0.105, 0.105], [0.105, 0.105], [-0.105, -0.105], [0.105, -0.105]]) {
+      G.add(mBlack, zCyl(-1.50, -1.42, 0.078, 0.078, 10), tf([px + ox, 0.72 + oy, 0]));
+    }
+    G.add(mSteel, new THREE.BoxGeometry(0.50, 0.06, 0.10), tf([px, 0.97, -0.30]));
+    G.add(mSteel, new THREE.BoxGeometry(0.50, 0.06, 0.10), tf([px, 0.97, -1.20]));
+  }
+  G.build(guns, { name: 'aagun-guns' });
 
-  // 全部实体件投影/接收阴影（触屏端渲染器关闭阴影映射时无额外开销）
-  group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-
-  // ===== 弱点判定球（车体静止；炮塔弱点跟随炮塔旋转） =====
-  /* v3.31：判定球只负责几何；伤害倍率由各模式文件夹的 damage.js 决定
+  /* ===== 弱点判定球（车体静止；炮塔弱点跟随炮塔旋转） =====
+     v3.31：判定球只负责几何；伤害倍率由各模式文件夹的 damage.js 决定
      （防空车：弹药箱 2× / 炮塔 1.3× / 车体 1×）。
      弹药箱只在**这一发会清空血量**时才殉爆，平时打弹药箱只是普通倍率伤害。 */
   const weakPoints = [

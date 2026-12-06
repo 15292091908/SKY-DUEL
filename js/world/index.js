@@ -4,7 +4,7 @@
 // 该模式包的 maps.js 会调用 registerMap(MAP) 把地图登记进来；本文件只保留共用世界基础设施
 // （天空 / 太阳 / 边界 / createWorld），不再硬编码任何玩法与地图。
 import * as THREE from 'three';
-import { WORLD, setupSky, makeCloudTexture, withSeed, hashStr } from './common.js?v=1593';
+import { WORLD, setupSky, makeCloudTexture, withSeed, hashStr } from './common.js?v=1595';
 
 export { WORLD };   // 全局单例：边界/高度上限随地图切换被覆写
 
@@ -31,7 +31,7 @@ export function createWorld(scene, type = 'island', renderer = null, quality = n
 function buildWorld(scene, map, renderer, quality) {
   const root = new THREE.Group();
   const colliders = [];
-  const dynamic = { fires: [], smokes: [], clouds: null };
+  const dynamic = { fires: [], smokes: [], clouds: null, waters: [] };   // waters：海面材质（每帧写 uTime）
   const glowTex = makeCloudTexture();
   if (setupSky._renderer) { try { setupSky._renderer.initTexture(glowTex); } catch (e) {} }
   const sunDir = setupSky(scene, renderer, map.sky);
@@ -61,6 +61,9 @@ function buildWorld(scene, map, renderer, quality) {
     groundY: typeof map.groundY === 'function' ? map.groundY : null,
     map,   // 当前地图元数据（id/name/desc，供 UI 与战绩导出读取）
     update(dt, t) {
+      // 天空云层缓慢漂移 + 海面波浪推进（ShaderMaterial 的时间 uniform）
+      if (setupSky._mat) setupSky._mat.uniforms.time.value = t;
+      for (let i = 0; i < dynamic.waters.length; i++) dynamic.waters[i].uniforms.time.value = t;
       for (let i = 0; i < dynamic.fires.length; i++) {
         dynamic.fires[i].material.opacity = 0.5 + 0.35 * Math.sin(t * 11 + i * 1.7);
       }

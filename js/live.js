@@ -12,11 +12,12 @@
 import {
   STATE, planes, aaguns, roster, killLedger, myPeerId, myName, myTeam, mySlot,
   myPlane, me, myAAGun, meAAGun, meIsAAGun, mode, world, botNames,
-} from './state.js?v=1593';
-import { AAGUN_HP } from './config.js?v=1593';
+} from './state.js?v=1595';
+import { AAGUN_HP } from './config.js?v=1595';
 import * as THREE from 'three';
-import { modeField } from './mode.js?v=1593';
-import { $ } from './hud.js?v=1593';
+import { modeField } from './mode.js?v=1595';
+import { $ } from './hud.js?v=1595';
+import { spec } from './spectate.js?v=1595';
 
 const _fwd = new THREE.Vector3();
 
@@ -53,15 +54,19 @@ function hpBarColor(pct) {
 
 /* 自机血量（飞机 / 地面载具两套上限） */
 function selfHp() {
+  /* v3.46：撞海/撞楼/被撞是同归于尽的"瞬死"，**不会扣血** → hp 还是 100。
+     F 面板此前直接显示 hp，于是被撞死时血条还是满的。死了就按 0 算。 */
   if (meIsAAGun) {
+    const alive = !!(meAAGun && meAAGun.alive);
     return {
-      hp: meAAGun ? meAAGun.hp : 0,
+      hp: alive ? (meAAGun ? meAAGun.hp : 0) : 0,
       max: modeField('groundHp', AAGUN_HP),
-      alive: meAAGun ? meAAGun.alive : false,
+      alive,
       label: modeField('groundHpLabel', '车体装甲'),
     };
   }
-  return { hp: me ? me.hp : 0, max: 100, alive: me ? me.alive : false, label: '机体结构' };
+  const alive = !!(me && me.alive);
+  return { hp: alive ? (me ? me.hp : 0) : 0, max: 100, alive, label: '机体结构' };
 }
 
 /* ================= 实时战绩面板 ================= */
@@ -94,13 +99,13 @@ function collectRows() {
     let name = rosterName[id];
     if (!name) {
       if (id === myPeerId) name = (mode === 'practice' ? '你' : (myName || '你'));
-      else if (isBot) name = botNames[id] || 'AI';   // v3.44：练习 3v3/5v5 的「僚机 2 / 敌机 3」
+      else if (isBot) name = botNames[id] || 'AI';   // v3.44：练习 3v3/5v5 的「练习队友2 / 练习对手3」
       else name = 'P' + ((slot | 0) + 1);
     }
     rows.push({
       id, name, team: team | 0,
       k: L.k | 0, d: L.d | 0, net: (L.k | 0) - (L.d | 0),
-      hp: Math.max(0, Math.round(hp || 0)), max: max || 100, alive: !!alive,
+      hp: alive ? Math.max(0, Math.round(hp || 0)) : 0, max: max || 100, alive: !!alive,
     });
   };
 
@@ -144,6 +149,10 @@ function renderLiveTable() {
   });
   lsTable.innerHTML = html + '</tbody>';
   if (lsScoreEl) lsScoreEl.textContent = STATE.s0 + ' : ' + STATE.s1;
+  /* 5v5 = 10 行 + 表头 + 自机血条，标准行高会顶到 78vh 上限。
+     超过 6 行切紧凑行高，尽量一屏看完；实在放不下再用滚轮翻。 */
+  const dense = rows.length > 6;
+  if (liveEl && liveEl.classList.contains('dense') !== dense) liveEl.classList.toggle('dense', dense);
 }
 
 function tickLiveStats(dt) {
@@ -160,6 +169,20 @@ function tickLiveStats(dt) {
   lsT -= dt;
   if (lsT <= 0) { lsT = 0.4; renderLiveTable(); }
 }
+
+/* F 面板滚轮翻页（v3.46）
+   指针锁定时浏览器把 wheel 全给锁定的 canvas，面板自己收不到 —— 于是 3v3/5v5
+   表格超出 78vh 的部分根本翻不到。在 document 上接一层，只滚面板、不干扰开镜/观战缩放
+   （观战缩放在 loop.js 里判 spec.active，两者互斥：观战时 F 面板没用）。 */
+document.addEventListener('wheel', (e) => {
+  if (!liveOn || !liveEl) return;
+  if (spec.active) return;    // 观战轨道缩放优先（同一颗滚轮）
+  const max = liveEl.scrollHeight - liveEl.clientHeight;
+  if (max <= 2) return;        // 没超出就不用管
+  const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  liveEl.scrollTop = Math.max(0, Math.min(max, liveEl.scrollTop + d));
+  e.preventDefault();
+}, { passive: false });
 
 /* ================= 战术地图 ================= */
 function mapHalfSize() {

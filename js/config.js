@@ -1,7 +1,7 @@
 // js/config.js — 《苍穹对决》全局可调参数（v3.3 从 main.js 抽出）
 // 所有游戏性数值集中在此：改数值不必翻主文件。导出后各模块按需 import。
 
-export const GAME_VERSION = 'v3.45.0';
+export const GAME_VERSION = 'v3.47.0';
 export const MODE_SIZE = { 'net': 2 };
 export const SPAWN_Z = 900;
 export const AAGUN_HP = 150;
@@ -33,6 +33,10 @@ export const ROCKET_AVG_SPEED = ROCKET_BOOST_RANGE / ROCKET_FUEL_T;  // 燃料�
 export const ROCKET_DRAG_Q = 4.7e-4;    // 二次阻力系数（1/m，仅无动力段生效）
 export const ROCKET_GRAVITY = 9.8;      // 重力下坠（m/s²，真实值；旧版写 38 是为了看得出下坠而放大的）
 export const ROCKET_LIFE = 9;           // 寿命（秒）
+/* 最大射程自毁（v3.46）：现实 RPG-7 是飞到 920m 自毁，本作之前只靠 9 秒寿命 —— 300m/s 能飞
+   2700m，于是 AI 打偏的火箭会一路爬到 1000m 高空才炸，玩家看到的就是"远处岛边莫名其妙的无声爆炸"。
+   加上射程上限后，未命中的火箭在 920m 处起爆（落海就是水花，落岛就是土烟），观感与判定都对得上。 */
+export const ROCKET_MAX_RANGE = 920;
 export const ROCKET_PROX_R = 10;        // 近炸引信触发半径（米）——**只对敌方生效**，队友必须实碰（v3.13）
 export const ROCKET_BLAST_R = 40;       // 爆炸波及半径（与房主命中校验阈值一致，保证波及伤害能通过校验）
 export const ROCKET_DMG = 150;          // 主目标伤害（飞机 HP 100 → 一击致命）

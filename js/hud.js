@@ -1,8 +1,8 @@
 // js/hud.js — HUD 与提示层（v3.4 从 main.js 抽出）
 // 职责：DOM 元素引用、横幅/浮层提示（banner/subBanner/menuToast）、命中提示（showPart/showHitmark）、
 //       比分圆点（updateScore）、击杀播报（addKillFeed/clearKillFeed）、提示计时器（tickHudTimers）
-import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1593';
-import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1593';
+import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1595';
+import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1595';
 
 /* ================= DOM ================= */
 export const $ = (id) => document.getElementById(id);
@@ -37,6 +37,9 @@ export function setReticleVisible(v) {
    因为它们各自的准星形状是载具特征，换载具就该换分划，外框才是统一语言。
    配色：各载具给自己的根元素设 `--sc`（飞机冷白青 / 防空车军绿 / 直升机青绿 / 坦克黄绿）。 */
 let _scopeSkin = false;
+/* v3.46：这段样式里还有 body.spectating（观战收 HUD），不能再等"第一次开镜"才注入 ——
+   进对局时就挂上，否则没见过瞄准镜的这一局，观战时的准星/血条根本收不掉。 */
+if (typeof document !== 'undefined') ensureScopeSkin();
 export function ensureScopeSkin() {
   if (_scopeSkin || typeof document === 'undefined') return;
   _scopeSkin = true;
@@ -47,6 +50,11 @@ export function ensureScopeSkin() {
      用 !important 压过 #weaponHud 每帧写的 display:block。 */
   body.aimScope #stats,body.aimScope #weaponHud,body.aimScope #zoomTip,
   body.aimScope #mmWrap,body.aimScope #crosshair,body.aimScope #planeReticle{display:none!important}
+  /* v3.46：阵亡观战时自己的 HUD 必须收掉（准星/血条/武器条/受击闪光全都挡镜头）。
+     战术地图与顶部队伍状态栏保留 —— 观战时要看局势。 */
+  body.spectating #stats,body.spectating #weaponHud,body.spectating #zoomTip,
+  body.spectating #crosshair,body.spectating #planeReticle,
+  body.spectating #hitmark,body.spectating #partHit,body.spectating #dmgFlash{display:none!important}
   .asBox{position:fixed;inset:0;z-index:44;display:none;pointer-events:none;overflow:hidden;
     font-family:"Noto Sans SC","PingFang SC",system-ui,sans-serif;color:var(--sc,#cfe9ff);
     -webkit-user-select:none;user-select:none}
@@ -177,10 +185,10 @@ export function nameOfPlayer(id) {
   // 练习模式没有「房主」这个概念：本地玩家一律叫「你」（旧版会把上一间房留下的 myName=房主 带进来）
   if (id === myPeerId) return (mode === 'practice' ? '' : myName) || '你';
   /* v3.44：练习模式 3v3/5v5 会有多台 AI，名字由各模式 spawnPractice 登记在 state.botNames
-     （僚机 1 / 敌机 2 …）。单机位的老 id 'bot' 仍走兜底文案。 */
+     （练习队友1 / 练习对手2 …）。单机位的老 id 'bot' 仍走兜底文案。 */
   const bn = botNames[id];
   if (bn) return bn;
-  if (id === 'bot') return '练习对手';
+  if (id === 'bot') return '练习对手';   // 1v1 兜底（新流程也会登记成「练习对手1」）
   const p = roster.find(x => x.peerId === id);
   return (p && p.name) || '未知玩家';
 }

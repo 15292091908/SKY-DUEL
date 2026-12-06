@@ -1,6 +1,7 @@
 // js/modes/aavs/maps/base.js — 军事基地小岛（防空车玩法地图，紧凑型）
 import * as THREE from 'three';
-import { rand, setupSun } from '../../../world/common.js?v=1593';
+import { rand, setupSun, makeOcean, makeGroundTexture, worldUV, prng, withSeed, hashStr, burn } from '../../../world/common.js?v=1595';
+import { mergeGeos } from '../../../modelkit.js?v=1595';
 
 // 真实机场跑道贴图：边线/中线虚线/跑道号码/接地带标线/瞄准点/橡胶痕迹
 function makeRunwayTexture() {
@@ -75,7 +76,7 @@ export const AAGUN_SPAWNS = [
 ];
 
 function buildBase(root, colliders, dynamic, sunDir, quality) {
-  root.add(new THREE.HemisphereLight(0xcfe0ff, 0x5a6a5a, 0.55));
+  root.add(new THREE.HemisphereLight(0xd6e6ff, 0x8a947c, 1.6));   // 背光面靠它托底，太低会在 ACES 下压成死黑
   root.add(setupSun(sunDir, {
     color: 0xfff0d8, intensity: 2.1, dist: 900,
     shadows: quality && quality.shadows, mapSize: quality ? quality.shadowSize : 0, half: 480
@@ -121,29 +122,39 @@ function buildBase(root, colliders, dynamic, sunDir, quality) {
     root.add(taxi);
   }
   // 滑行道（跑道两侧混凝土带）
+  const taxiways = [];
   for (const tx of [-68, 68]) {
     const taxiway = new THREE.Mesh(new THREE.PlaneGeometry(40, 620), padMat);
     taxiway.rotation.x = -Math.PI / 2;
     taxiway.position.set(tx, 0.2, 0);
     root.add(taxiway);
+    taxiways.push(taxiway);
   }
 
   // 材质（机库双面：拱形壳与挡板从任何角度都可见，避免"只剩一半"的透明感）
   const conMat = new THREE.MeshStandardMaterial({ color: 0x9a9a92, roughness: 0.85 });
-  const hangarMat = new THREE.MeshStandardMaterial({ color: 0x6f6f68, roughness: 0.85, side: THREE.DoubleSide });
+  const hangarMat = new THREE.MeshStandardMaterial({ color: 0xb4b4aa, roughness: 0.85, side: THREE.DoubleSide });   // 原来 0x6f6f68 在背光面几乎全黑
   const greenMat = new THREE.MeshStandardMaterial({ color: 0x4a5a3a, roughness: 0.9 });
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x5c5f66, metalness: 0.6, roughness: 0.5 });
-  const tankMat = new THREE.MeshStandardMaterial({ color: 0x3f4a4f, metalness: 0.4, roughness: 0.6 });
+  const tankMat = new THREE.MeshStandardMaterial({ color: 0x8a989e, metalness: 0.25, roughness: 0.55 });
   const treeMat = new THREE.MeshStandardMaterial({ color: 0x3a5a3a, roughness: 0.9 });
 
   // 机库（横放完整圆柱 ×2，滑行道外侧；下半圆柱埋入地面，避免"只剩一半"）
-  const hangarGeo = new THREE.CylinderGeometry(11, 11, 24, 12);
+  // 机库断面：两侧直墙到 11m + 半圆拱（原来是整根圆柱，下半截鼓出来像尖底）
+  const archShape = (r) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-r, 0); sh.lineTo(r, 0); sh.lineTo(r, 11);
+    sh.absarc(0, 11, r, 0, Math.PI, false);
+    sh.lineTo(-r, 0);
+    return sh;
+  };
+  const hangarGeo = new THREE.ExtrudeGeometry(archShape(11), { depth: 24, bevelEnabled: false, curveSegments: 24 });
+  hangarGeo.rotateY(Math.PI / 2); hangarGeo.translate(-12, 0, 0);   // 沿 X 轴放 24m，底边贴地
   for (const [hx, hz] of [[-135, -170], [135, -170]]) {
-    const hang = new THREE.Mesh(hangarGeo, hangarMat);
-    hang.rotation.z = Math.PI / 2;
-    hang.position.set(hx, 11, hz);
+    const hang = new THREE.Mesh(hangarGeo, hangarMat);   // 几何已摆好：沿 X 24m、底边贴地、拱心在 11m
+    hang.position.set(hx, 0, hz);
     root.add(hang);
-    // 完整圆柱自带两端端盖，无需挡板
+    // 两端由门板封口（下面建），无需额外挡板
     colliders.push({ s: 1, x: hx, z: hz, hx: 14, hz: 16, h: 14 });
   }
 
@@ -242,6 +253,11 @@ function buildBase(root, colliders, dynamic, sunDir, quality) {
   }
 
   // 树木点缀（围栏内边缘环带，带碰撞）
+  /* ★ 树的位置取决于「到这里为止种子序列被抽了多少次」，而原版前面建了多少 three 对象（uuid 也吃随机数）
+     是写死在代码里的。v3.46 改了机库 / 油罐等外观后对象数变了，所以这里直接把序列复位到本图种子、
+     再补上原版实测的 3284 次消耗（与阴影开关无关）→ 树的位置与碰撞球和 v3.45 逐棵一致，
+     前面随便怎么改外观都不会再挪动它们。见 world/common.js 的 unseeded / burn。 */
+  withSeed(hashStr('base'), () => { burn(3284);
   for (let i = 0; i < 22; i++) {
     // 随机尝试多次：避开跑道 + 避开所有防空车刷新点位（防止刷出时穿模卡树）
     let tx = 0, tz = 0, placed = false;
@@ -257,6 +273,7 @@ function buildBase(root, colliders, dynamic, sunDir, quality) {
     root.add(tree);
     colliders.push({ s: 0, v: new THREE.Vector3(tx, 3, tz), r: 2.4 });
   }
+  });
 
   // 掩体设施群（防空车躲藏处，跑道两侧 + 点位附近，均有碰撞）
   const sandMat = new THREE.MeshStandardMaterial({ color: 0x8a8f78, roughness: 0.9 });
@@ -335,15 +352,233 @@ function buildBase(root, colliders, dynamic, sunDir, quality) {
       colliders.push({ s: 0, v: new THREE.Vector3(bx, 1, bz), r: segLen / 6 + 2 });
     }
   }
+
+  /* ================= v3.46 观感升级 =================
+     ★ 全部追加在函数最后：three.js 每 new 一个对象都会调 4 次 Math.random()（生成 uuid），
+       而本图的树木位置依赖 withSeed 的确定性序列 —— 放在后面就不会挪动任何碰撞体。
+     ★ 新增装饰一律没有碰撞，且都放在载具够不到的地方（屋顶 / 塔顶 / 围栏外的岸边 / 地面贴花）。 */
+  const deco = prng(4242);
+
+  // 1) 海面：动态波浪着色器（每帧由 world.update 写 time）
+  const oceanMat = makeOcean({
+    sunDir, sunTint: 0xfff0d8,
+    deep: 0x0b3550, shallow: 0x1d6c8a, horizon: 0xd4ebfa, top: 0x1e63c8, waveScale: 0.85,
+  });
+  dynamic.waters.push(oceanMat);
+  water.material = oceanMat;
+  water.position.y = -1.2;
+  // 岛缘浪花带
+  {
+    const seg = 72, pos = [], col = [], idx = [];
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const k = 1 + 0.012 * Math.sin(a * 5) + 0.008 * Math.sin(a * 11 + 1.3);
+      const cs = Math.cos(a), sn = Math.sin(a);
+      const r0 = 419 * k, r1 = 420 * k + 9;
+      pos.push(cs * r0, 0, sn * r0, cs * (r0 + 6), 0, sn * (r0 + 6), cs * r1, 0, sn * r1);
+      col.push(1, 1, 1, 0, 1, 1, 1, 0.8, 1, 1, 1, 0);
+    }
+    for (let i = 0; i < seg; i++) {
+      const a = i * 3, b = a + 3;
+      idx.push(a, a + 1, b + 1, a, b + 1, b, a + 1, a + 2, b + 2, a + 1, b + 2, b + 1);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+    g.setIndex(idx);
+    const foam = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+      color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    foam.position.y = -1.1;
+    root.add(foam);
+  }
+
+  // 2) 地面贴图（草地 / 混凝土场坪 / 滑行道），带法线
+  const gGrass = makeGroundTexture('grass', 11), gConc = makeGroundTexture('concrete', 5);
+  worldUV(ground.geometry, 14, 1, 1, 'xy');
+  ground.material.map = gGrass.map; ground.material.normalMap = gGrass.normalMap;
+  ground.material.color.set(0xffffff);        // 贴图自带颜色，原来的纯色会把它再乘暗一次
+  ground.material.normalScale = new THREE.Vector2(0.8, 0.8); ground.material.needsUpdate = true;
+  worldUV(pad.geometry, 30, 1, 1, 'xy');
+  pad.material.map = gConc.map; pad.material.normalMap = gConc.normalMap;
+  pad.material.color.set(0xffffff);
+  pad.material.normalScale = new THREE.Vector2(0.6, 0.6); pad.material.needsUpdate = true;
+  for (const tw of taxiways) {
+    worldUV(tw.geometry, 30, 1, 1, 'xy');
+    tw.material = pad.material;
+  }
+
+  // 3) 跑道边灯（实例化小灯柱，暖白自发光）
+  {
+    const n = 34;
+    const lamp = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.22, 0.28, 0.5, 6),
+      new THREE.MeshStandardMaterial({ color: 0xffe9b0, emissive: 0xffd27a, emissiveIntensity: 2.2, roughness: 0.4 }),
+      n
+    );
+    const m4 = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) {
+      const z = -330 + (i >> 1) * 40;
+      m4.makeTranslation((i & 1) ? 26 : -26, 0.5, z);
+      lamp.setMatrixAt(i, m4);
+    }
+    lamp.instanceMatrix.needsUpdate = true;
+    root.add(lamp);
+  }
+
+  // 4) 停机坪 H 标记（地面贴花）
+  {
+    const white = new THREE.MeshBasicMaterial({ color: 0xe8e8e0, transparent: true, opacity: 0.85, depthWrite: false });
+    const mk = (w, d, x, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.02, d), white);
+      m.position.set(-150 + x, 0.3, 80 + z);
+      root.add(m);
+    };
+    mk(1.2, 9, -3, 0); mk(1.2, 9, 3, 0); mk(6, 1.2, 0, 0);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(11.2, 12.2, 40), white);
+    ring.rotation.x = -Math.PI / 2; ring.position.set(-150, 0.3, 80);
+    root.add(ring);
+  }
+
+  // 5) 机库：拱肋 + 两端大门框（深色门洞 + 黄色门框）
+  for (const [hx, hz] of [[-135, -170], [135, -170]]) {
+    for (let i = -2; i <= 2; i++) {
+      // 拱肋 = 半圆环 + 两段直墙上的竖肋（合并成一个几何体，仍是 1 个 Mesh）
+      const rib = new THREE.Mesh(mergeGeos([
+        new THREE.TorusGeometry(11.25, 0.28, 8, 24, Math.PI),
+        new THREE.BoxGeometry(0.56, 11.3, 0.56).translate(-11.25, -5.55, 0),
+        new THREE.BoxGeometry(0.56, 11.3, 0.56).translate(11.25, -5.55, 0),
+      ]), hangarMat);
+      rib.rotation.y = Math.PI / 2; rib.position.set(hx + i * 4.8, 11, hz);
+      root.add(rib);
+    }
+    for (const s of [-1, 1]) {
+      const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(archShape(10.7), { depth: 0.25, bevelEnabled: false, curveSegments: 24 }),
+        new THREE.MeshStandardMaterial({ color: 0xd8b83a, roughness: 0.6 }));
+      frame.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
+      frame.position.set(hx + s * 12.0, 0, hz);
+      root.add(frame);
+      // 门：两扇对开的钢门（中缝 + 竖向门板纹）
+      const doorMat = new THREE.MeshStandardMaterial({ color: 0x2c3238, roughness: 0.8, metalness: 0.2 });
+      const door = new THREE.Mesh(new THREE.ExtrudeGeometry(archShape(10.2), { depth: 0.3, bevelEnabled: false, curveSegments: 24 }), doorMat);
+      door.rotation.copy(frame.rotation);
+      door.position.set(hx + s * 12.25, 0, hz);          // 叠在门框外侧，露出 0.5m 宽的黄边
+      root.add(door);
+    }
+    // 屋顶通风器
+    for (const dx of [-5, 5]) {
+      const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.2, 8), metalMat);
+      vent.position.set(hx + dx, 22.4, hz);
+      root.add(vent);
+    }
+  }
+
+  // 6) 塔台：玻璃窗带 + 屋顶设备 + 航标灯
+  {
+    const glass = new THREE.MeshStandardMaterial({ color: 0x1c2a36, roughness: 0.12, metalness: 0.7, envMapIntensity: 1.2 });
+    const band = new THREE.Mesh(new THREE.BoxGeometry(13.2, 2.6, 13.2), glass);
+    band.position.set(85, 23.4, -390);
+    root.add(band);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const mull = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.0, 0.35), metalMat);
+      mull.position.set(85 + Math.cos(a) * 9.2, 23.4, -390 + Math.sin(a) * 9.2);
+      root.add(mull);
+    }
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 9, 6), poleMat);
+    ant.position.set(88, 30.5, -387);
+    root.add(ant);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0xff5a3a, emissive: 0xff3a1a, emissiveIntensity: 2.5 }));
+    beacon.position.set(88, 35.2, -387);
+    root.add(beacon);
+    const ac = new THREE.Mesh(new THREE.BoxGeometry(3, 1.4, 2), conMat);
+    ac.position.set(82, 27.1, -392);
+    root.add(ac);
+  }
+
+  // 7) 油罐区：护栏 + 管道 + 爬梯
+  for (const [tx, tz] of [[155, 215], [155, 265], [155, 315]]) {
+    const rail = new THREE.Mesh(new THREE.TorusGeometry(8.9, 0.12, 5, 28), metalMat);
+    rail.rotation.x = Math.PI / 2; rail.position.set(tx, 18.3, tz);
+    root.add(rail);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.3, 5), metalMat);
+      post.position.set(tx + Math.cos(a) * 8.9, 17.7, tz + Math.sin(a) * 8.9);
+      root.add(post);
+    }
+    const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.7, 17, 0.15), metalMat);
+    ladder.position.set(tx - 9.15, 8.5, tz);
+    root.add(ladder);
+  }
+  {
+    const pipeMat = new THREE.MeshStandardMaterial({ color: 0x8a6a3a, metalness: 0.5, roughness: 0.5 });
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 110, 8), pipeMat);
+    pipe.rotation.x = Math.PI / 2; pipe.position.set(143, 1.2, 265);
+    root.add(pipe);
+    for (let i = 0; i < 6; i++) {
+      const sup = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 0.5), conMat);
+      sup.position.set(143, 0.5, 215 + i * 20);
+      root.add(sup);
+    }
+  }
+
+  // 8) 雷达站：天线罩 + 支撑桁架
+  {
+    const radome = new THREE.Mesh(new THREE.SphereGeometry(4.2, 14, 10), new THREE.MeshStandardMaterial({ color: 0xdadcd8, roughness: 0.7 }));
+    radome.position.set(-170, 34.5, 340);
+    root.add(radome);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 6, 6), metalMat);
+    mast.position.set(-170, 30, 340);
+    root.add(mast);
+  }
+
+  // 8b) 树：把原来的单锥体换成三层塔松（同一批 Mesh，只换几何体 → 不新增对象、不动碰撞）
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry || o.geometry.type !== 'ConeGeometry') return;
+    const pr = o.geometry.parameters;
+    if (pr.radialSegments !== 6) return;
+    const R = pr.radius, H = pr.height, parts = [];
+    for (let i = 0; i < 3; i++) {
+      const k = 1 - i * 0.27;
+      const c = new THREE.ConeGeometry(R * k, H * 0.46, 9);
+      c.translate(0, -H / 2 + H * 0.23 + i * H * 0.25, 0);
+      parts.push(c);
+    }
+    const g = mergeGeos(parts);
+    g.computeVertexNormals();
+    o.geometry.dispose();
+    o.geometry = g;
+  });
+
+  // 9) 围栏外的岸边：礁石 + 灌木（载具到不了，纯远景）
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x6f7468, roughness: 0.92, flatShading: true });
+  const bushMat = new THREE.MeshStandardMaterial({ color: 0x3f6f38, roughness: 0.95, flatShading: true });
+  const rockGeo = new THREE.IcosahedronGeometry(1, 1);
+  for (let i = 0; i < 46; i++) {
+    const a = deco() * Math.PI * 2, r = 404 + deco() * 14;
+    const m = new THREE.Mesh(rockGeo, deco() < 0.6 ? rockMat : bushMat);
+    const s = 1.2 + deco() * 2.6;
+    m.scale.set(s * (1 + deco() * 0.6), s * (0.5 + deco() * 0.5), s * (1 + deco() * 0.6));
+    m.position.set(Math.cos(a) * r, -0.6 + s * 0.2, Math.sin(a) * r);
+    m.rotation.y = deco() * 6.28;
+    m.castShadow = true; m.receiveShadow = true;
+    root.add(m);
+  }
 }
 
 export const MAP = {
   id: 'base',
   name: '军事基地',
   desc: '机场跑道 · 防空阵地',
-  sky: { top: 0x1e63c8, horizon: 0xcfe8f8, elevation: 40, azimuth: 105 },
+  sky: {
+    top: 0x1c5cc2, mid: 0x5c9fe4, horizon: 0xd6e9f6,
+    elevation: 40, azimuth: 105,
+    sunTint: 0xfff0d2, cloudColor: 0xffffff, cloudShade: 0xa3b6c8, clouds: 0.42,
+  },
   background: 0x8fb8d8,
-  fog: [0x9fc0d8, 700, 2600],
+  fog: [0xa9c6dc, 700, 3000],
   bounds: { warn: 780, hurt: 980, ceiling: 620 },
   aaSpawns: AAGUN_SPAWNS,
   build(root, colliders, dynamic, ctx) {

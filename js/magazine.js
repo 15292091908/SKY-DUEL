@@ -18,9 +18,9 @@
 
    调用方只需提供"自己是地面载具还是飞机"（容量不同：防空车机枪 300 / 飞机 100）。
 */
-import { modeField } from './mode.js?v=1593';
-import { HE_MAG } from './config.js?v=1593';
-import { magAmmo, magReload, magLoaded, magSwap, setMagAmmo, setMagReload, setMagLoaded, meIsAAGun, planeWeapon } from './state.js?v=1593';
+import { modeField } from './mode.js?v=1595';
+import { HE_MAG } from './config.js?v=1595';
+import { magAmmo, magReload, magLoaded, magSwap, setMagAmmo, setMagReload, setMagLoaded, meIsAAGun, planeWeapon } from './state.js?v=1595';
 
 /* 某个弹种的弹夹容量（与模式配置同一张表） */
 export function magCapOf(kind, isGround) {

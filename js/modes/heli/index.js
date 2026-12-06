@@ -5,14 +5,14 @@
 //   一号武器 机枪（右键 = 机头枪镜：隐藏常规准星，改用摄像机准星，能看到枪口火焰）
 //   二号武器 航空炸弹（继承载机速度的抛物线，顶部投弹视角 + 大号落点投影，不穿模）
 import * as THREE from 'three';
-import { scene, camera, effects } from '../../core.js?v=1593';
-import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1593';
-import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1593';
-import { showPart, setReticleVisible } from '../../hud.js?v=1593';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1593';
-import { HeliBot } from './ai.js?v=1593';
-import { partDamageHeli } from '../../damage.js?v=1593';   // 全游戏部位倍率表（v3.32.9 合表）
-import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1593';
+import { scene, camera, effects } from '../../core.js?v=1595';
+import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1595';
+import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1595';
+import { showPart, setReticleVisible } from '../../hud.js?v=1595';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1595';
+import { HeliBot } from './ai.js?v=1595';
+import { partDamageHeli } from '../../damage.js?v=1595';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1595';
 
 // ── 本模式参数 ──
 export const HELI_MODE = {
@@ -72,6 +72,7 @@ export const MODE = {
   aim: aimHeli,
   fire: fireHeli,
   botFire: botBomb,       // v3.34：AI 副武器 = 航空炸弹（与玩家同一套抛物线 / 同一份弹体参数）
+  botGunDir,              // v3.46：机炮沿"瞄点"而不是机头（机头俯仰被 ±0.32 限制，打不到地面）
   camera: cameraHeli,
   hud: hudHeli,
   update: updateHeli,
@@ -275,6 +276,18 @@ function aiDropBomb(f, ctx) {
   bombMeshes.set(r, bm);
   if (ctx && ctx.audio) ctx.audio.shoot();
   return { origin: pos.clone(), dir: _bombDown.clone() };
+}
+
+/* 机炮开火方向（v3.46）
+   ★ 直升机的机体俯仰被 pitchLimit 卡在 ±0.32（玩家侧也是 ±0.30），而悬停在 240m 打地面目标
+     需要低头 26° 以上 —— 沿机头打出去的子弹会从目标头顶飞过（实测友军直升机 10 秒只打出 26 点伤害）。
+     玩家侧是靠"相机准星 + 机炮沿准星"解决的；AI 侧就在这里把弹道掰到真正的瞄点上。 */
+export function botGunDir(bot, out) {
+  const p = bot && bot.plane ? bot.plane.group.position : null;
+  if (!p || !bot.aimPt) return null;
+  out.copy(bot.aimPt).sub(p);
+  if (out.lengthSq() < 1e-4) return null;
+  return out.normalize();
 }
 
 /* loop.js 的 botFire 钩子：返回 { origin, dir } = 本帧已投弹；null = 没投（回落到机炮）。 */
@@ -570,7 +583,17 @@ export function spawnPractice(ctx) {
         const ent2 = ctx.makeAir(h2);
         resetHeli(ent2, myTeam === 0 ? Math.PI : 0);
         /* 直升机专属 AI：接近 → 悬停压制 → 被逼近才后退（js/modes/heli/ai.js） */
-        addBotPlane(id, h2, team, slot, new HeliBot(h2));
+        const _hb = new HeliBot(h2);
+        /* v3.46：友军直升机的射击节奏按玩家口径收紧（默认对地 0.16s，只有玩家机炮 1/4 的射速，
+           150 血的防空车要打十几秒 —— 僚机永远打不死人，只能给玩家留烂摊子）。 */
+        if (team === myTeam) {
+          _hb.fireInterval = 0.08;
+          /* 僚机开局就压上去投弹：航空炸弹对防空车是 20m 致死半径的秒杀手段，
+             默认 bombCd 8~14s 意味着它往往还没飞到投弹航线就被打下来了。
+             让友军先投弹，才有"换掉对面一台"的机会。 */
+          _hb.bombCd = 1.0 + Math.random() * 1.5;
+        }
+        addBotPlane(id, h2, team, slot, _hb);
       }
       nameBot(id, team, myTeam, idx);
     }

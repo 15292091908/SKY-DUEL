@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1593';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1593';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1595';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1595';
 /* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
    不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
-import { lv } from './aidiff.js?v=1593';
+import { lv } from './aidiff.js?v=1595';
 
 /* v3.17：子弹有重力和阻力，AI 必须自己抬枪 ——
    否则 500m 外弹着点会低 3m，AI 一发都打不中（练习模式直接变沙包）。
@@ -252,6 +252,11 @@ export class Bot {
     } else {
       if (p.y < 90) aimPoint.y = Math.max(aimPoint.y, 240);
     }
+
+    /* v3.46：把"最终瞄点"挂到实例上 —— 直升机模式的机炮要沿它开火（见 modes/heli 的 botGunDir）。
+       必须放在 sway / 边界 / 升限修正**之后**，那才是真正想打的点。 */
+    if (!this.aimPt) this.aimPt = new THREE.Vector3();
+    this.aimPt.copy(aimPoint);
 
     // 期望 yaw/pitch
     const d = _v3.copy(aimPoint).sub(p).normalize();

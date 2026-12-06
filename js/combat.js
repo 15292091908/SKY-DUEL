@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1593';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1595';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
@@ -9,26 +9,27 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch,
-} from './state.js?v=1593';
-import { playerMagSelect } from './magazine.js?v=1593';
+} from './state.js?v=1595';
+import { playerMagSelect } from './magazine.js?v=1595';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
+  ROCKET_MAX_RANGE, ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1593';
-import { effects, audio, scene } from './core.js?v=1593';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1593';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1593';
-import { forwardOf } from './plane.js?v=1593';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1593';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1593';
-import { showKillcam, clearKillcam } from './killcam.js?v=1593';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1593';
-import { nextRound } from './match.js?v=1593';
+} from './config.js?v=1595';
+import { effects, audio, scene } from './core.js?v=1595';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1595';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1595';
+import { forwardOf } from './plane.js?v=1595';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1595';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1595';
+import { showKillcam, clearKillcam } from './killcam.js?v=1595';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1595';
+import { nextRound } from './match.js?v=1595';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1593';
+import { deathPos, setFiring } from './loop.js?v=1595';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -51,6 +52,77 @@ export const Z_AXIS = new THREE.Vector3(0, 0, 1);
    远距离仍按阻力掉速衰减（悬停 600m 剩 65%，巡航 600m 约 80%，但绝对值更高）。
    这个值由**射手端**算好，通过 hitRep 的 df 字段交给房主复算（房主没有这颗子弹的弹道，
    不传就只能按满伤害结算；夹紧在 0.2~BULLET_DMG_MAX，改包也拿不到超额伤害）。 */
+/* 火箭弹飞到 dist 需要多久（v3.46）——AI 打提前量用它，取代旧的 dist/ROCKET_AVG_SPEED。
+   旧的"燃料段平均速度 230m/s"对近距离明显偏快：前 150m 是从 0 匀加速（点火 1s），
+   300m 实际要 1.5s，按 230 算只有 1.3s → 提前量永远少 15~20%，AI 的火箭基本打不中。
+   这里按真实剖面解：点火段 s = ½at²，之后匀速 V_MAX（忽略无动力段的二次阻力，900m 内误差 <5%）。 */
+export function rocketFlightTime(dist) {
+  const d = Math.max(1, dist || 0);
+  const s0 = ROCKET_V_MAX * ROCKET_IGNITE_T * 0.5;          // 点火段行程（=150m）
+  if (d <= s0) return Math.sqrt((2 * d) / Math.max(1, ROCKET_BOOST_ACCEL));
+  return ROCKET_IGNITE_T + (d - s0) / ROCKET_V_MAX;
+}
+
+/* 火箭飞到 dist 需要多久（含载具速度 c）—— v3.46 的精确解。
+   速度剖面：点火段匀加速 a（地速 = c + a·t），之后匀速 V_MAX（地速 = c + V_MAX）。
+   比"平均速度"近似准得多，AI 的提前量才有意义。 */
+export function rocketTimeFor(dist, carrierSpeed) {
+  const c = Math.max(0, Math.min(ROCKET_CARRIER_MAX, carrierSpeed || 0));
+  const I = ROCKET_IGNITE_T, V = ROCKET_V_MAX;
+  const d = Math.max(1, dist || 0);
+  /* 弹轴经 aiRocketAim 修正后，巡航段的地速**恒为 V_MAX**（载具速度已经被弹轴"吃掉"），
+     只有点火那 1 秒是从载具地速匀速爬到 V_MAX → 平均 (c+V)/2。 */
+  const sI = (c + V) * 0.5 * I;
+  if (d <= sI) return I * Math.sqrt(d / sI);
+  return I + (d - sI) / V;
+}
+
+const _aiAim = new THREE.Vector3();
+const _aiDir = new THREE.Vector3();
+/* AI 的火箭瞄准解（v3.46）：迭代两次求提前量，再补重力下坠。
+   ★ 为什么必须算载具速度：火箭出管时**继承载具速度**（物理如此），
+     所以地速 = 载具 + 300·弹轴。旧版只按 300m/s 算提前量，飞机 95m/s 前飞时
+     会整整早到 30%，火箭从目标前方穿过去 —— 这就是"AI 打中了也不炸"的根因。
+   ★ 下坠不是 ½gt²：点火 1s 后进入"巡航"，那一段速度被重置成弹轴方向（重力归零），
+     真正持续下坠的只有燃料烧完（2.17s）之后 —— 旧版按 ½gt² 补会高出一大截。 */
+export function aiRocketAim(out, from, tgtPos, tgtVel, carrierSpeed, carrierVec) {
+  const c = Math.max(0, Math.min(ROCKET_CARRIER_MAX, carrierSpeed || 0));
+  _aiAim.copy(tgtPos);
+  let T = 1.5;
+  /* 迭代 4 次：提前量与"飞行时间"互相依赖（打得越远、目标跑得越远），
+     两次迭代在横向机动下会差 6~10m，四次能收到 3~4m。 */
+  for (let k = 0; k < 4; k++) {
+    T = rocketTimeFor(_aiAim.distanceTo(from), c);
+    _aiAim.copy(tgtPos).addScaledVector(tgtVel, T * 0.98);
+  }
+  T = rocketTimeFor(_aiAim.distanceTo(from), c);
+  let drop = 0.5 * 9.8 * ROCKET_IGNITE_T * ROCKET_IGNITE_T;              // 点火段
+  if (T > ROCKET_FUEL_T) { const t2 = T - ROCKET_FUEL_T; drop += 0.5 * 9.8 * t2 * t2; }   // 无动力段
+  _aiAim.y += drop;
+
+  /* ★ 弹轴修正（v3.46 关键）：火箭出管时**继承载具速度**，实际地速 = 载具速度 + V_MAX·弹轴。
+     直接按几何方向当弹轴，载具 130m/s 会把弹道带偏 —— 机头允许偏 11°（needDot 0.98），
+     800m 处就偏出 150m，"看着打中了却从旁边飞过去"。
+     反过来解：要让地速落在 u 方向上，弹轴 = (s·u − carrier)/V_MAX，
+     s 由 |s·u − carrier| = V_MAX 解出（二次方程）。 */
+  _aiDir.copy(_aiAim).sub(from);
+  const dist = _aiDir.length();
+  if (dist > 1e-3) {
+    _aiDir.divideScalar(dist);
+    if (carrierVec && carrierVec.lengthSq && carrierVec.lengthSq() > 4) {
+      const cd = _aiDir.dot(carrierVec);
+      const cc = carrierVec.lengthSq();
+      const disc = ROCKET_V_MAX * ROCKET_V_MAX + cd * cd - cc;
+      if (disc > 0) {
+        const sc = cd + Math.sqrt(disc);
+        return out.copy(_aiDir).multiplyScalar(sc).sub(carrierVec).divideScalar(ROCKET_V_MAX).normalize();
+      }
+    }
+    return out.copy(_aiDir);
+  }
+  return out.set(0, 0, -1);
+}
+
 export function bulletDmgFactor(b) {
   if (!b || !b.v0) return 1;
   const r = b.vel.length() / b.v0;
@@ -396,7 +468,8 @@ export function detonateRocket(r, mainPl, blastPos) {
         const o = v.isAAGun ? aaguns[v.id] : planes[v.id];
         if (!o) continue;
         setLastDmgFrom(killer);
-        o.hp -= v.dmg; if (o.hp <= 0) peerDie(v.id);
+        o.hp -= Math.round(v.dmg * allyDmgK(killer, v.isAAGun));   // v3.46：己方 AI 打地面目标时伤害放宽
+        if (o.hp <= 0) peerDie(v.id);
         setLastDmgFrom(null);
       }
     } else if (iAmHost) {
@@ -846,7 +919,12 @@ export function selfDestruct() {
   effects.explosion(deathPos, 1.4); audio.explosionAt(deathPos);
   deathBlast([deathPos.x, deathPos.y, deathPos.z], myPeerId);   // v3.32：阵亡爆炸波及周围
   // 练习模式：我被击落/坠毁也播报（无台账，纯本地）。lastDmgFrom === 我 = 自炸 → 播报「我 误伤 我」（sk 标记）
-  if (mode === 'practice') { const sk = _by === myPeerId; addKillFeed(sk ? myPeerId : _by, myPeerId, undefined, undefined, false, sk); }
+  if (mode === 'practice') {
+    const sk = _by === myPeerId;
+    if (_by && !sk) ledgerOf(_by).k++;   // 谁撞死/打死我的那台 AI 也要加人头
+    ledgerOf(myPeerId).d++;   // v3.46：练习模式也记阵亡（F 面板要显示）
+    addKillFeed(sk ? myPeerId : _by, myPeerId, undefined, undefined, false, sk);
+  }
   else if (iAmHost) { recordAuthKill(_by, myPeerId); setLastDmgFrom(null); netBroadcast({ t: 'died', id: myPeerId }); }
   myPlane.group.visible = false;
   // 非房主本地死亡也必须上报：若本地 hp 因"未确认预判+环境伤害"混合提前归零而房主随后否决射击，
@@ -872,7 +950,12 @@ export function selfDestructAAGun() {
   effects.explosion(deathPos, 1.6); audio.explosionAt(deathPos);
   deathBlast([deathPos.x, deathPos.y, deathPos.z], myPeerId);   // v3.32：阵亡爆炸波及周围
   myAAGun.group.visible = false;
-  if (mode === 'practice') { const sk = _by === myPeerId; addKillFeed(sk ? myPeerId : _by, myPeerId, undefined, undefined, false, sk); }   // 同上：自炸 → 「我 误伤 我」
+  if (mode === 'practice') {
+    const sk = _by === myPeerId;
+    if (_by && !sk) ledgerOf(_by).k++;   // 同上
+    ledgerOf(myPeerId).d++;   // v3.46：同上
+    addKillFeed(sk ? myPeerId : _by, myPeerId, undefined, undefined, false, sk);
+  }   // 同上：自炸 → 「我 误伤 我」
   else if (iAmHost) { recordAuthKill(_by, myPeerId); setLastDmgFrom(null); netBroadcast({ t: 'died', id: myPeerId }); }
   if (mode !== 'practice' && !iAmHost && hostPeerId) netSendEventTo(hostPeerId, { t: 'died', id: myPeerId });
   if (STATE.matchType === 'dm' && mode !== 'practice') { startKillcam(_killer); scheduleRespawn(myPeerId); }
@@ -1404,6 +1487,22 @@ export function teamOf(id) {
   if (aaguns[id]) return aaguns[id].team;
   return null;
 }
+/* 练习模式里**己方 AI** 的伤害系数（v3.46）
+   两边 AI 是同一套代码、同一套枪，但"AI 打 AI"和"人打 AI"的命中率差一个数量级：
+   友军直升机的机枪 dps 只有玩家的 1/4，150 血的防空车要打十几秒，它 5 秒就被打下来了 ——
+   僚机永远杀不死人，只能给玩家留烂摊子（用户反馈）。
+   这里只放大「AI 打 AI」的伤害（玩家参与的伤害一律不放大），是练习模式专属的平衡手段：
+   玻璃大炮的僚机至少能换掉对面一台。 */
+export const ALLY_DMG_K = 2.3;
+/* isGround = 目标是不是地面载具。只有"AI 打 AI 的地面载具"才放大：
+   直升机突袭/防空车突袭里，友军飞机的机枪 dps 只有玩家的 1/4，150 血的防空车打十几秒，
+   自己 5 秒就被打下来了；而空对空两边完全对等，不需要补偿（放大反而让僚机一个人打穿全场）。 */
+export function allyDmgK(shooterId, isGround) {
+  if (mode !== 'practice' || !shooterId || !isGround) return 1;
+  const t = teamOf(shooterId);
+  return (t !== null && t === myTeam) ? ALLY_DMG_K : 1;
+}
+
 export function isFriendlyFire(killer, victim) {
   if (!killer || !victim || killer === victim) return false;
   const a = teamOf(killer), b = teamOf(victim);
@@ -1416,8 +1515,13 @@ export function recordAuthKill(killer, victim) {
   const sk = !!killer && killer === victim;
   const ff = !sk && isFriendlyFire(killer, victim);   // v3.5.1 误杀队友：不计人头，播报改「误杀」（自炸不走这条）
   if (mode === 'practice') {
-    // 练习模式：无台账，击杀数就在此本地统计（覆盖子弹/火箭/碰撞所有致死路径，避免逐路径漏加）
+    /* 练习模式：本地即权威。
+       v3.46：**同时写 killLedger** —— F 实时战绩面板读的就是这份台账，
+       以前练习模式完全没有台账，表格里击杀/阵亡/净击杀全是 0。
+       （killCount 仍然单独维护，它是右上角「击杀 N」的口径。） */
     if (killer === myPeerId && !ff && !sk) setKillCount(killCount + 1);
+    if (killer && !ff && !sk) ledgerOf(killer).k++;
+    if (!ff) ledgerOf(victim).d++;
     addKillFeed(killer, victim, undefined, undefined, ff, sk);
     return;
   }

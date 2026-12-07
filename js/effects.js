@@ -17,12 +17,16 @@ const _shQ = new THREE.Quaternion();
    落地/落海后 1 秒消失（用户口径）。刻意**不做**建筑碰撞检测 —— 弹壳直径只有 5cm，
    落在屋顶或墙后本来就看不出区别，而每帧对上百枚弹壳做世界碰撞是纯浪费。
    池子按种类预建，满了就丢新的（最坏情况是"这一发看不到弹壳"，不会掉帧）。 */
+/* port = 抛壳窗相对**炮口**的偏移（沿弹道方向取负 = 向后，side = 右，up = 上）。
+   v3.49：以前所有弹壳都从炮口（pos 就是枪口/炮口）生成，等于"子弹和弹壳同一个孔往外冒"。
+   现在按载具给出抛壳窗：机枪/机炮 = 枪机侧面（退后 0.55m、右侧 0.4m）；
+   坦克 = 炮塔尾舱（退后 1.35m、右侧 0.55m）；霰弹巢 = 机炮下方直接掉。 */
 const CASING_KINDS = {
-  mg:        { r: 0.052, h: 0.24, color: 0xc9a441, metalness: 0.78, roughness: 0.40, v: 3.4, up: 2.7, spin: 15, cap: 64 },
-  he:        { r: 0.052, h: 0.24, color: 0xd4532a, metalness: 0.55, roughness: 0.50, v: 3.4, up: 2.7, spin: 15, cap: 32 },
-  tank_ap:   { r: 0.095, h: 0.44, color: 0xd9b451, metalness: 0.72, roughness: 0.44, v: 4.2, up: 3.3, spin: 9,  cap: 18 },
-  tank_heat: { r: 0.095, h: 0.44, color: 0xb04a22, metalness: 0.48, roughness: 0.55, v: 4.2, up: 3.3, spin: 9,  cap: 18 },
-  drum:      { r: 0.155, h: 0.30, color: 0x8f959b, metalness: 0.85, roughness: 0.34, v: 1.7, up: 1.1, spin: 7,  cap: 6 },
+  mg:        { r: 0.052, h: 0.24, color: 0xc9a441, metalness: 0.78, roughness: 0.40, v: 3.4, up: 2.7, spin: 15, cap: 64, port: { back: 1.15, side: 0.34, up: -0.04 } },
+  he:        { r: 0.052, h: 0.24, color: 0xd4532a, metalness: 0.55, roughness: 0.50, v: 3.4, up: 2.7, spin: 15, cap: 32, port: { back: 1.15, side: 0.34, up: -0.04 } },
+  tank_ap:   { r: 0.095, h: 0.44, color: 0xd9b451, metalness: 0.72, roughness: 0.44, v: 4.2, up: 3.3, spin: 9,  cap: 18, port: { back: 2.90, side: 0.55, up: 0.05 } },
+  tank_heat: { r: 0.095, h: 0.44, color: 0xb04a22, metalness: 0.48, roughness: 0.55, v: 4.2, up: 3.3, spin: 9,  cap: 18, port: { back: 2.90, side: 0.55, up: 0.05 } },
+  drum:      { r: 0.155, h: 0.30, color: 0x8f959b, metalness: 0.85, roughness: 0.34, v: 1.7, up: 1.1, spin: 7,  cap: 6,  port: { back: 0.30, side: 0.0, up: -0.30 } },
 };
 const CASING_CULL_SQ = 110 * 110;   // 110m 外的弹壳是亚像素，直接不生成（也避免池子被远处占满）
 const CASING_LAND_LIFE = 1.0;       // 落地/落海后存活秒数（用户指定 1s）
@@ -185,10 +189,13 @@ export class Effects {
     _csRight.copy(dir).cross(_csUp);
     if (_csRight.lengthSq() < 0.02) _csRight.set(1, 0, 0); else _csRight.normalize();
 
+    /* 抛壳窗位置：从炮口沿弹轴后退 + 向右侧偏 + 上下微调（偏移量见 CASING_KINDS[x].port） */
+    const _pt = K.port || { back: 0.28, side: 0.22, up: 0 };
     const m = c.mesh;
     m.position.copy(pos)
-      .addScaledVector(_csRight, 0.22)
-      .addScaledVector(dir, -0.28);        // 抛壳窗在枪口后下方一点
+      .addScaledVector(dir, -_pt.back)
+      .addScaledVector(_csRight, _pt.side);
+    m.position.y += (_pt.up || 0);
     m.quaternion.setFromEuler(new THREE.Euler(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
     m.visible = true;
 

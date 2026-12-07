@@ -14,8 +14,8 @@
 //   · 相机跟"视角"而不是"炮塔"→ 机体追赶时画面不再被拽回（修复一抽一抽）
 //   · 所有角度差都做 ±π 归一 → 不会绕远路 / 下一回合原地狂转
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1596';   // 开镜外框皮肤（四台载具共用，v3.32.6）
-import { Batch, tf, loft, wing, zCyl, rodGeo, ball, paintMat } from './modelkit.js?v=1596';
+import { ensureScopeSkin } from './hud.js?v=1597';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, wing, zCyl, rodGeo, ball, paintMat } from './modelkit.js?v=1597';
 
 export const HELI = {
   speedMax: 108, speedBack: -40,
@@ -169,10 +169,34 @@ export function buildHeli(color, opts) {
     { z: -2.25, w: 1.00, top: 0.14, bot: 0.0, y: 0.50, n: 2.4 },
     { z: -2.05, w: 1.00, top: 0.10, bot: 0.0, y: 0.54, n: 2.4 },
   ], { segs: 12, uvU: 1, uvV: 1, capStart: false, capEnd: false }), null, 'keep');
-  // 舱门框（机身两侧的暗色门缝）
+  /* 舱门框（机身两侧的暗色门缝）
+     v3.49：以前是固定 x=0.845 / 0.86 的竖杆 —— 但机身在 z=-1.95 处半宽只有 ≈0.70，
+     这两根杆就悬在蒙皮外侧 0.14m，从侧面/上方看是"机身左右各飘着一根黑棍"（用户反馈）。
+     现在按机身的超椭圆截面逐点求宽度，门缝贴着蒙皮走。 */
+  const hullAt = (z) => {
+    const f = fusSec;
+    if (z <= f[0].z) return f[0];
+    if (z >= f[f.length - 1].z) return f[f.length - 1];
+    for (let i = 0; i < f.length - 1; i++) {
+      const a = f[i], b = f[i + 1];
+      if (z >= a.z && z <= b.z) {
+        const k = (z - a.z) / ((b.z - a.z) || 1);
+        return { w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k, y: a.y + (b.y - a.y) * k, n: a.n + (b.n - a.n) * k };
+      }
+    }
+    return f[f.length - 1];
+  };
+  const hullX = (z, y) => {
+    const q = hullAt(z);
+    const hy = Math.max(1e-4, q.h / 2);
+    const u = Math.min(0.99, Math.abs((y - q.y) / hy));
+    return (q.w / 2) * Math.pow(Math.max(0.001, 1 - Math.pow(u, q.n)), 1 / q.n);
+  };
   for (const s of [-1, 1]) {
-    B.add(dark, rodGeo([s * 0.845, 0.48, -1.95], [s * 0.845, -0.55, -1.95], 0.014, 0.014, 4));
-    B.add(dark, rodGeo([s * 0.86, 0.50, -0.85], [s * 0.86, -0.62, -0.85], 0.014, 0.014, 4));
+    for (const [z, ys] of [[-1.95, [0.44, 0.24, 0.02, -0.20, -0.42]], [-0.85, [0.48, 0.28, 0.04, -0.20, -0.46]]]) {
+      const pts = ys.map((y) => [s * (hullX(z, y) - 0.006), y, z]);
+      for (let i = 0; i < pts.length - 1; i++) B.add(dark, rodGeo(pts[i], pts[i + 1], 0.013, 0.013, 4));
+    }
   }
 
   /* ---------- 3. 发动机舱 / 主减速器 / 排气 ---------- */

@@ -1,35 +1,35 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1596';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1597';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
   sbRows, setSbRows, setLastDmgFrom, setKillCount, world, crashPairs,
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-  setAimYaw, setAimPitch,
-} from './state.js?v=1596';
-import { playerMagSelect } from './magazine.js?v=1596';
+  setAimYaw, setAimPitch, setZoom,
+} from './state.js?v=1597';
+import { playerMagSelect } from './magazine.js?v=1597';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
-  ROCKET_MAX_RANGE, ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
+  ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1596';
-import { effects, audio, scene } from './core.js?v=1596';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1596';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1596';
-import { forwardOf } from './plane.js?v=1596';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1596';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1596';
-import { showKillcam, clearKillcam } from './killcam.js?v=1596';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1596';
-import { nextRound } from './match.js?v=1596';
+} from './config.js?v=1597';
+import { effects, audio, scene } from './core.js?v=1597';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1597';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1597';
+import { forwardOf } from './plane.js?v=1597';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1597';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1597';
+import { showKillcam, clearKillcam } from './killcam.js?v=1597';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1597';
+import { nextRound } from './match.js?v=1597';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1596';
+import { deathPos, setFiring } from './loop.js?v=1597';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -1579,6 +1579,14 @@ export function matchOver(iWon) {
 // 非房主端应用房主权威的胜利判定
 export function applyMatchEnd(iWon) {
   STATE.matchEnded = true;
+  /* v3.49：开镜状态下打完最后一局 → 结算面板后面还压着瞄准镜的外框/暗角（用户反馈）。
+     这里统一收镜：zoom 置 false 之后，各载具每帧的 update*Scope 会把 .on 与 body.aimScope 收干净；
+     再顺手直接摘一次，避免"最后一帧之后 loop 因别的原因停住"导致类残留。 */
+  setZoom(false);
+  if (typeof document !== 'undefined') {
+    document.body.classList.remove('aimScope');
+    for (const el of document.querySelectorAll('.asBox')) el.classList.remove('on');
+  }
   clearKillcam();   // 死斗：结算面板不能被击杀镜头小卡压住（卡片 z-index 高于遮罩）
   matchTitle.textContent = iWon ? '最终胜利' : '惜败';
   matchTitle.style.color = iWon ? '#7CFC98' : '#ff7a6b';

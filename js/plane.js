@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1596';   // 开镜外框皮肤（四台载具共用，v3.32.6）
-import { Batch, tf, loft, wing, wingStations, zCyl, rodGeo, ball, torusZ, paintMat, stdMat } from './modelkit.js?v=1596';
+import { ensureScopeSkin } from './hud.js?v=1597';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, wing, wingStations, zCyl, rodGeo, ball, torusZ, paintMat, stdMat } from './modelkit.js?v=1597';
 
 // 翼站位镜像（左翼）：x 取反，绕向由 wing() 内部自检纠正
 const mirrorSt = (st) => st.map((s) => Object.assign({}, s, { x: -s.x }));
@@ -235,11 +235,23 @@ export function buildPlane(color) {
   ], { segs: 14, uvU: 2, uvV: 2 }), null, 'keep');
   B.add(mDark, new THREE.BoxGeometry(0.14, 0.30, 0.72), tf([0, -0.52, 0.25]));
 
-  // 机翼机炮（从翼前缘伸出，与炮口坐标一致：x=±2.4, y=-0.05, z=-1.7）
+  /* 机翼机炮（炮口 = 开火坐标）
+     v3.49：以前炮管从 z=-1.70 伸到 -0.45、而且略低于翼面，从上方看只剩前缘外那一截黑棍悬在空中
+     （用户反馈的"机翼左右各飘着一个黑块"）。现在改成"短炮管 + 翼面整流罩"：
+       · 整流罩从翼面长出来，把炮管根部和前缘的台阶完全糊住；
+       · 炮管只在前缘外露 ~0.25m，带炮口环；
+       · 开火坐标随之移到炮口（x=±2.4, y=-0.03, z=-1.20），弹道/命中完全不变。 */
+  const GUN_Z = -1.20;
   for (const s of [-1, 1]) {
-    B.add(mBlack, zCyl(-1.70, -0.45, 0.045, 0.055, 8), tf([s * 2.4, -0.05, 0]));
-    B.add(mSteel, zCyl(-0.98, -0.72, 0.075, 0.085, 10), tf([s * 2.4, -0.05, 0]));
-    B.add(mSteel, torusZ(0.07, 0.018, 10), tf([s * 2.4, -0.05, -1.62]));
+    B.add(mBlack, zCyl(GUN_Z, -0.55, 0.042, 0.050, 8), tf([s * 2.4, -0.03, 0]));
+    B.add(mSteel, torusZ(0.058, 0.016, 10), tf([s * 2.4, -0.03, GUN_Z + 0.06]));
+    B.add(mSkin, loft([
+      { z: -1.04, w: 0.10, top: 0.045, bot: 0.045, x: s * 2.4, y: -0.03, n: 2.2 },
+      { z: -0.85, w: 0.17, top: 0.070, bot: 0.055, x: s * 2.4, y: -0.025, n: 2.2 },
+      { z: -0.45, w: 0.22, top: 0.085, bot: 0.060, x: s * 2.4, y: -0.020, n: 2.2 },
+      { z: 0.00, w: 0.25, top: 0.075, bot: 0.030, x: s * 2.4, y: -0.015, n: 2.2 },
+      { z: 0.38, w: 0.15, top: 0.040, bot: 0.000, x: s * 2.4, y: -0.010, n: 2.0 },
+    ], { segs: 10, uvU: 1, uvV: 1, capStart: false, capEnd: false }), null, 'keep');
   }
 
   // 翼下火箭发射巢 ×2（v3.10.5：2 号武器火箭炮的视觉挂载，常驻可见）
@@ -305,7 +317,7 @@ export function buildPlane(color) {
     { name: '机身',   part: 'body',    offset: new THREE.Vector3(0, 0, 1.2),    r: 2.0, fallback: true, _w: new THREE.Vector3() }
   ];
   // 机炮口（本地坐标）
-  const guns = [new THREE.Vector3(-2.4, -0.05, -1.7), new THREE.Vector3(2.4, -0.05, -1.7)];
+  const guns = [new THREE.Vector3(-2.4, -0.03, -1.20), new THREE.Vector3(2.4, -0.03, -1.20)];   // v3.49：与翼炮炮口一致
   /* 火箭巢口（v3.17.1）：左右翼下各一个发射巢，每侧取上方内管作为出膛点，
      两发备弹按 左 → 右 交替（旧版固定取 [0]，两发都从左翼飞出来）。 */
   const rocketMuzzles = [

@@ -1,10 +1,10 @@
 // js/core.js — 3D 与音频基础设施（v3.4 从 main.js 抽出）
 // 版本标签 / 设备检测 / WebGL 渲染器 / 场景 / 相机 / 特效 / 音频（全局单例）
 import * as THREE from 'three';
-import { Effects } from './effects.js?v=1596';
-import { AudioEngine } from './audio.js?v=1596';
-import { GAME_VERSION } from './config.js?v=1596';
-import { PostFX } from './post.js?v=1596';
+import { Effects } from './effects.js?v=1597';
+import { AudioEngine } from './audio.js?v=1597';
+import { GAME_VERSION } from './config.js?v=1597';
+import { PostFX } from './post.js?v=1597';
 
 /* ================= 版本号（部署识别；每次发版递增） ================= */
 // 注意：不能在此处使用 $（它在文件下部用 const 声明，TDZ 会抛 ReferenceError 导致整个模块崩溃）

@@ -8,14 +8,14 @@ import {
   roster, myTeam, myPeerId, mySlot, gamemode, iAmHost, STATE, lobbyPickedMap,
   setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound,
   setMyPickSide, setPickStartTs, setPickDealPending, setMyTeam, setMySlot, setLobbyPickedMap,
-} from './state.js?v=1598';
-import { modeDef, modeField } from './mode.js?v=1598';   // 「游戏内」模式模块
-import { $, menuToast } from './hud.js?v=1598';
-import { hideAllPanels, showMenuBox, renderMapCards } from './lobby.js?v=1598';
-import { backToMenu } from './reset.js?v=1598';   // 软重置（回菜单不刷新）
-import { rebuildWorld } from './scene3d.js?v=1598';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1598';
-import { beginMatch } from './sdp.js?v=1598';
+} from './state.js?v=1599';
+import { modeDef, modeField } from './mode.js?v=1599';   // 「游戏内」模式模块
+import { $, menuToast } from './hud.js?v=1599';
+import { hideAllPanels, showMenuBox, renderMapCards } from './lobby.js?v=1599';
+import { backToMenu } from './reset.js?v=1599';   // 软重置（回菜单不刷新）
+import { rebuildWorld } from './scene3d.js?v=1599';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1599';
+import { beginMatch } from './sdp.js?v=1599';
 
 // 房主：两阵营已分配人数 / 容量上限（奇数时不对称）
 let curPickC0 = 0, curPickC1 = 0, pickTs0 = 1, pickTs1 = 1;

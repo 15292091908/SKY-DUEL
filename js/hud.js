@@ -1,8 +1,8 @@
 // js/hud.js — HUD 与提示层（v3.4 从 main.js 抽出）
 // 职责：DOM 元素引用、横幅/浮层提示（banner/subBanner/menuToast）、命中提示（showPart/showHitmark）、
 //       比分圆点（updateScore）、击杀播报（addKillFeed/clearKillFeed）、提示计时器（tickHudTimers）
-import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1598';
-import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1598';
+import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1599';
+import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1599';
 
 /* ================= DOM ================= */
 export const $ = (id) => document.getElementById(id);

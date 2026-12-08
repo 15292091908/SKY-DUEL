@@ -10,7 +10,7 @@
 //
 // 车体坐标：机头 -Z，地面 y=0；炮塔中心 y≈2.55。
 import * as THREE from 'three';
-import { Batch, tf, loft, profile, cbox, zCyl, rodGeo, ball, wheelX, beltGeo, trackLoop, paintMat, stdMat, trackMaps } from './modelkit.js?v=1598';
+import { Batch, tf, loft, profile, cbox, zCyl, rodGeo, ball, wheelX, beltGeo, trackLoop, paintMat, stdMat, trackMaps } from './modelkit.js?v=1599';
 
 const std = (color, m, r, extra) => new THREE.MeshStandardMaterial(Object.assign({
   color, metalness: m === undefined ? 0.28 : m, roughness: r === undefined ? 0.68 : r,

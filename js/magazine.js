@@ -18,9 +18,9 @@
 
    调用方只需提供"自己是地面载具还是飞机"（容量不同：防空车机枪 300 / 飞机 100）。
 */
-import { modeField } from './mode.js?v=1598';
-import { HE_MAG } from './config.js?v=1598';
-import { magAmmo, magReload, magLoaded, magSwap, setMagAmmo, setMagReload, setMagLoaded, meIsAAGun, planeWeapon } from './state.js?v=1598';
+import { modeField } from './mode.js?v=1599';
+import { HE_MAG } from './config.js?v=1599';
+import { magAmmo, magReload, magLoaded, magSwap, setMagAmmo, setMagReload, setMagLoaded, meIsAAGun, planeWeapon } from './state.js?v=1599';
 
 /* 某个弹种的弹夹容量（与模式配置同一张表） */
 export function magCapOf(kind, isGround) {
@@ -93,8 +93,20 @@ export function magUse(st) {
   if (st.ammo <= 0) { st.ammo = 0; st.reload = magReloadTime(); }
 }
 
-/* 推进换弹计时；返回 true = 这一帧刚好装完 */
+/* 推进换弹计时；返回 true = 这一帧当前枪管刚好装完
+   v3.50：**后台换弹**。以前切走的那根枪管 reload 被冻结在分仓里，切回来还要接着等 ——
+   玩家打完一号→切二号→打完二号→切回一号，一号还是空的（用户反馈"无法后台换弹"）。
+   现在分仓里的每根枪管都在读自己的条，装完就地补满，切回来即可用；
+   与"机炮装填中切火箭/炸弹"的行为也一致（那条路径本来就没停表）。 */
 export function magTick(st, dt, isGround) {
+  if (st.stash) {
+    for (const k in st.stash) {
+      const e = st.stash[k];
+      if (!e || typeof e !== 'object' || !(e.r > 0)) continue;
+      e.r = Math.max(0, e.r - dt);
+      if (e.r <= 0) { e.r = 0; e.a = magCapOf(k, isGround); }   // 后台装完 → 直接补满
+    }
+  }
   if (st.reload <= 0) return false;
   st.reload = Math.max(0, st.reload - dt);
   if (st.reload > 0) return false;

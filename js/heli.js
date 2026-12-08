@@ -14,8 +14,8 @@
 //   · 相机跟"视角"而不是"炮塔"→ 机体追赶时画面不再被拽回（修复一抽一抽）
 //   · 所有角度差都做 ±π 归一 → 不会绕远路 / 下一回合原地狂转
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1598';   // 开镜外框皮肤（四台载具共用，v3.32.6）
-import { Batch, tf, loft, wing, zCyl, rodGeo, ball, paintMat } from './modelkit.js?v=1598';
+import { ensureScopeSkin } from './hud.js?v=1599';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, wing, zCyl, rodGeo, ball, paintMat } from './modelkit.js?v=1599';
 
 export const HELI = {
   speedMax: 108, speedBack: -40,

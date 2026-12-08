@@ -1,7 +1,7 @@
 // js/modes/heli/maps/base.js —— 直升机模式的独立副本（与 aavs/maps/base.js 同源；改地形时两处一起改） — 军事基地小岛（防空车玩法地图，紧凑型）
 import * as THREE from 'three';
-import { rand, setupSun, makeOcean, makeGroundTexture, worldUV, prng, withSeed, hashStr, burn } from '../../../world/common.js?v=1597';
-import { mergeGeos } from '../../../modelkit.js?v=1597';
+import { rand, setupSun, makeOcean, makeGroundTexture, worldUV, prng, withSeed, hashStr, burn } from '../../../world/common.js?v=1598';
+import { mergeGeos } from '../../../modelkit.js?v=1598';
 
 // 真实机场跑道贴图：边线/中线虚线/跑道号码/接地带标线/瞄准点/橡胶痕迹
 function makeRunwayTexture() {

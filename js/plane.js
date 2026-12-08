@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1597';   // 开镜外框皮肤（四台载具共用，v3.32.6）
-import { Batch, tf, loft, wing, wingStations, zCyl, rodGeo, ball, torusZ, paintMat, stdMat } from './modelkit.js?v=1597';
+import { ensureScopeSkin } from './hud.js?v=1598';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, wing, wingStations, zCyl, rodGeo, ball, torusZ, paintMat, stdMat } from './modelkit.js?v=1598';
 
 // 翼站位镜像（左翼）：x 取反，绕向由 wing() 内部自检纠正
 const mirrorSt = (st) => st.map((s) => Object.assign({}, s, { x: -s.x }));
@@ -69,13 +69,11 @@ export function buildPlane(color) {
   B.add(mSteel, torusZ(0.50, 0.035, 20), tf([0, 0, -5.10]));
   // 罩内发动机正面（深色圆盘，挡住"空心"）
   B.add(mBlack, new THREE.CircleGeometry(0.46, 20), tf([0, 0, -5.12], [0, Math.PI, 0]));
-  // 排气管：每侧 4 根短管，沿整流罩后缘微后掠
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 4; i++) {
-      const z = -4.55 + i * 0.26;
-      B.add(mSteel, zCyl(z - 0.02, z + 0.34, 0.055, 0.068, 8), tf([s * 0.53, 0.12 + (i % 2) * 0.09, 0], [0, s * -0.22, 0]));
-    }
-  }
+  /* 排气管：v3.50 删掉。
+     原来每侧 4 根 zCyl 用 tf([±0.53, 0.12/0.21, 0], [0, ±-0.22, 0]) 摆位，但 Matrix4 的旋转是
+     绕**模型原点**做的，而管体本身在 z≈-4.5m 处 —— 0.22 rad 的偏航把它整体甩出 ≈1m，
+     于是整流罩两侧各挂着一串悬空黑短管（用户截图圈出来的"浮空黑色物体"，射线拾取实测 x=±1.39）。
+     这些只是进气/排气细节，删除不影响任何判定几何与开火坐标。 */
   // 化油器进气口（罩下）
   B.add(mDark, loft([
     { z: -4.95, w: 0.16, h: 0.12, y: -0.56, n: 2 },

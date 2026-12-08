@@ -12,12 +12,12 @@
 import {
   STATE, planes, aaguns, roster, killLedger, myPeerId, myName, myTeam, mySlot,
   myPlane, me, myAAGun, meAAGun, meIsAAGun, mode, world, botNames,
-} from './state.js?v=1597';
-import { AAGUN_HP } from './config.js?v=1597';
+} from './state.js?v=1598';
+import { AAGUN_HP } from './config.js?v=1598';
 import * as THREE from 'three';
-import { modeField } from './mode.js?v=1597';
-import { $ } from './hud.js?v=1597';
-import { spec } from './spectate.js?v=1597';
+import { modeField } from './mode.js?v=1598';
+import { $ } from './hud.js?v=1598';
+import { spec } from './spectate.js?v=1598';
 
 const _fwd = new THREE.Vector3();
 

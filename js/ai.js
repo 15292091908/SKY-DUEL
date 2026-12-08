@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1597';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1597';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1598';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1598';
 /* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
    不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
-import { lv } from './aidiff.js?v=1597';
+import { lv } from './aidiff.js?v=1598';
 
 /* v3.17：子弹有重力和阻力，AI 必须自己抬枪 ——
    否则 500m 外弹着点会低 3m，AI 一发都打不中（练习模式直接变沙包）。

@@ -9,7 +9,7 @@
     之后是 'bot2'、'bot3'…（**不是** bot1，保持「bot = 第一个」的语义不破）。
 */
 import * as THREE from 'three';
-import { planes, aaguns, botNames } from './state.js?v=1597';
+import { planes, aaguns, botNames } from './state.js?v=1598';
 
 /* ★ 全局自增：两队都要造 AI，用「每队各自从 0 数」会在 3v3 里撞 id
    （友军 'bot' 刚建好就被敌军 'bot' 覆盖 → 友机变成孤儿网格漂在原点，

@@ -10,25 +10,25 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1599';
+import { scene, camera, effects, audio } from '../../core.js?v=1600';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1599';
+} from '../../state.js?v=1600';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1599';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1599';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1599';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1599';
-import { TankBot } from './ai.js?v=1599';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1599';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1599';   // 全游戏部位倍率表
+} from '../../combat.js?v=1600';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1600';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1600';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1600';
+import { TankBot } from './ai.js?v=1600';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1600';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1600';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1599';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1599';
+} from './maps/farm.js?v=1600';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1600';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -467,8 +467,9 @@ function segSolidT(p0, p1, c) {
 }
 
 /* 命中坦克：车体 + 炮塔两个球，取最近。
-   shooterTeam = 开火方队伍：只考虑**不同队**的单位；skipMe 用于自己的炮弹不撞自己。 */
-function tankHitT(p0, p1, shooterTeam, skipMe) {
+   v3.51：不分队伍（练习 = 联机，队友的炮弹也能打中自己人）；只排除这一发自己的发射者 ownerId，
+   skipMe 用于"我的炮弹不撞我自己"。 */
+function tankHitT(p0, p1, shooterTeam, skipMe, ownerId) {
   let best = null;
   const consider = (id, pos, unit, isMe) => {
     const t1 = segSphereT(p0, p1, pos.x, pos.y + 1.5, pos.z, 3.0);
@@ -491,10 +492,12 @@ function tankHitT(p0, p1, shooterTeam, skipMe) {
     }
     best = { t, id, pos, unit, isMe, part };
   };
-  if (!skipMe && meAAGun && meAAGun.alive && myTeam !== shooterTeam) consider(myPeerId, myAAGun.group.position, meAAGun, true);
+  /* v3.51：**不再按队伍跳过** —— 练习模式与联机一致，队友的炮弹同样能打中自己人。
+     只排除"自己打出的那一发"（ownerId），否则炮口一出来就会撞到自己的车。 */
+  if (!skipMe && meAAGun && meAAGun.alive) consider(myPeerId, myAAGun.group.position, meAAGun, true);
   for (const id in aaguns) {
     const ag = aaguns[id];
-    if (!ag.alive || ag.team === shooterTeam) continue;
+    if (!ag.alive || id === ownerId) continue;
     consider(id, ag.aagun.group.position, ag.ent, false);
   }
   return best;
@@ -586,12 +589,7 @@ export function ammoBlast(posArr, shooterId, excludeId) {
     if (ag.alive && id !== excludeId) hits.push({ id, pos: ag.aagun.group.position, me: false, ent: ag.ent });
   }
   for (const it of hits) {
-    /* v3.48：练习模式无友伤 —— 弹药架殉爆不波及队友（自己的自伤保留） */
-    if (mode === 'practice' && it.id !== shooterId) {
-      const _st = (shooterId === myPeerId) ? myTeam : (aaguns[shooterId] ? aaguns[shooterId].team : null);
-      const _vt = (it.id === myPeerId) ? myTeam : (aaguns[it.id] ? aaguns[it.id].team : null);
-      if (_st !== null && _st === _vt) continue;
-    }
+    /* v3.51：练习模式不再按队伍过滤 —— 弹药架殉爆同样会波及队友（与联机一致） */
     const d = it.pos.distanceTo(c);
     if (d > R) continue;
     /* 距离衰减：中心 62、8m ≈ 40、14m ≈ 22、边缘 6 —— 停在旁边的车会被一起带走 */
@@ -855,7 +853,7 @@ function updateShells(dt) {
       }
 
       // 近战坦克（先算，和墙体比距离）
-      const tank = tankHitT(s.prev, s.pos, s.team, s.src === 'me');
+      const tank = tankHitT(s.prev, s.pos, s.team, s.src === 'me', s.owner);
       const prop = raycastProp(s.prev, s.pos);
       let solidT = -1;
       const cols = (world && world.colliders) || [];

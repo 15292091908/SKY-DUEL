@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1599';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1600';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
@@ -9,8 +9,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1599';
-import { playerMagSelect } from './magazine.js?v=1599';
+} from './state.js?v=1600';
+import { playerMagSelect } from './magazine.js?v=1600';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,18 +18,18 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1599';
-import { effects, audio, scene } from './core.js?v=1599';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1599';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1599';
-import { forwardOf } from './plane.js?v=1599';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1599';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1599';
-import { showKillcam, clearKillcam } from './killcam.js?v=1599';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1599';
-import { nextRound } from './match.js?v=1599';
+} from './config.js?v=1600';
+import { effects, audio, scene } from './core.js?v=1600';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1600';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1600';
+import { forwardOf } from './plane.js?v=1600';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1600';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1600';
+import { showKillcam, clearKillcam } from './killcam.js?v=1600';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1600';
+import { nextRound } from './match.js?v=1600';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1599';
+import { deathPos, setFiring } from './loop.js?v=1600';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -455,16 +455,9 @@ export function detonateRocket(r, mainPl, blastPos) {
   if (selfAlive && selfPos && pos.distanceTo(selfPos) < BR) {
     victims.push({ id: myPeerId, dmg: dmgAt(pos.distanceTo(selfPos)), isAAGun: meIsAAGun, self: true });
   }
-  /* v3.48：**练习模式没有友伤** —— 火箭/炸弹的爆炸只伤敌人，队友站爆心也一点血不掉。
-     （自伤保留：低空投弹照样会把自己炸了，那是玩法的一部分；撞击也仍是同归于尽，见 loop.js 的碰撞段。）
-     联机模式不动：那里队友误伤是有意义的战术风险。 */
-  if (mode === 'practice') {
-    const _kt = teamOf(killer);
-    for (let i = victims.length - 1; i >= 0; i--) {
-      const v = victims[i];
-      if (!v.self && _kt !== null && teamOf(v.id) === _kt) victims.splice(i, 1);
-    }
-  }
+  /* v3.51：**练习模式与联机一致 —— 爆炸照样伤队友**。
+     （v3.48 曾在这里按队伍过滤 victims，等于练习模式火箭/炸弹对队友无效；用户明确要求
+      "所有能造成伤害的东西既能打对方也能打队友"，所以过滤已删除。自伤一直保留。） */
   // 友伤提示（v3.5.1）：我发射的火箭波及到队友 → 屏幕中下方弹「误伤队友」（自伤不算）
   if (r.src === 'me' && victims.some((v) => !v.self && teamOf(v.id) === myTeam)) showFriendlyFire();
   for (const v of victims) {
@@ -1300,8 +1293,7 @@ export function partBlast(posArr, shooterId, excludeId) {
   for (const id in planes) { const pl = planes[id]; if (pl.alive && id !== excludeId) hits.push({ id, pos: pl.plane.group.position, me: false, air: true }); }
   for (const id in aaguns) { const ag = aaguns[id]; if (ag.alive && id !== excludeId) hits.push({ id, pos: ag.aagun.group.position, me: false, air: false }); }
   for (const h of hits) {
-    /* v3.48：练习模式无友伤 —— 弹药架殉爆也不伤队友（自己的自伤保留） */
-    if (mode === 'practice' && h.id !== shooterId && teamOf(h.id) === teamOf(shooterId)) continue;
+    /* v3.51：练习模式不再按队伍过滤 —— 殉爆同样会伤队友（与联机一致） */
     const R = h.air ? R_AIR : R_GROUND;
     const d = h.pos.distanceTo(c);
     if (d > R) continue;
@@ -1336,8 +1328,7 @@ function deathBlast(posArr, deadId) {
   for (const id in planes) { const pl = planes[id]; if (pl.alive && id !== deadId) hits.push({ id, pos: pl.plane.group.position, me: false }); }
   for (const id in aaguns) { const ag = aaguns[id]; if (ag.alive && id !== deadId) hits.push({ id, pos: ag.aagun.group.position, me: false }); }
   for (const h of hits) {
-    /* v3.48：同上 —— 队友阵亡的那声爆炸不会炸到自己人 */
-    if (mode === 'practice' && h.id !== deadId && teamOf(h.id) === teamOf(deadId)) continue;
+    /* v3.51：同上 —— 阵亡爆炸也不分敌我（练习 = 联机） */
     const d = h.pos.distanceTo(c);
     if (d > DEATH_BLAST_R) continue;
     const dmg = Math.max(2, Math.round(DEATH_BLAST_DMG * (1 - d / DEATH_BLAST_R)));

@@ -10,25 +10,25 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1600';
+import { scene, camera, effects, audio } from '../../core.js?v=1601';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1600';
+} from '../../state.js?v=1601';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1600';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1600';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1600';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1600';
-import { TankBot } from './ai.js?v=1600';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1600';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1600';   // 全游戏部位倍率表
+} from '../../combat.js?v=1601';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1601';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1601';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1601';
+import { TankBot } from './ai.js?v=1601';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1601';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1601';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1600';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1600';
+} from './maps/farm.js?v=1601';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1601';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：

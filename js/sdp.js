@@ -1,27 +1,27 @@
 // js/sdp.js — 联机连接层（v3.4.1 从 main.js 抽出）
 // 手动 SDP 交换（邀请码/应答码逐个连接）+ 信令房间码（并行，失败回退手动）+ 延迟门槛（80ms 踢出）+ beginMatch 开局。
-import { modeField, modeMeta } from './mode.js?v=1600';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
-import { backToMenu } from './reset.js?v=1600';           // 软重置（返回菜单不刷新）
+import { modeField, modeMeta } from './mode.js?v=1601';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
+import { backToMenu } from './reset.js?v=1601';           // 软重置（返回菜单不刷新）
 import {
   STATE, roster, nets, mode, gamemode, iAmHost, myPeerId, myTeam, netSize, pingProbe,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostNameHint,
   hostNameHint, myName, mapLobbyTimerId, pickTimer, setPickTimer, setPickPhase, setMyPickSide, setPickDealPending, setKillCount,
-} from './state.js?v=1600';
-import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1600';
-import { Net, cleanName } from './net.js?v=1600';
+} from './state.js?v=1601';
+import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1601';
+import { Net, cleanName } from './net.js?v=1601';
 import {
   signalProbe, signalShutdown, signalCreate, makeRoomCode, signalHostPoll, signalHostOffer,
   signalBeaconRefresh, signalJoin, signalJoinPoll, signalJoinAnswer, signalJoinDone,
-} from './signal.js?v=1600';
-import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast } from './netev.js?v=1600';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1600';
-import { checkRoundEnd, resetKillLedger } from './combat.js?v=1600';
-import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1600';
-import { audio } from './core.js?v=1600';
-import { clearMenuProps } from './scene3d.js?v=1600';
-import { buildAllUnits } from './units.js?v=1600';
+} from './signal.js?v=1601';
+import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast } from './netev.js?v=1601';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1601';
+import { checkRoundEnd, resetKillLedger } from './combat.js?v=1601';
+import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1601';
+import { audio } from './core.js?v=1601';
+import { clearMenuProps } from './scene3d.js?v=1601';
+import { buildAllUnits } from './units.js?v=1601';
 // main.js（循环依赖：仅运行时函数调用）
-import { nextRound, lockPointer } from './match.js?v=1600';
+import { nextRound, lockPointer } from './match.js?v=1601';
 
 /* ================= 联机：手动 SDP 交换（mesh 多人） ================= */
 // 主机：选规模 → 逐个为每个好友生成邀请码并连接

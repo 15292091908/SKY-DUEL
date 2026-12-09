@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1600';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1600';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1601';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1601';
 /* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
    不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
-import { lv } from './aidiff.js?v=1600';
+import { lv } from './aidiff.js?v=1601';
+
+/* 对地瞄点修正用的临时向量（tactics 里在用 _v1/_v2/_v3，不能借） */
+const _mp = new THREE.Vector3();
 
 /* v3.17：子弹有重力和阻力，AI 必须自己抬枪 ——
    否则 500m 外弹着点会低 3m，AI 一发都打不中（练习模式直接变沙包）。
@@ -192,7 +195,12 @@ export class Bot {
     this.age += dt;
     this.magTick(dt);   // v3.34：换弹计时与玩家同节奏（不因"这一帧没开火"而暂停）
     const p = this.plane.group.position;
-    const mePos = me.plane.group.position;
+    /* v3.52：**对地目标要瞄车体中心，不能瞄模型原点**。
+       防空车/坦克的模型原点贴在地面上（y≈0），AI 一直瞄"脚下"→ 子弹从车底和地面之间擦过去。
+       实测：敌方子弹最近距车 1.9m，却整局零命中（用户反馈"练习对手打不到我和队友"）。
+       抬高 1.5m 正好落在车体球（y=1.35 / r=2.65）中心附近。 */
+    const _raw = me.plane.group.position;
+    const mePos = this.groundTarget ? _mp.copy(_raw).setY(_raw.y + 1.5) : _raw;
     const dist = p.distanceTo(mePos);
 
     // 目标速度：帧间差分 + 平滑（用于打提前量，比旧的「speed 标量沿视线」准）
@@ -237,7 +245,10 @@ export class Bot {
     /* 手抖幅度：子类可用 this.swayScale 覆盖（直升机对决的 AI 要明显更飘，
        否则玩家永远打不过 —— 见 js/modes/heli2/ai.js）。默认对地 1.0 / 对空 0.5。 */
     if (this.mode === 'attack') {
-      const swayK = ((this.swayScale !== undefined) ? this.swayScale : (isGround ? 1 : 0.5)) * lv(this, 'swayMul', 1);
+      /* v3.52：对地目标的抖动从 1.0 收到 0.65 —— 加上"瞄车体中心 + 沿瞄点出枪"之后，
+         1.0 的抖动在 400m 外仍有 ±4.8m，实测子弹最近只到 4.4m、几乎打不中车体球（2.65m）。
+         收到 0.65 后 AI 才能真正对地面载具形成威胁（用户反馈"练习对手打不到我"）。 */
+      const swayK = ((this.swayScale !== undefined) ? this.swayScale : (isGround ? 0.4 : 0.5)) * lv(this, 'swayMul', 1);
       aimPoint.add(swayOffset(this.age, this.swayPhase, aimPoint.distanceTo(p), _swayV, swayK));
     }
 

@@ -1,8 +1,8 @@
 // js/hud.js — HUD 与提示层（v3.4 从 main.js 抽出）
 // 职责：DOM 元素引用、横幅/浮层提示（banner/subBanner/menuToast）、命中提示（showPart/showHitmark）、
 //       比分圆点（updateScore）、击杀播报（addKillFeed/clearKillFeed）、提示计时器（tickHudTimers）
-import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1600';
-import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1600';
+import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1601';
+import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1601';
 
 /* ================= DOM ================= */
 export const $ = (id) => document.getElementById(id);
@@ -136,25 +136,9 @@ export function showPart(text, color) {
   partHitTimer = 0.8;
 }
 export function showHitmark(kill) { hitmarkEl.classList.toggle('kill', !!kill); hitmarkEl.style.opacity = 1; hitmarkTimer = 0.13; }
-/* 误伤队友警示（v3.5.1）：只要对队友造成伤害就弹出，屏幕中下方醒目红字，1.4s 淡出。
-   用 body 级浮层而不是写进 HUD DOM —— 不占页面结构、也不会被 hideAllPanels 漏掉
-   （与 menuToast 同思路，但定位在下方）。 */
-export let ffWarnEl = null, ffWarnTimer = 0;
-export function showFriendlyFire() {
-  if (!ffWarnEl) {
-    ffWarnEl = document.createElement('div');
-    ffWarnEl.style.cssText = 'position:fixed;left:50%;bottom:17%;transform:translateX(-50%);z-index:60;'
-      + 'padding:8px 22px;border-radius:999px;background:rgba(122,22,16,.84);border:1px solid rgba(255,124,96,.6);'
-      + 'font:700 17px/1.4 "Noto Sans SC","PingFang SC",sans-serif;color:#ffdcd6;letter-spacing:3px;'
-      + 'text-shadow:0 0 10px rgba(255,80,60,.85);box-shadow:0 6px 22px rgba(0,0,0,.4);'
-      + 'pointer-events:none;opacity:0;transition:opacity .18s;';
-    document.body.appendChild(ffWarnEl);
-  }
-  ffWarnEl.textContent = '误伤队友';
-  ffWarnEl.style.opacity = '1';
-  clearTimeout(ffWarnTimer);
-  ffWarnTimer = setTimeout(() => { if (ffWarnEl) ffWarnEl.style.opacity = '0'; }, 1400);
-}
+/* v3.52：**「误伤队友」红色提示条已删除**（用户要求，练习/联机都不再弹）。
+   函数保留成空实现，调用点不用改；ffWarnEl 也不再创建，避免残留 DOM。 */
+export function showFriendlyFire() {}
 export function updateScore() {
   scoreTextEl.textContent = STATE.myScore + ' : ' + STATE.foeScore;
   // 死斗（v3.15）：比分就是两队总击杀，没有"五局三胜"的圆点，只留数字

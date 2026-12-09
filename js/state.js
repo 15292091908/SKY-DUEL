@@ -5,7 +5,7 @@
 // 这样拆分无需大规模改写引用，显著降低回归风险。
 
 /* ---------- 容器（直接改属性/增删键，无需求 setter） ---------- */
-import { makePeerId } from './net.js?v=1600';
+import { makePeerId } from './net.js?v=1601';
 
 // 本机玩家 ID（全生命周期不变，故用 const 导出）
 export const myPeerId = makePeerId();

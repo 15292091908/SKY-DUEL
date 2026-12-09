@@ -4,9 +4,12 @@
 // 放这里的 = 只有本模式才需要的东西：阵营卡片 / 大厅文案 / 模式名 / 可选地图集 / 默认地图 /
 //   菜单 3D 展示参数（防空车停跑道 + 天上飞机悬停）。
 // 模式包结构见 docs/modes.md（mode.json / net.js / maps.js / maps/ / lobby.css）。
-import { AavsBot } from './ai.js?v=1600';
-import { partDamageAAVS } from '../../damage.js?v=1600';   // 全游戏部位倍率表（v3.32.9 合表）
-import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1600';
+import * as THREE from 'three';
+import { AavsBot } from './ai.js?v=1601';
+import { partDamageAAVS } from '../../damage.js?v=1601';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1601';
+import { forwardOf } from '../../plane.js?v=1601';
+import { BULLET_MUZZLE } from '../../config.js?v=1601';
 
 export const MODE = {
 
@@ -48,7 +51,33 @@ export const MODE = {
 
   // 本模式的编成函数（由共用代码在开局时调用；新增玩法只需实现这一个）
   spawnPractice,
+
+  /* v3.52：**AI 机炮沿"瞄点方向"出枪**（与直升机 v3.46 同一套做法）。
+     机头受转向速率限制，对地开火容差 15° —— 在 300m 外就是 78m 的横向误差，
+     实测敌方 AI 打一整局都命不中防空车（最近 2.7m、零伤害，用户反馈"练习对手打不到我"）。
+     改成从瞄点方向出膛后，机头只负责姿态，弹道直接落在瞄点上。 */
+  botGunDir,
 };
+
+const _bdV = new THREE.Vector3();
+const _bdCarrier = new THREE.Vector3();
+export function botGunDir(bot, out) {
+  const p = bot && bot.plane ? bot.plane.group.position : null;
+  if (!p || !bot.aimPt) return null;
+  out.copy(bot.aimPt).sub(p);
+  if (out.lengthSq() < 1e-4) return null;
+  out.normalize();
+  /* ★ 子弹会继承载具速度（combat.spawnBullet 里 vel = 弹轴×初速 + 载具速度）。
+     所以弹轴必须反解：弹轴 = 视线 − 载具速度/初速。不修正的话 120m/s 的机速
+     在 500m 外会偏出 60~70m —— 实测 AI 子弹最近只到 102m，整局零命中。 */
+  const sp = bot.speed || 0;
+  if (sp > 1) {
+    forwardOf(bot, _bdV);
+    _bdCarrier.copy(_bdV).multiplyScalar(sp / BULLET_MUZZLE);
+    out.sub(_bdCarrier).normalize();
+  }
+  return out;
+}
 
 // 练习模式编成（v3.44：1v1 / 3v3 / 5v5）
 // side1 = 玩家开防空车（team1，AI 飞机 team0 来打）；side0 = 玩家开飞机（team0，AI 防空车 team1 在地面）

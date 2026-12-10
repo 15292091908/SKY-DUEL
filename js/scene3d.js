@@ -2,14 +2,14 @@
 // 负责：世界切换（rebuildWorld）、主菜单沉浸式展示（飞机停跑道 / 防空车+悬停飞机）、
 // 菜单轨道相机（鼠标拖动旋转 + 滚轮缩放）与部件自转动画（updateMenuScene）。
 import * as THREE from 'three';
-import { createWorld } from './world/index.js?v=1601';
-import { buildPlane, makeFighter } from './plane.js?v=1601';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1601';
-import { scene, renderer, GFX } from './core.js?v=1601';
-import { modeDef, modeDefaultMap } from './mode.js?v=1601';   // 「游戏内」模式模块（菜单展示参数 / 默认地图兜底）
-import { $ } from './hud.js?v=1601';
-import { STATE, setWorld, world } from './state.js?v=1601';
-import { MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX } from './config.js?v=1601';
+import { createWorld } from './world/index.js?v=1602';
+import { buildPlane, makeFighter } from './plane.js?v=1602';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1602';
+import { scene, renderer, GFX } from './core.js?v=1602';
+import { modeDef, modeDefaultMap } from './mode.js?v=1602';   // 「游戏内」模式模块（菜单展示参数 / 默认地图兜底）
+import { $ } from './hud.js?v=1602';
+import { STATE, setWorld, world } from './state.js?v=1602';
+import { MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX } from './config.js?v=1602';
 
 /* ================= 地图重建 ================= */
 export function rebuildWorld(type) {

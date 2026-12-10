@@ -4,10 +4,10 @@
    传输：state 通道（不可靠、不保序、零重传）——语音容忍丢包但要低延迟；自带 seq，
    接收端 80ms 重排窗 + 抖动缓冲（丢包跳过不阻塞，积压 >400ms 丢弃保时效）。
    采样：16kHz 单声道 Int16（40ms/包 640 采样），JSON 内 base64 携带（净荷 ~32KB/s，人声足够听清）。 */
-import { mode, roster, myPeerId, iAmHost, nets } from './state.js?v=1601';
-import { VOICE_RATE, VOICE_CHUNK } from './config.js?v=1601';
-import { isTouch } from './core.js?v=1601';
-import { $, showPart } from './hud.js?v=1601';
+import { mode, roster, myPeerId, iAmHost, nets } from './state.js?v=1602';
+import { VOICE_RATE, VOICE_CHUNK } from './config.js?v=1602';
+import { isTouch } from './core.js?v=1602';
+import { $, showPart } from './hud.js?v=1602';
 
 let micOn = false, voiceRxOn = true;
 let voiceCtx = null, micStream = null, micSrc = null, micProc = null, micSink = null;

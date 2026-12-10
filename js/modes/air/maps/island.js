@@ -9,7 +9,7 @@
 //     原版建对象时消耗的随机数 → 与 v3.45 逐个一致；之后才 new 任何 three 对象，
 //     所以后面加多少装饰都不会再挪动碰撞体（见 buildIsland 与 world/common.js 的说明）。
 import * as THREE from 'three';
-import { rand, setupSun, makeOcean, makePalmBatch, makeRockGeo, makeDetailTexture, prng, burn } from '../../../world/common.js?v=1601';
+import { rand, setupSun, makeOcean, makePalmBatch, makeRockGeo, makeDetailTexture, prng, burn } from '../../../world/common.js?v=1602';
 
 const SPAWNS = [{ x: 0, z: 850 }, { x: 0, z: -850 }];
 

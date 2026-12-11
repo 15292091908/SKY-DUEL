@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Bot } from '../../ai.js?v=1602';
-import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1602';
+import { Bot } from '../../ai.js?v=1603';
+import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1603';
 
 const _hv = new THREE.Vector3();   // 本模块专用（不复用 ai.js 的内部向量）
 
@@ -30,6 +30,8 @@ export class HeliBot extends Bot {
     this.bombs = { left: true, right: true };
     this.bombCd = 8 + Math.random() * 6;
     this.bombRunT = 0;
+    /* v3.54：高难度开局压制 —— 见 reset() */
+    this.earlyBomb = false;
     /* 投弹航线是俯冲，机头角速度追不上目标角速度：对地开火阈值从 0.965 放宽到 0.92，
        否则落点已经对准的那一帧仍被判"没对准"，炸弹永远投不出去（v3.34 实测）。 */
     this.groundFireDot = 0.92;
@@ -43,6 +45,13 @@ export class HeliBot extends Bot {
     this.bombs = { left: true, right: true };
     this.bombCd = 8 + Math.random() * 6;
     this.bombRunT = 0;
+    /* v3.54：**高难度**直升机 AI 开局就能投弹 —— 用户要求"开局 10 秒内丢航空炸弹"。
+       默认 bombCd 8~14s 会把第一枚弹推到 10 秒之后；高难度改成 0.3~0.9s 立刻进投弹航线。
+       出生点离炮位约 420m，航线压上去 96m/s → 约 2~4 秒松手（再 2.8 秒落地），稳在 10 秒内。
+       ★ 只认 aiLv.key === 'high'；难度由 match.js 在编成后 applyBotDifficulty 挂上，
+         本 reset() 由 nextRound() 调用，顺序上一定拿得到。中/低难度与旧版完全一致。 */
+    this.earlyBomb = !!(this.aiLv && this.aiLv.key === 'high');
+    if (this.earlyBomb) this.bombCd = 0.3 + Math.random() * 0.6;
     const rack = this.plane && this.plane.bombRack;
     if (rack) { rack.left.visible = true; rack.right.visible = true; }   // 新回合挂弹回位
   }
@@ -62,8 +71,12 @@ export class HeliBot extends Bot {
     this.bombCd -= dt;
     if (this.bombRunT > 0) this.bombRunT -= dt;
     const hasBomb = !!(this.bombs && (this.bombs.left || this.bombs.right));
-    if (hasBomb && this.hurtT <= 0 && this.bombCd <= 0 && this.bombRunT <= 0 && dist > 190 && dist < 620) {
-      this.bombRunT = 7;                    // 最长 7 秒：从 620m 压到落点足够
+    /* v3.54：高难度放开投弹航线的距离窗口 —— 出生 400~600m 之外也能提前压上去
+       （旧窗口 190~620m 在远距离出生点会白等一轮冷却，第一枚弹必然晚于 10 秒）。 */
+    const _bNear = this.earlyBomb ? 120 : 190;
+    const _bFar = this.earlyBomb ? 1100 : 620;
+    if (hasBomb && this.hurtT <= 0 && this.bombCd <= 0 && this.bombRunT <= 0 && dist > _bNear && dist < _bFar) {
+      this.bombRunT = this.earlyBomb ? 14 : 7;   // 最长 7 秒：从 620m 压到落点足够；高难度远距航线给到 14 秒
       this.bombCd = 20 + Math.random() * 10;
     }
 

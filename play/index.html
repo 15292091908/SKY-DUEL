@@ -372,6 +372,15 @@
     box-shadow:0 10px 30px rgba(0,0,0,.06)}
   .sizeCard:hover{border-color:var(--app-accent);background:#fff;transform:translateY(-3px)}
   .sizeCard.sel{border-color:var(--app-accent);background:rgba(37,99,235,.08);box-shadow:0 0 0 3px rgba(37,99,235,.22)}
+  /* v3.54：练习模式的「对局规则」胶囊 —— 挂在 step 标题行内，纵向只多一行文字的高度 */
+  .ruleStep{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .rulePills{display:inline-flex;gap:8px}
+  .rulePill{font-size:12px;font-weight:600;letter-spacing:.5px;padding:6px 13px;border-radius:999px;
+    border:1.5px solid var(--app-border);background:rgba(255,255,252,.6);color:var(--app-muted);
+    cursor:pointer;transition:all .16s;white-space:nowrap}
+  .rulePill:hover{border-color:var(--app-accent);color:var(--app-text);background:#fff}
+  .rulePill.sel{border-color:var(--app-accent);color:var(--app-accent);background:rgba(37,99,235,.1);
+    box-shadow:0 0 0 3px rgba(37,99,235,.16)}
   /* 死斗击杀目标（v3.15）：数字输入 + 加减 + 滑杆，1~100 自由调 */
   .ktRow{display:flex;align-items:center;justify-content:center;gap:12px;margin:8px 0 2px}
   .ktRow input[type=number]{width:96px;text-align:center;font-size:20px;font-weight:800;color:var(--app-text);
@@ -523,6 +532,12 @@ window.addEventListener('unhandledrejection', function(e) {
         <!-- 阵营卡片由 main.js 按玩法动态渲染（空战=红/蓝队，防空车=飞机/防空车） -->
         <div class="sideChoice" data-page-node-id="AM2E1EhPjBs1pdPqC29Rxw"></div>
       </div>
+      <!-- v3.54：练习模式规则（歼灭 / 死斗）—— 做成**标题行内**的胶囊，不额外占纵向空间
+           （面板已经塞了地图/阵营/规模/难度四段，再起一段在 800px 高的窗口里会顶出滚动条） -->
+      <div class="step ruleStep">对局规则<span class="rulePills" id="practiceRuleChoice">
+        <span class="rulePill sel" data-rule="elim">歼灭 · 五局三胜</span>
+        <span class="rulePill" data-rule="dm">死斗 · 无限复活 · 先到 20 杀</span>
+      </span></div>
       <!-- v3.44：练习模式规模（1v1 / 3v3 / 5v5）与 AI 难度（低 / 中 / 高） -->
       <div class="step" style="margin-top:12px">对局规模</div>
       <div class="sizeChoice" id="practiceSizeChoice">
@@ -684,6 +699,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1602"></script>
+<script type="module" src="../js/main.js?v=1603"></script>
 </body>
 </html>

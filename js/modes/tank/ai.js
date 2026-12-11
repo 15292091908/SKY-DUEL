@@ -13,9 +13,9 @@
 //   命中率约提升到 230m 17% / 413m 8%，仍然不是狙击手：玩家横移+倒车能甩掉解算，
 //   配合 6.6~9.6s 的射击间隔，站着不动也扛得住半分钟以上。
 import * as THREE from 'three';
-import { TANK, tankMobility } from '../../tank.js?v=1602';
+import { TANK, tankMobility } from '../../tank.js?v=1603';
 /* v3.44：练习模式难度（低/中/高）——只读乘数，不烘焙进实例参数 */
-import { lv } from '../../aidiff.js?v=1602';
+import { lv } from '../../aidiff.js?v=1603';
 
 const _e = new THREE.Euler();
 const _v1 = new THREE.Vector3();
@@ -144,8 +144,22 @@ export class TankBot {
       this.turretYaw += THREE.MathUtils.clamp(wrapPi(wantYaw - this.turretYaw), -maxTurn, maxTurn);
       this.turretPitch += THREE.MathUtils.clamp(wantPitch - this.turretPitch, -maxTurn * 0.7, maxTurn * 0.7);
       this.turretPitch = THREE.MathUtils.clamp(this.turretPitch, TANK.groundPitchMin, TANK.groundPitchMax);
-      ent.turretYaw = this.turretYaw;
-      ent.turretPitch = this.turretPitch;
+      /* v3.54：被燃烧弹点着的 AI 车，炮塔同样被火光/烤车干扰（玩家侧是 heatAimJitter）。
+         只加到**下发给引擎/弹道的 ent.turretYaw**，内部基准 this.turretYaw 保持干净，
+         所以火灭了立刻恢复原解算，不会留下累积偏移。
+         幅度 = heatAimJitter × burnAimJitterMul（≈0.022 rad）：250m 处约 5.5m，
+         正好把一个"必中"的炮长打回正常命中率，但不会离谱到完全打不中。 */
+      const _burn = ent.burning || 0;
+      if (_burn > 0) {
+        const bk = TANK.heatAimJitter * (TANK.burnAimJitterMul || 2) * Math.min(1, _burn / 1.2);
+        const t = this.age;
+        ent.turretYaw = this.turretYaw + Math.sin(t * 9.3) * bk + Math.sin(t * 21.7) * bk * 0.35;
+        ent.turretPitch = THREE.MathUtils.clamp(this.turretPitch + Math.sin(t * 13.1 + 1.2) * bk * 0.8,
+          TANK.groundPitchMin, TANK.groundPitchMax);
+      } else {
+        ent.turretYaw = this.turretYaw;
+        ent.turretPitch = this.turretPitch;
+      }
     } else {
       /* v3.31：炮塔卡死 → 保持当前朝向；AI 内部角度跟着冻结值走，避免下一回合解冻时跳变 */
       this.turretYaw = ent.turretYaw;

@@ -10,25 +10,25 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1602';
+import { scene, camera, effects, audio } from '../../core.js?v=1603';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1602';
+} from '../../state.js?v=1603';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1602';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1602';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1602';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1602';
-import { TankBot } from './ai.js?v=1602';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1602';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1602';   // 全游戏部位倍率表
+} from '../../combat.js?v=1603';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1603';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1603';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1603';
+import { TankBot } from './ai.js?v=1603';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1603';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1603';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1602';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1602';
+} from './maps/farm.js?v=1603';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1603';
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -719,6 +719,11 @@ function hitTankWithShell(s, hit) {
     if (hit.isMe) {
       setLastDmgFrom(s.src === 'bot' ? 'bot' : myPeerId);
       applyMeAAGunDamage(heatDmg);
+      /* v3.54：燃烧弹直接命中我车 —— 额外补一记震屏。
+         applyMeAAGunDamage 里那 0.4 是"被打中"的通用反馈，这里补上"被点着"的那一下，
+         否则和被穿甲弹打中比起来，燃烧弹落点近、火光小，反而像没打中。 */
+      effects.shake(TANK.burnHitShake);
+      showPart('被燃烧弹击中');
       setLastDmgFrom(null);
     } else {
       setLastDmgFrom(myPeerId);
@@ -742,7 +747,8 @@ function hitTankWithShell(s, hit) {
 /* 坦克身上的持续火（跟着车走） */
 function attachTankFire(id, ent, pos) {
   const old = TANK_FIRES.get(id);
-  if (old) { old.t = 0; old.max = TANK.heatFireT; ent.burning = TANK.heatFireT; return; }
+  /* v3.54：再次被点燃 → 火时长刷新，burnAge 也归零（镜头抖动重新来一遍强抖段） */
+  if (old) { old.t = 0; old.max = TANK.heatFireT; ent.burning = TANK.heatFireT; if (ent) ent.burnAge = 0; return; }
   const g = new THREE.Group();
   const mats = [];
   for (let i = 0; i < 2; i++) {
@@ -757,7 +763,7 @@ function attachTankFire(id, ent, pos) {
   g.position.copy(pos);
   scene.add(g);
   TANK_FIRES.set(id, { g, ent, t: 0, max: TANK.heatFireT, mats, smoke });
-  if (ent) ent.burning = TANK.heatFireT;
+  if (ent) { ent.burning = TANK.heatFireT; ent.burnAge = 0; }
 }
 function updateTankFires(dt) {
   for (const [id, f] of TANK_FIRES) {
@@ -810,7 +816,7 @@ export function respawnReset(id) {
   const rid = id || myPeerId;
   clearTankFire(rid);
   const ent = rid === myPeerId ? meAAGun : (aaguns[rid] && aaguns[rid].ent);
-  if (ent) { ent.burning = 0; ent.heat = 0; ent.tankReload = 0; ent.tankLoaded = 'mg'; ent.tankNext = 'mg'; ent.__jy = 0; ent.__jp = 0; }
+  if (ent) { ent.burning = 0; ent.heat = 0; ent.tankReload = 0; ent.tankLoaded = 'mg'; ent.tankNext = 'mg'; ent.__jy = 0; ent.__jp = 0; ent.burnAge = 0; }
 }
 
 /* =====================================================================
@@ -1102,6 +1108,10 @@ export function tickTank(dt) {
       if (ent.tankReload <= 0) ent.tankLoaded = ent.tankNext || ent.tankLoaded;
     }
     ent.burning = Math.max(0, (ent.burning || 0) - dt);
+    /* v3.54：着火时长（从被点着那一刻算起）—— 决定镜头抖动的强度曲线，
+       也给坦克 AI 的炮塔偏摆用。burning 一归零就复位。 */
+    if (ent.burning > 0) ent.burnAge = (ent.burnAge || 0) + dt;
+    else ent.burnAge = 0;
     if (ent.aagun && ent.aagun.guns && ent.aagun.guns.position.z !== 0) {
       ent.aagun.guns.position.z *= Math.max(0, 1 - dt * 7);
       if (Math.abs(ent.aagun.guns.position.z) < 0.01) ent.aagun.guns.position.z = 0;
@@ -1131,6 +1141,17 @@ export function tickTank(dt) {
     meAAGun.turretPitch = THREE.MathUtils.clamp(
       meAAGun.turretPitch + jp - (meAAGun.__jp || 0), TANK.groundPitchMin, TANK.groundPitchMax);
     meAAGun.__jy = jy; meAAGun.__jp = jp;
+  }
+
+  /* v3.54：车身着火 → 镜头持续抖动（用户反馈：被燃烧弹击中后视角是"静的"，没有中弹感）。
+     ① 刚被点着的 burnShakeT 秒内是整屏强抖（车身在烧、观察窗被火光烤）；
+     ② 之后降到 25%，变成余火的轻微晃动，一直持续到火烧完，不会让人打不了炮。
+     ★ 这里是**每帧喂 dt**，稳态幅度 = 0.75·burnShakeK/2.2，与帧率无关；
+       不要写成一次性 effects.shake(常数)，那样一帧就衰减光了。
+     ★ 只对玩家本车生效 —— AI 车没有镜头，它换成炮塔瞄准偏摆（见 ai.js）。 */
+  if (meAAGun && meAAGun.alive && meAAGun.burning > 0) {
+    const strong = (meAAGun.burnAge || 0) < TANK.burnShakeT;
+    effects.shake(TANK.burnShakeK * (strong ? 1 : 0.25) * dt);
   }
 
   // 撞击可破坏物（只判玩家本机；远端由各自客户端判并广播）

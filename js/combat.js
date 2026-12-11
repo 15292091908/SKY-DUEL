@@ -1,16 +1,16 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1602';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1603';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
-  myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize,
+  myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
   sbRows, setSbRows, setLastDmgFrom, setKillCount, world, crashPairs,
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1602';
-import { playerMagSelect } from './magazine.js?v=1602';
+} from './state.js?v=1603';
+import { playerMagSelect } from './magazine.js?v=1603';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,18 +18,18 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1602';
-import { effects, audio, scene } from './core.js?v=1602';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1602';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1602';
-import { forwardOf } from './plane.js?v=1602';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1602';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1602';
-import { showKillcam, clearKillcam } from './killcam.js?v=1602';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1602';
-import { nextRound } from './match.js?v=1602';
+} from './config.js?v=1603';
+import { effects, audio, scene } from './core.js?v=1603';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1603';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1603';
+import { forwardOf } from './plane.js?v=1603';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1603';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1603';
+import { showKillcam, clearKillcam } from './killcam.js?v=1603';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1603';
+import { nextRound } from './match.js?v=1603';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1602';
+import { deathPos, setFiring } from './loop.js?v=1603';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -930,17 +930,18 @@ export function selfDestruct() {
     if (_by && !sk) ledgerOf(_by).k++;   // 谁撞死/打死我的那台 AI 也要加人头
     ledgerOf(myPeerId).d++;   // v3.46：练习模式也记阵亡（F 面板要显示）
     addKillFeed(sk ? myPeerId : _by, myPeerId, undefined, undefined, false, sk);
+    /* v3.54：练习死斗 —— 对手的击杀同样要计分（这条分支不走 recordAuthKill，得单独算） */
+    practiceDmScore(_by, myPeerId, isFriendlyFire(_by, myPeerId), sk);
   }
   else if (iAmHost) { recordAuthKill(_by, myPeerId); setLastDmgFrom(null); netBroadcast({ t: 'died', id: myPeerId }); }
   myPlane.group.visible = false;
   // 非房主本地死亡也必须上报：若本地 hp 因"未确认预判+环境伤害"混合提前归零而房主随后否决射击，
   // 权威 hp 永远 >0、sync 永不下发 al:false → 永久幽灵分歧（本地死亡/房主认为存活）。上报后房主权威对齐。
   if (mode !== 'practice' && !iAmHost && hostPeerId) netSendEventTo(hostPeerId, { t: 'died', id: myPeerId });
-  // 死斗：本端起击杀镜头 + （房主）安排重生；加入方只等房主的 respawn 报文
-  if (STATE.matchType === 'dm' && mode !== 'practice') {
-    startKillcam(_killer);
-    scheduleRespawn(myPeerId);
-  }
+  /* 死斗：本端起击杀镜头 + 安排重生。
+     v3.54：练习模式也走同一条路 —— 击杀镜头卡（spectate 的 killcam 分支）+ DM_RESPAWN_MS 后本地重生，
+     与联机完全一致（用户要求"练习模式的死斗和联机一样"）。 */
+  if (STATE.matchType === 'dm') { startKillcam(_killer); scheduleRespawn(myPeerId); }
   // 房主小世界：死亡由房主权威判定与结算；非房主端回合/比分等房主 sync/rEnd 推送
   if (mode === 'practice' || iAmHost) checkRoundEnd();
 }
@@ -961,10 +962,11 @@ export function selfDestructAAGun() {
     if (_by && !sk) ledgerOf(_by).k++;   // 同上
     ledgerOf(myPeerId).d++;   // v3.46：同上
     addKillFeed(sk ? myPeerId : _by, myPeerId, undefined, undefined, false, sk);
+    practiceDmScore(_by, myPeerId, isFriendlyFire(_by, myPeerId), sk);   // v3.54：练习死斗计分
   }   // 同上：自炸 → 「我 误伤 我」
   else if (iAmHost) { recordAuthKill(_by, myPeerId); setLastDmgFrom(null); netBroadcast({ t: 'died', id: myPeerId }); }
   if (mode !== 'practice' && !iAmHost && hostPeerId) netSendEventTo(hostPeerId, { t: 'died', id: myPeerId });
-  if (STATE.matchType === 'dm' && mode !== 'practice') { startKillcam(_killer); scheduleRespawn(myPeerId); }
+  if (STATE.matchType === 'dm') { startKillcam(_killer); scheduleRespawn(myPeerId); }   // v3.54：练习死斗同样
   // 同上：房主权威结算
   if (mode === 'practice' || iAmHost) checkRoundEnd();
 }
@@ -1008,8 +1010,12 @@ export function applyPeerDamage(id, dmg) {
    加入方只做两件事 —— 本地立刻起击杀镜头、等 respawn 报文后复原实体。
    为什么不让客户端自己复活：重生点要避开所有敌人，只有房主同时握有全场的权威位置。 */
 const respawnTimers = new Map();     // 房主：id -> setTimeout
+const practiceRespawnTimers = new Map();   // v3.54：练习模式死斗的本地重生定时器（id -> setTimeout）
 const tmpRespawn = new THREE.Vector3();
-function dmActive() { return STATE.matchType === 'dm' && mode === 'net' && !STATE.matchEnded; }
+/* v3.54：练习模式的死斗与联机同规则 —— dmActive 不再只认 mode==='net'。
+   权威划分不同：联机由房主调度重生（scheduleRespawn 里的 iAmHost 判断），
+   练习模式本地即权威（自己的车与全部 AI 都由本端复位，见 respawnPractice）。 */
+function dmActive() { return STATE.matchType === 'dm' && !STATE.matchEnded; }
 // 击杀者：优先本次致命命中报文里的射手；其次是 lastDmgFrom（房主/近距离路径）
 function dmKillerId() {
   const hit = STATE.lastHit;
@@ -1039,7 +1045,11 @@ export function startKillcam(killer) {
 }
 // 房主：阵亡后安排重生（同一人只排一次；比赛结束/离开对局则不再执行）
 export function scheduleRespawn(id) {
-  if (!dmActive() || !iAmHost || !id) return;
+  if (!dmActive() || !id) return;
+  /* v3.54：练习模式没有房主（iAmHost 恒为 false），但本地就是权威 ——
+     自己的坦克/飞机与每一台 AI 的位置都在本端，直接本地调度即可。 */
+  if (mode === 'practice') { schedulePracticeRespawn(id); return; }
+  if (!iAmHost) return;
   if (respawnTimers.has(id)) return;
   respawnTimers.set(id, setTimeout(() => {
     respawnTimers.delete(id);
@@ -1049,6 +1059,42 @@ export function scheduleRespawn(id) {
 export function clearRespawnTimers() {
   for (const [, t] of respawnTimers) clearTimeout(t);
   respawnTimers.clear();
+  for (const [, t] of practiceRespawnTimers) clearTimeout(t);
+  practiceRespawnTimers.clear();
+}
+/* ===== 练习模式死斗：本地重生（v3.54）=====
+   与联机的 respawnHost 一一对应，但：
+     · 没有 roster（AI 的队伍/槽位直接从 planes/aaguns 上读）；
+     · 自己的槽位用 mySlot，AI 用登记时记下的 slot —— 重生点仍按原槽位算，
+       再交给 safeSpawnPos / safeAAGunSpawn 挑"离敌人最远"的那个候选（与联机同一套）。 */
+function schedulePracticeRespawn(id) {
+  if (mode !== 'practice' || !dmActive()) return;
+  if (practiceRespawnTimers.has(id)) return;
+  practiceRespawnTimers.set(id, setTimeout(() => {
+    practiceRespawnTimers.delete(id);
+    respawnPractice(id);
+  }, DM_RESPAWN_MS));
+}
+function respawnPractice(id) {
+  if (mode !== 'practice' || !dmActive()) return;
+  const isMe = id === myPeerId;
+  let team, slot, isAg;
+  if (isMe) { team = myTeam; slot = mySlot; isAg = meIsAAGun; }
+  else {
+    const pl = planes[id], ag = aaguns[id];
+    if (pl) { team = pl.team; slot = pl.slot || 0; isAg = false; }
+    else if (ag) { team = ag.team; slot = ag.slot || 0; isAg = true; }
+    else return;
+  }
+  const ts = Math.max(2, practiceSize) / 2;
+  const aa = (world && world.aaSpawns) ? world.aaSpawns : null;
+  let pos = isAg ? safeAAGunSpawn(team, slot, aa) : safeSpawnPos(team, slot, ts);
+  /* 坦克残骸是实心碰撞盒 —— 重生在里面会卡住，必须让模式给一个空位（与联机 respawnHost 一致） */
+  if (isAg) {
+    const _spawnFn = modeField('groundRespawnPos', null);
+    if (_spawnFn) { const q = _spawnFn(pos, team, slot); if (q) pos = q; }
+  }
+  applyRespawnLocal(id, pos.toArray(), team === 0 ? 0 : Math.PI);
 }
 // 房主：选中远离敌人的重生点 → 本地应用 → 广播给所有人（含本人）
 function respawnHost(id) {
@@ -1516,6 +1562,20 @@ export function isFriendlyFire(killer, victim) {
   const a = teamOf(killer), b = teamOf(victim);
   return a !== null && b !== null && a === b;
 }
+/* 练习模式死斗计分（v3.54）
+   ★ 与联机 recordAuthKill 尾部的 dm 分支同一口径：只有"有效击杀"才给队伍加分
+     （自炸、误杀队友都不算），比分复用 STATE.s0/s1（死斗时它们就是两队总击杀），
+     达到目标立刻判胜。练习模式没有房主，本地即权威，所以直接在这里结算。 */
+function practiceDmScore(killer, victim, ff, sk) {
+  if (STATE.matchType !== 'dm' || STATE.matchEnded) return;
+  if (!killer || ff || sk) return;
+  const kt = teamOf(killer);
+  if (kt !== 0 && kt !== 1) return;
+  if (kt === 0) STATE.s0++; else STATE.s1++;
+  const target = Math.max(DM_KILL_TARGET_MIN, Math.min(DM_KILL_TARGET_MAX, STATE.killTarget || DM_KILL_TARGET));
+  syncScoreFromWorld();
+  if (STATE.s0 >= target || STATE.s1 >= target) matchOver((myTeam === 0 ? STATE.s0 : STATE.s1) >= target);
+}
 export function recordAuthKill(killer, victim) {
   if (STATE.matchEnded) return;   // 死斗达到目标后仍在飞的那几发不该再计分
   // 自炸（自己发射的火箭/溅射波及自己炸死自己）：killer === victim。
@@ -1531,6 +1591,7 @@ export function recordAuthKill(killer, victim) {
     if (killer && !ff && !sk) ledgerOf(killer).k++;
     if (!ff) ledgerOf(victim).d++;
     addKillFeed(killer, victim, undefined, undefined, ff, sk);
+    practiceDmScore(killer, victim, ff, sk);   // v3.54：练习死斗比分（歼灭模式下面这个函数直接返回）
     return;
   }
   if (killer && !ff && !sk) ledgerOf(killer).k++;  // killer 为空 = 环境/自毁，只记阵亡；误杀与自炸都不加人头

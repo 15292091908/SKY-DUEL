@@ -4,15 +4,15 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1602';
-import { AAGUN_BODY_R, DM_KILL_TARGET } from './config.js?v=1602';
-import { modeField, loadMode, modeList } from './mode.js?v=1602';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1602';
-import { audio } from './core.js?v=1602';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1602';
-import { backToMenu } from './reset.js?v=1602';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1602';
-import { startPickPhase } from './pick.js?v=1602';
+} from './state.js?v=1603';
+import { AAGUN_BODY_R, DM_KILL_TARGET } from './config.js?v=1603';
+import { modeField, loadMode, modeList } from './mode.js?v=1603';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1603';
+import { audio } from './core.js?v=1603';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1603';
+import { backToMenu } from './reset.js?v=1603';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1603';
+import { startPickPhase } from './pick.js?v=1603';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {
@@ -260,9 +260,11 @@ export async function setMenuGm(gm) {
 
 // 练习模式（v2.4 与联机同流程）：先选地图、再选阵营，选齐后点「开始战斗」
 // v3.44：再加「规模（1v1/3v3/5v5）」与「AI 难度（低/中/高）」
-let practiceSel = { map: null, side: -1, size: 2, diff: 'mid' };
+// v3.54：再加「规则（歼灭 / 死斗）」—— 死斗与联机房间同一套（无限复活、先到 20 杀）
+let practiceSel = { map: null, side: -1, size: 2, diff: 'mid', rule: 'elim' };
 function practiceSizeLabel(n) { return n >= 10 ? '5v5' : (n >= 6 ? '3v3' : '1v1'); }
 function practiceDiffLabel(k) { return k === 'low' ? '低' : (k === 'high' ? '高' : '中'); }
+function practiceRuleLabel(k) { return k === 'dm' ? '死斗（先到 ' + DM_KILL_TARGET + ' 杀）' : '歼灭（五局三胜）'; }
 function updatePracticeStart() {
   const ok = !!practiceSel.map && practiceSel.side >= 0;
   const btn = $('btnPracticeStart');
@@ -270,7 +272,8 @@ function updatePracticeStart() {
   const st = $('practiceStatus');
   if (st) {
     st.textContent = ok
-      ? (practiceSizeLabel(practiceSel.size) + ' · AI 难度「' + practiceDiffLabel(practiceSel.diff) + '」 · 点「开始战斗」升空')
+      ? (practiceSizeLabel(practiceSel.size) + ' · ' + practiceRuleLabel(practiceSel.rule)
+        + ' · AI 难度「' + practiceDiffLabel(practiceSel.diff) + '」 · 点「开始战斗」升空')
       : '选择地图与阵营后开始';
   }
 }
@@ -297,9 +300,21 @@ function bindPracticeChoices() {
       };
     });
   }
+  /* v3.54：对局规则（歼灭 / 死斗）—— 标题行内的胶囊，死斗走联机同一套重生与计分 */
+  const ruleBox = $('practiceRuleChoice');
+  if (ruleBox) {
+    ruleBox.querySelectorAll('.rulePill').forEach((c) => {
+      c.classList.toggle('sel', (c.dataset.rule || 'elim') === practiceSel.rule);
+      c.onclick = () => {
+        practiceSel.rule = c.dataset.rule === 'dm' ? 'dm' : 'elim';
+        ruleBox.querySelectorAll('.rulePill').forEach((x) => x.classList.toggle('sel', x === c));
+        updatePracticeStart();
+      };
+    });
+  }
 }
 export function refreshPracticePanel() {
-  practiceSel = { map: null, side: -1, size: practiceSel.size || 2, diff: practiceSel.diff || 'mid' };
+  practiceSel = { map: null, side: -1, size: practiceSel.size || 2, diff: practiceSel.diff || 'mid', rule: practiceSel.rule === 'dm' ? 'dm' : 'elim' };
   renderMapCards('practiceMapChoice', (m) => { practiceSel.map = m.id; updatePracticeStart(); });
   renderSideCards('practiceSideChoice', (side) => { practiceSel.side = side; updatePracticeStart(); });
   bindPracticeChoices();
@@ -324,5 +339,5 @@ $('btnPractice').onclick = async () => {
 $('btnBackFromPractice').onclick = () => backToMenu();   // v3.11.2：软重置
 $('btnPracticeStart').onclick = () => {
   if (!practiceSel.map || practiceSel.side < 0) return;
-  startPractice(gamemode, practiceSel.side, practiceSel.map, practiceSel.size, practiceSel.diff);
+  startPractice(gamemode, practiceSel.side, practiceSel.map, practiceSel.size, practiceSel.diff, practiceSel.rule);
 };

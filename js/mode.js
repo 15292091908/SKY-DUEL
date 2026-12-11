@@ -16,8 +16,8 @@
 //
 // 加载：loadMode(id) → 清单里按 id 找到目录 → 并行 import index.js / maps.js / net.js
 //       → 与 mode.json 合并成一个 MODE 描述符（meta 优先）→ 注入该模式的大厅皮肤 lobby.css。
-import { gamemode } from './state.js?v=1602';
-import { registerMap } from './world/index.js?v=1602';
+import { gamemode } from './state.js?v=1603';
+import { registerMap } from './world/index.js?v=1603';
 
 const V = new URL(import.meta.url).search;          // 与静态 import 共用同一个 ?v=
 let manifestPromise = null;

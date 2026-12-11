@@ -10,7 +10,7 @@
 //
 // 车体坐标：机头 -Z，地面 y=0；炮塔中心 y≈2.55。
 import * as THREE from 'three';
-import { Batch, tf, loft, profile, cbox, zCyl, rodGeo, ball, wheelX, beltGeo, trackLoop, paintMat, stdMat, trackMaps } from './modelkit.js?v=1602';
+import { Batch, tf, loft, profile, cbox, zCyl, rodGeo, ball, wheelX, beltGeo, trackLoop, paintMat, stdMat, trackMaps } from './modelkit.js?v=1603';
 
 const std = (color, m, r, extra) => new THREE.MeshStandardMaterial(Object.assign({
   color, metalness: m === undefined ? 0.28 : m, roughness: r === undefined ? 0.68 : r,
@@ -309,6 +309,16 @@ export const TANK = {
   heatFireT: 16,        // 燃烧弹在地面/车体上的持续火焰（秒）
   heatReloadPenalty: 0.85,   // 满受热时装填时间 +85%
   heatAimJitter: 0.010,      // 观察窗被火干扰的最大偏摆（弧度）
+  /* v3.54：燃烧弹命中反馈 —— 中弹瞬间震屏 + 车身着火后的持续抖动
+     · burnHitShake：燃烧弹直接命中我车时的额外震屏（上面 applyMeAAGunDamage 另有 0.4）
+     · burnShakeK：着火期间的持续微抖（每帧喂 effects.shake(burnShakeK*dt)，
+       稳态幅度 ≈ 0.75*burnShakeK/2.2 —— 与帧率无关）
+     · burnShakeT：强抖持续时长（秒），之后降到 25% 的余火轻晃
+     · burnAimJitterMul：AI 着火时炮塔瞄准的偏摆 = heatAimJitter × 这个倍数 */
+  burnHitShake: 0.34,
+  burnShakeK: 1.0,
+  burnShakeT: 2.5,
+  burnAimJitterMul: 2.2,
   heatRadius: 9,        // 距离火源多近开始受热
   heatRise: 0.55,       // 受热上升速率（/秒）
   heatCool: 0.22,       // 冷却速率（/秒）

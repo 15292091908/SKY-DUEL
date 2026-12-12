@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1604';   // 开镜外框皮肤（四台载具共用，v3.32.6）
-import { Batch, tf, loft, wing, wingStations, zCyl, rodGeo, ball, torusZ, paintMat, stdMat } from './modelkit.js?v=1604';
+import { ensureScopeSkin } from './hud.js?v=1605';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, wing, wingStations, zCyl, rodGeo, ball, torusZ, paintMat, stdMat } from './modelkit.js?v=1605';
 
 // 翼站位镜像（左翼）：x 取反，绕向由 wing() 内部自检纠正
 const mirrorSt = (st) => st.map((s) => Object.assign({}, s, { x: -s.x }));

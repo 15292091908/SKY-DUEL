@@ -66,14 +66,20 @@ export function applyBotDifficulty(bot, key) {
    敌人仍按玩家选的难度走，所以挑战性不变，只是僚机不再白给。
    实现上返回一个新的 aiLv 对象（不改动共享的 AI_LEVELS 表）。 */
 const ALLY_BIAS = { swayMul: 0.97, fireMul: 0.97, turnMul: 1.02, dotDelta: 0.001, evadeMul: 1.03, aimTickMul: 0.97, mistake: 0.9, reactMul: 0.97 };
-export function applyAllyBias(bot) {
+/* v3.54.2：**地面僚机的补偿要明显更强**。
+   用户反馈 5v5 最高难度里自家防空车队友只在开局拿了两个人头，之后一个都打不到 ——
+   空中僚机的 0.97 只是"微调"，而防空车打高速横穿目标本来就难，需要的是量级上的补偿：
+   手抖砍到 62%、射击间隔缩 12%、炮塔转得更快、解算更勤、失误率降 25%。 */
+const ALLY_BIAS_GROUND = { swayMul: 0.62, fireMul: 0.88, turnMul: 1.06, dotDelta: 0.002, aimTickMul: 0.94, mistake: 0.75, reactMul: 0.9 };
+export function applyAllyBias(bot, isGround) {
   if (!bot || !bot.aiLv) return;
   const L = bot.aiLv;
   const out = Object.assign({}, L);
-  for (const k in ALLY_BIAS) {
+  const BIAS = isGround ? ALLY_BIAS_GROUND : ALLY_BIAS;
+  for (const k in BIAS) {
     /* dotDelta 是"对准阈值偏移"（加性），其余都是乘性 —— 且这两个系数自己就是"越小越好"，
        乘上 <1 的偏置正好变强，不需要取倒数。 */
-    out[k] = (k === 'dotDelta') ? (L[k] || 0) + ALLY_BIAS[k] : (L[k] === undefined ? ALLY_BIAS[k] : L[k] * ALLY_BIAS[k]);
+    out[k] = (k === 'dotDelta') ? (L[k] || 0) + BIAS[k] : (L[k] === undefined ? BIAS[k] : L[k] * BIAS[k]);
   }
   bot.aiLv = out;
 }

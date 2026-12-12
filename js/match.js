@@ -2,30 +2,30 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1604';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1605';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
   setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows, botNames, setAiDifficulty,
   setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-} from './state.js?v=1604';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1604';
-import { scene, canvas } from './core.js?v=1604';
-import { buildPlane, makeFighter } from './plane.js?v=1604';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1604';
-import { Bot, AAGunBot } from './ai.js?v=1604';
-import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1604';
-import { resetBotSeq } from './practice-units.js?v=1604';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1604';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1604';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1604';
-import { clearRespawnTimers } from './combat.js?v=1604';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
-import { clearKillcam } from './killcam.js?v=1604';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1604';
-import { netBroadcast } from './netev.js?v=1604';
-import { beginMatch } from './sdp.js?v=1604';
-import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1604';
+} from './state.js?v=1605';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1605';
+import { scene, canvas } from './core.js?v=1605';
+import { buildPlane, makeFighter } from './plane.js?v=1605';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1605';
+import { Bot, AAGunBot } from './ai.js?v=1605';
+import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1605';
+import { resetBotSeq } from './practice-units.js?v=1605';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1605';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1605';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1605';
+import { clearRespawnTimers } from './combat.js?v=1605';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
+import { clearKillcam } from './killcam.js?v=1605';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1605';
+import { netBroadcast } from './netev.js?v=1605';
+import { beginMatch } from './sdp.js?v=1605';
+import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1605';
 
 export function resetState() {
   STATE.started = false;
@@ -108,9 +108,10 @@ export function startPractice(gm, side, map, size, diff, rule, killTarget) {
      都从这里拿到 aiLv，不需要每个模式各写一行（以后加模式也不会漏）。 */
   for (const id in planes) if (planes[id].isBot && planes[id].bot) applyBotDifficulty(planes[id].bot, _lv);
   for (const id in aaguns) if (aaguns[id].isBot && aaguns[id].bot) applyBotDifficulty(aaguns[id].bot, _lv);
-  /* v3.46：己方 AI 再叠一层能力补偿（僚机不白给），敌人保持玩家选的难度 */
-  for (const id in planes) { const u = planes[id]; if (u.isBot && u.bot && u.team === myTeam) applyAllyBias(u.bot); }
-  for (const id in aaguns) { const u = aaguns[id]; if (u.isBot && u.bot && u.team === myTeam) applyAllyBias(u.bot); }
+  /* v3.46：己方 AI 再叠一层能力补偿（僚机不白给），敌人保持玩家选的难度
+     v3.54.2：地面僚机（防空车 / 坦克）用更强的一档补偿 —— 打高速横穿目标本来就难。 */
+  for (const id in planes) { const u = planes[id]; if (u.isBot && u.bot && u.team === myTeam) applyAllyBias(u.bot, false); }
+  for (const id in aaguns) { const u = aaguns[id]; if (u.isBot && u.bot && u.team === myTeam) applyAllyBias(u.bot, true); }
   beginMatch();
 }
 

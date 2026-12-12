@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1604';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1604';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1605';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1605';
 /* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
    不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
-import { lv } from './aidiff.js?v=1604';
+import { lv } from './aidiff.js?v=1605';
 
 /* 对地瞄点修正用的临时向量（tactics 里在用 _v1/_v2/_v3，不能借） */
 const _mp = new THREE.Vector3();
@@ -359,13 +359,27 @@ export class AAGunBot {
 
     // 前置量预测（目标飞行速度）
     const targetSpeed = (target && target.speed) ? target.speed : 0;
-    const aim = _v2.copy(d).normalize().multiplyScalar(targetSpeed * 0.35);
-    const aimVec = _v3.copy(t).add(aim).sub(p);
-    /* v3.18.1：炮塔也有手抖。幅度随距离缩放（500m 处 ±8m），近距仍然准。 */
+    /* v3.54.2：**真正的横向提前量**。
+       旧版 aim = 视线方向 × (目标速度 × 0.35) —— 那只是把瞄点"沿视线往外推"，对横穿的目标
+       完全没有横向提前量，所以防空车 AI 只在迎头/远离的航路上能打中（用户反馈：
+       5v5 最高难度下队友只在开局拿两个人头，之后一个都打不到）。
+       现在用 loop 每帧估计好的目标速度 tgtVel，按子弹真实飞行时间外推（含二次阻力解析解）。 */
+    const _flyT = BULLET_DRAG_Q > 0
+      ? (Math.exp(BULLET_DRAG_Q * dist) - 1) / (BULLET_DRAG_Q * BULLET_MUZZLE)
+      : dist / BULLET_MUZZLE;
+    const aimPt = _v3.copy(t);
+    if (this.tgtVel && this.tgtVel.lengthSq() > 1) {
+      /* 0.92：留 8% 的系统性偏差 —— 真人高炮手也追不满提前量，别让它变成激光武器 */
+      aimPt.addScaledVector(this.tgtVel, Math.min(1.8, _flyT) * 0.92);
+    } else {
+      aimPt.addScaledVector(_v2.copy(d).normalize(), targetSpeed * 0.35);   // 兜底：没有速度估计时保持旧行为
+    }
+    /* v3.18.1：炮塔也有手抖。幅度随距离缩放（500m 处 ±8m），近距仍然准。
+       v3.54.2：手抖改用 tgtVel 提前之后仍是命中率的主因，己方防空车另有 aidiff 的额外收紧。 */
     this.age += dt;
-    aimVec.add(swayOffset(this.age, this.swayPhase, dist, _swayV, lv(this, 'swayMul', 1)));
-    aimVec.y += Math.tan(dropComp(dist, 0.65 * lv(this, 'dropMul', 1))) * Math.max(1, dist);   // v3.18.1：只补偿 65%
-    const aimDir = aimVec.normalize();
+    aimPt.add(swayOffset(this.age, this.swayPhase, dist, _swayV, lv(this, 'swayMul', 1)));
+    aimPt.y += Math.tan(dropComp(dist, 0.65 * lv(this, 'dropMul', 1))) * Math.max(1, dist);   // v3.18.1：只补偿 65%
+    const aimDir = aimPt.sub(p).normalize();
     const wantYaw = Math.atan2(-aimDir.x, -aimDir.z);
     const wantPitch = Math.asin(THREE.MathUtils.clamp(aimDir.y, -1, 1));
 
@@ -400,7 +414,8 @@ export class AAGunBot {
     const fwd = forwardOfTurret(this.aagun, _v2);
     const toT = _v1.copy(t).sub(p).normalize();
     if (fwd.dot(toT) > 0.988 + lv(this, 'dotDelta', 0) && dist < 620 && this.fireT <= 0) {
-      this.fireT = 0.1 * lv(this, 'fireMul', 1);
+      /* v3.54.2：0.1 → 0.08（与玩家加强后的 18 发/秒保持同一量级；AI 仍略慢一档） */
+      this.fireT = 0.08 * lv(this, 'fireMul', 1);
       fireCb(this.aagun);
     }
   }

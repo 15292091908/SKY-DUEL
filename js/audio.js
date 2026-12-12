@@ -1,7 +1,7 @@
 // 纯 Web Audio API 合成音效：引擎、风声、机炮、命中、受击、爆炸、告警、回合音乐
 // v3.14：加入「声音传播」（按距离延迟，声速 343m/s）、多普勒音高、子弹/火箭擦身而过音效。
 // v3.14.4：改成**声波球**模型 —— 以声源为球心、以 343m/s 膨胀的球面，听者碰到球面才播。
-import { SPEED_OF_SOUND, SOUND_MAX_DIST, WHIZ_R, WHIZ_R_ROCKET } from './config.js?v=1604';
+import { SPEED_OF_SOUND, SOUND_MAX_DIST, WHIZ_R, WHIZ_R_ROCKET } from './config.js?v=1605';
 
 export class AudioEngine {
   constructor() {

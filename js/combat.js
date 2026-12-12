@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1604';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1605';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,8 +9,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1604';
-import { playerMagSelect } from './magazine.js?v=1604';
+} from './state.js?v=1605';
+import { playerMagSelect, magReset } from './magazine.js?v=1605';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,18 +18,18 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1604';
-import { effects, audio, scene } from './core.js?v=1604';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1604';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1604';
-import { forwardOf } from './plane.js?v=1604';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1604';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1604';
-import { showKillcam, clearKillcam } from './killcam.js?v=1604';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1604';
-import { nextRound } from './match.js?v=1604';
+} from './config.js?v=1605';
+import { effects, audio, scene } from './core.js?v=1605';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1605';
+import { buildScoreRows, renderScoreboard } from './scores.js?v=1605';
+import { forwardOf } from './plane.js?v=1605';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1605';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1605';
+import { showKillcam, clearKillcam } from './killcam.js?v=1605';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1605';
+import { nextRound } from './match.js?v=1605';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1604';
+import { deathPos, setFiring } from './loop.js?v=1605';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -471,7 +471,7 @@ export function detonateRocket(r, mainPl, blastPos) {
         const o = v.isAAGun ? aaguns[v.id] : planes[v.id];
         if (!o) continue;
         setLastDmgFrom(killer);
-        o.hp -= Math.round(v.dmg * allyDmgK(killer, v.isAAGun));   // v3.46：己方 AI 打地面目标时伤害放宽
+        o.hp -= Math.round(v.dmg * allyDmgK(killer, v.isAAGun, !!aaguns[killer]));   // v3.46：己方 AI 打地面/空中目标时伤害放宽
         if (o.hp <= 0) peerDie(v.id);
         setLastDmgFrom(null);
       }
@@ -627,6 +627,8 @@ export function updateWeaponHud() {
 }
 
 // 防空车高射机枪（低伤害高射速 + 散布）
+/* v3.54.2：散布锥角（每个轴的抖动幅度，弧度）。0.016 → 0.011 ≈ 收紧 30%。 */
+const AAGUN_SPREAD = 0.011;
 export const _agMuzzle = new THREE.Vector3();
 export const _agDir = new THREE.Vector3();
 export const _agPos = new THREE.Vector3();
@@ -642,10 +644,12 @@ export function fireGunAAGun(ag, src) {
   const mz = ag.aagun.gunMuzzles[side] || ag.aagun.gunMuzzles[0];
   _agMuzzle.copy(mz).applyMatrix4(ag.aagun.guns.matrixWorld);
   forwardOfTurret(ag, _agDir);
-  // 机枪散布
-  _agDir.x += (Math.random() - 0.5) * 0.016;
-  _agDir.y += (Math.random() - 0.5) * 0.016;
-  _agDir.z += (Math.random() - 0.5) * 0.016;
+  /* 机枪散布（v3.54.2）：±0.008 rad → ±0.0055 rad。
+     用户反馈"防空车散布太大"—— 0.016 的抖动在 500m 处就是左右各 ±4m，
+     横穿目标时几乎全靠运气；收紧 30% 后仍不是激光（20mm 连发本来就该有锥形散布）。 */
+  _agDir.x += (Math.random() - 0.5) * AAGUN_SPREAD;
+  _agDir.y += (Math.random() - 0.5) * AAGUN_SPREAD;
+  _agDir.z += (Math.random() - 0.5) * AAGUN_SPREAD;
   _agDir.normalize();
   /* 车体速度（v3.18 统一模型）：不再投影、不再减掉沿炮口方向的分量。
      整台车的速度原样进入 v(0)，边跑边侧射、边倒车边开火、爬坡时升降，全部由同一条公式给出。 */
@@ -1039,8 +1043,11 @@ export function startKillcam(killer) {
     name: killer ? nameOfPlayer(killer) : '',
     teamLabel: (team === 0 || team === 1) ? label(team) : '',
     weapon,
-    /* 坦克不是"击落"：模式可覆盖动词（缺省仍是飞机的「击落」） */
-    verb: modeField('killVerb', '击落'),
+    /* 动词（v3.54.2）：
+       · 死斗 → 一律「击毁」（用户明确要求："死斗模式被击杀的『被 xxx 击落』改成『击毁』"）；
+       · 歼灭 → 按**被击毁的是什么**给：地面载具（防空车 / 坦克）「击毁」，
+         飞机 / 直升机沿用模式的动词（缺省「击落」）。 */
+    verb: (STATE.matchType === 'dm') ? '击毁' : (meIsAAGun ? '击毁' : modeField('killVerb', '击落')),
   });
 }
 // 房主：阵亡后安排重生（同一人只排一次；比赛结束/离开对局则不再执行）
@@ -1137,6 +1144,12 @@ export function applyRespawnLocal(id, posArr, yaw) {
       myAAGun.group.visible = true;
       resetPartState(meAAGun);  // v3.31：履带/发动机/炮塔卡死随重生一起清掉
       applyAAGun(meAAGun);
+      /* v3.54.2：**地面载具重生也要复位武器**。旧版这条分支只补血/位置/部位，
+         于是"死的时候正在换弹、弹匣只剩半夹"会被原样带进新命（用户反馈）。
+         与 nextRound 同一口径：满夹 + 取消换弹 + 清分仓 + 机炮/火箭口回到 1 号武器。 */
+      setMagLoaded('mg'); clearMagSwap();
+      setMagAmmo(modeField('magSize', 300)); setMagReload(0);
+      setAagunWeapon('mg'); setRocketAmmo(ROCKETS_PER_AAGUN);
       const _rsp = modeField('respawnReset', null);
       if (_rsp) _rsp(myPeerId);   // v3.32.2：坦克身上的燃烧火随本命重生清掉
     } else {
@@ -1182,6 +1195,18 @@ export function applyRespawnLocal(id, posArr, yaw) {
     /* v3.28.4：远端实体是**房主视角**的权威副本 —— 不在这里清部位状态，房主会一直
        记着"这架飞机的飞行员已经死了"，等它降到低空就再判一次死（死斗重生后必现）。 */
     resetPartState(pl);
+    /* v3.54.2：AI 飞机的武器状态也随重生复位。
+       ★ 死斗没有回合，nextRound 的"每回合 2 发火箭"永远不会到来 ——
+         旧版 AI 打完开局那 2 发火箭，整场再也不放（用户反馈"防空车 AI 只会开局用一下火箭弹"）。
+         弹夹同理：打空/换弹中阵亡，活过来还是半夹。 */
+    delete pl.__rocketUsed; delete pl.__rocketAmmo; pl.__rocketCd = 0;
+    if (pl.isBot && pl.bot) {
+      if (pl.bot.mag) magReset(pl.bot.mag, 'gun', false);
+      /* 直升机 AI 的挂弹也随重生补满（与玩家 respawnReset 的口径一致） */
+      if (pl.bot.bombs) { pl.bot.bombs.left = true; pl.bot.bombs.right = true; }
+      const _rack = pl.plane && pl.plane.bombRack;
+      if (_rack) { _rack.left.visible = true; _rack.right.visible = true; }
+    }
     return;
   }
   const ag = aaguns[id];
@@ -1196,6 +1221,10 @@ export function applyRespawnLocal(id, posArr, yaw) {
     resetPartState(ag);
     ag.tPos.copy(p); ag.tTurretYaw = yaw; ag.tBodyYaw = yaw;
     applyAAGun(ag.ent);
+    /* v3.54.2：AI 地面车重生 —— 弹夹/换弹与火箭备弹一起复位（同飞机那条分支的原因：
+       死斗没有回合，nextRound 的复位永远不会来）。 */
+    if (ag.isBot && ag.bot && ag.bot.mag) magReset(ag.bot.mag, 'mg', true);
+    delete ag.__rocketUsed; delete ag.__rocketAmmo; ag.__rocketCd = 0;
     const _rsp = modeField('respawnReset', null);
     if (_rsp) _rsp(id);   // v3.32.2：远端坦克复活也要清掉身上的火
   }
@@ -1550,11 +1579,18 @@ export function teamOf(id) {
 export const ALLY_DMG_K = 2.3;
 /* isGround = 目标是不是地面载具。只有"AI 打 AI 的地面载具"才放大：
    直升机突袭/防空车突袭里，友军飞机的机枪 dps 只有玩家的 1/4，150 血的防空车打十几秒，
-   自己 5 秒就被打下来了；而空对空两边完全对等，不需要补偿（放大反而让僚机一个人打穿全场）。 */
-export function allyDmgK(shooterId, isGround) {
-  if (mode !== 'practice' || !shooterId || !isGround) return 1;
+   自己 5 秒就被打下来了；而空对空两边完全对等，不需要补偿（放大反而让僚机一个人打穿全场）。
+   v3.54.2：新增 shooterIsGround —— 己方**防空车打飞机**也是同一类问题：
+   高射炮要 25 发才打下一架，AI 追横穿目标天生吃亏，乘一个温和的 ×1.5。
+   玩家自己的子弹不走这条路（只有 src==='bot' 的子弹读它），所以玩家 TTK 完全不变。 */
+const ALLY_AA_K = 1.5;
+export function allyDmgK(shooterId, isGround, shooterIsGround) {
+  if (mode !== 'practice' || !shooterId) return 1;
   const t = teamOf(shooterId);
-  return (t !== null && t === myTeam) ? ALLY_DMG_K : 1;
+  if (t === null || t !== myTeam) return 1;
+  if (isGround) return ALLY_DMG_K;
+  if (shooterIsGround) return ALLY_AA_K;
+  return 1;
 }
 
 export function isFriendlyFire(killer, victim) {
@@ -1640,6 +1676,8 @@ export function applyMatchEnd(iWon) {
     for (const el of document.querySelectorAll('.asBox')) el.classList.remove('on');
   }
   clearKillcam();   // 死斗：结算面板不能被击杀镜头小卡压住（卡片 z-index 高于遮罩）
+  /* v3.54.2：结算即停火 —— 玩家一直按着左键时，面板弹出后循环仍会继续出枪 */
+  setFiring(false);
   matchTitle.textContent = iWon ? '最终胜利' : '惜败';
   matchTitle.style.color = iWon ? '#7CFC98' : '#ff7a6b';
   matchSub.textContent = STATE.matchType === 'dm'

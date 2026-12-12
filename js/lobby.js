@@ -4,15 +4,15 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1606';
-import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1606';
-import { modeField, loadMode, modeList } from './mode.js?v=1606';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1606';
-import { audio } from './core.js?v=1606';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1606';
-import { backToMenu } from './reset.js?v=1606';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1606';
-import { startPickPhase } from './pick.js?v=1606';
+} from './state.js?v=1607';
+import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1607';
+import { modeField, loadMode, modeList } from './mode.js?v=1607';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1607';
+import { audio } from './core.js?v=1607';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1607';
+import { backToMenu } from './reset.js?v=1607';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1607';
+import { startPickPhase } from './pick.js?v=1607';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {
@@ -260,7 +260,7 @@ export async function setMenuGm(gm) {
 
 // 练习模式（v2.4 与联机同流程）：先选地图、再选阵营，选齐后点「开始战斗」
 // v3.44：再加「规模（1v1/3v3/5v5）」与「AI 难度（低/中/高）」
-// v3.54：再加「规则（歼灭 / 死斗）」—— 死斗与联机房间同一套（无限复活 + 击杀目标可自调）
+// v3.54：再加「规则（歼灭 / 死斗）」—— 死斗与联机房间同一套（阵亡后重生 + 击杀目标可自调）
 let practiceSel = { map: null, side: -1, size: 2, diff: 'mid', rule: 'elim', kill: DM_KILL_TARGET };
 function practiceSizeLabel(n) { return n >= 10 ? '5v5' : (n >= 6 ? '3v3' : '1v1'); }
 function practiceDiffLabel(k) { return k === 'low' ? '低' : (k === 'high' ? '高' : '中'); }

@@ -2,30 +2,30 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1606';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1607';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
   setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows, botNames, setAiDifficulty,
   setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-} from './state.js?v=1606';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1606';
-import { scene, canvas } from './core.js?v=1606';
-import { buildPlane, makeFighter } from './plane.js?v=1606';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1606';
-import { Bot, AAGunBot } from './ai.js?v=1606';
-import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1606';
-import { resetBotSeq } from './practice-units.js?v=1606';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1606';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1606';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1606';
-import { clearRespawnTimers } from './combat.js?v=1606';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
-import { clearKillcam } from './killcam.js?v=1606';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1606';
-import { netBroadcast } from './netev.js?v=1606';
-import { beginMatch } from './sdp.js?v=1606';
-import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1606';
+} from './state.js?v=1607';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1607';
+import { scene, canvas } from './core.js?v=1607';
+import { buildPlane, makeFighter } from './plane.js?v=1607';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1607';
+import { Bot, AAGunBot } from './ai.js?v=1607';
+import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1607';
+import { resetBotSeq } from './practice-units.js?v=1607';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1607';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1607';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1607';
+import { clearRespawnTimers } from './combat.js?v=1607';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
+import { clearKillcam } from './killcam.js?v=1607';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1607';
+import { netBroadcast } from './netev.js?v=1607';
+import { beginMatch } from './sdp.js?v=1607';
+import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1607';
 
 export function resetState() {
   STATE.started = false;
@@ -52,7 +52,7 @@ export function resetState() {
 
 // 练习模式（人机对决）：v3.44 支持 1v1 / 3v3 / 5v5 与 AI 难度（低/中/高）
 // side: 0 = 红队（空战）/ 飞机阵营（aavs），1 = 蓝队 / 防空车阵营；bot 自动站对面阵营
-// v3.54：rule = 'elim'（歼灭 · 五局三胜）/ 'dm'（死斗 · 无限复活，与联机同一套规则与参数）
+// v3.54：rule = 'elim'（歼灭 · 五局三胜）/ 'dm'（死斗 · 阵亡后重生，与联机同一套规则与参数）
 // v3.54.1：killTarget 由练习面板自己填（1~100，与联机房间同一套夹紧区间）
 
 export function startPractice(gm, side, map, size, diff, rule, killTarget) {
@@ -65,7 +65,7 @@ export function startPractice(gm, side, map, size, diff, rule, killTarget) {
   const _lv = (diff === 'low' || diff === 'high') ? diff : 'mid';
   setAiDifficulty(_lv);
   setGamemode(gm);
-  /* v3.54：规则与联机房间同一套 —— 死斗（dm）= 无限复活、两队总击杀先到 killTarget 即胜；
+  /* v3.54：规则与联机房间同一套 —— 死斗（dm）= 阵亡 3 秒后重生、两队总击杀先到 killTarget 即胜；
      歼灭（elim）= 五局三胜。重生/击杀镜头/比分全部复用 combat.js 的死斗实现。
      v3.54.1：击杀目标不再是写死的 DM_KILL_TARGET —— 由面板传入并夹在 1~100（与联机同一区间）。 */
   STATE.matchType = (rule === 'dm') ? 'dm' : 'elim';

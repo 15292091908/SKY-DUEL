@@ -20,7 +20,7 @@
 // 隐私提示：公共 broker 是第三方基础设施，SDP（含内网 IP）会经过它；
 // 房间主题含固定应用前缀 + 6 位码，理论上可被猜到。介意的话用自部署 HTTP 版或手动交换。
 
-import { MqttMini, PUBLIC_BROKERS } from './mqttmini.js?v=1606';
+import { MqttMini, PUBLIC_BROKERS } from './mqttmini.js?v=1607';
 
 const APP_KEY = 'sd7f3a9q';                       // 应用命名空间（降低被无关方扫到的概率）
 const ROOM = (code) => 'skyduel/' + APP_KEY + '/v1/' + code;   // 无尾斜杠

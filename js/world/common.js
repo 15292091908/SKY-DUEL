@@ -1,7 +1,7 @@
 // world/common.js — 各地图共享的基础设施：世界边界常量 / 工具函数 / 天空太阳 / 程序化贴图
 // （2026-10 拆分自 world.js：每张地图一个独立文件，见 空战对决/ 与 防空车突袭/ 两个子文件夹）
 import * as THREE from 'three';
-import { heightToNormal, mergeGeos } from '../modelkit.js?v=1606';
+import { heightToNormal, mergeGeos } from '../modelkit.js?v=1607';
 
 // 世界边界（会被 createWorld 按当前地图的 bounds 覆写——main.js 直接引用本对象，保持单例）
 export const WORLD = {

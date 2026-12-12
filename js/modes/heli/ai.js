@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Bot } from '../../ai.js?v=1606';
-import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1606';
+import { Bot } from '../../ai.js?v=1607';
+import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1607';
 
 const _hv = new THREE.Vector3();   // 本模块专用（不复用 ai.js 的内部向量）
 
@@ -30,6 +30,7 @@ export class HeliBot extends Bot {
     this.bombs = { left: true, right: true };
     this.bombCd = 8 + Math.random() * 6;
     this.bombRunT = 0;
+    this.bombGap = 20 + Math.random() * 10;   // 投完一架次后的冷却（高难度在 reset 里收紧）
     /* v3.54：高难度开局压制 —— 见 reset() */
     this.earlyBomb = false;
     /* 投弹航线是俯冲，机头角速度追不上目标角速度：对地开火阈值从 0.965 放宽到 0.92，
@@ -52,6 +53,18 @@ export class HeliBot extends Bot {
          本 reset() 由 nextRound() 调用，顺序上一定拿得到。中/低难度与旧版完全一致。 */
     this.earlyBomb = !!(this.aiLv && this.aiLv.key === 'high');
     if (this.earlyBomb) this.bombCd = 0.3 + Math.random() * 0.6;
+    /* v3.54.4：**高难度机炮零散布**（用户要求"高难度直升机 AI 射击无散布"）。
+       散布只有一处来源 —— Bot.update 里的 swayOffset（子类可用 this.swayScale 覆盖）：
+       置 0 之后瞄准点就是解算点，子弹沿机头/瞄点直飞。
+       ★ 只在高难度开；中/低难度写回 undefined（回到基类默认：对地 0.4）。
+       ★ 这是**行为**参数（瞄准稳定性），不是武器数值 —— 子弹伤害/弹速对所有人一致。 */
+    this.swayScale = this.earlyBomb ? 0 : undefined;
+    /* 高难度投弹更勤：投完一架次 8~12 秒就能再来（中/低难度仍是 20~30 秒） */
+    this.bombGap = this.earlyBomb ? (8 + Math.random() * 4) : (20 + Math.random() * 10);
+    /* v3.54.4：高难度扣扳机的节奏贴近武器本身（直升机机炮理论射速 1/0.042 ≈ 24 发/秒，
+       基类默认对地 0.16 只有 6.25 发/秒）。这里给 0.06（≈16.7 发/秒）—— 仍是行为参数，
+       子弹伤害/弹速不变。 */
+    this.fireInterval = this.earlyBomb ? 0.07 : undefined;
     const rack = this.plane && this.plane.bombRack;
     if (rack) { rack.left.visible = true; rack.right.visible = true; }   // 新回合挂弹回位
   }
@@ -60,8 +73,10 @@ export class HeliBot extends Bot {
   tactics(dt, ctx) {
     const { p, mePos, dist } = ctx;
 
-    // 被击中 → 0.9 秒后退（缩一下，不是乱窜）
-    if (this.hp < this.hpPrev - 0.5 && this.hurtT <= 0) this.hurtT = 0.9;
+    /* 被击中 → 后退（缩一下，不是乱窜）
+       v3.54.4：高难度退得更久更狠（1.4s / -40 m/s）—— 防空车 6 点/发 × 16.7 发/秒，
+       悬停挨打 1 秒就没了，必须能在被打中后真正脱离射界。 */
+    if (this.hp < this.hpPrev - 0.5 && this.hurtT <= 0) this.hurtT = this.earlyBomb ? 1.4 : 0.9;
     if (this.hurtT > 0) this.hurtT -= dt;
 
     /* v3.34：投弹航线 —— 还有弹 + 冷却好了 + 距离合适就压上去投一枚。
@@ -77,7 +92,7 @@ export class HeliBot extends Bot {
     const _bFar = this.earlyBomb ? 1100 : 620;
     if (hasBomb && this.hurtT <= 0 && this.bombCd <= 0 && this.bombRunT <= 0 && dist > _bNear && dist < _bFar) {
       this.bombRunT = this.earlyBomb ? 14 : 7;   // 最长 7 秒：从 620m 压到落点足够；高难度远距航线给到 14 秒
-      this.bombCd = 20 + Math.random() * 10;
+      this.bombCd = this.bombGap || (20 + Math.random() * 10);
     }
 
     /* 距离带 + 滞回：没有滞回就会在临界距离来回抖（进→退→进）
@@ -93,8 +108,9 @@ export class HeliBot extends Bot {
     if (this.phase === 'in') wantSpeed = dist > 520 ? 84 : 58;
     else if (this.phase === 'hold') wantSpeed = 7;
     else wantSpeed = -24;
-    if (this.hurtT > 0) wantSpeed = Math.min(wantSpeed, -20);
-    if (this.bombRunT > 0 && this.hurtT <= 0) wantSpeed = Math.max(wantSpeed, 96);   // 投弹航线：压上去
+    if (this.hurtT > 0) wantSpeed = Math.min(wantSpeed, this.earlyBomb ? -40 : -20);
+    /* v3.54.4：高难度航线更凶（106 m/s）—— 更快压到投弹距离 = 更快松手、更难被提前打死 */
+    if (this.bombRunT > 0 && this.hurtT <= 0) wantSpeed = Math.max(wantSpeed, this.earlyBomb ? 106 : 96);   // 投弹航线：压上去
 
     // 悬停段的缓慢侧移（机头仍对目标 → 射击判定不受影响）；投弹航线走直线
     this.orbitT += dt;

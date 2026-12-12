@@ -1,7 +1,7 @@
 // js/config.js — 《苍穹对决》全局可调参数（v3.3 从 main.js 抽出）
 // 所有游戏性数值集中在此：改数值不必翻主文件。导出后各模块按需 import。
 
-export const GAME_VERSION = 'v3.54.3';
+export const GAME_VERSION = 'v3.54.4';
 export const MODE_SIZE = { 'net': 2 };
 export const SPAWN_Z = 900;
 export const AAGUN_HP = 150;
@@ -108,7 +108,7 @@ export const WIN_ROUNDS = 3;
 
 /* ===== 死斗模式（v3.15）=====
    与歼灭（五局三胜）并列的第二种对局规则，由房主在建房时选择：
-   · 无限复活、重生无无敌时间；哪队总击杀先到 killTarget 就赢。
+   · 阵亡 3 秒后重生、重生无无敌时间；哪队总击杀先到 killTarget 就赢。
    · 死亡到重生之间留一段时间做击杀镜头（跟随击杀者），两者共用 DM_RESPAWN_MS。
    · 重生点由 units.js 的 safeSpawnPos/safeAAGunSpawn 在候选点里挑离敌人最远的，
      防止被人蹲出生点连续对撞。 */

@@ -5,11 +5,11 @@
 //   菜单 3D 展示参数（防空车停跑道 + 天上飞机悬停）。
 // 模式包结构见 docs/modes.md（mode.json / net.js / maps.js / maps/ / lobby.css）。
 import * as THREE from 'three';
-import { AavsBot } from './ai.js?v=1606';
-import { partDamageAAVS } from '../../damage.js?v=1606';   // 全游戏部位倍率表（v3.32.9 合表）
-import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1606';
-import { forwardOf } from '../../plane.js?v=1606';
-import { BULLET_MUZZLE } from '../../config.js?v=1606';
+import { AavsBot } from './ai.js?v=1607';
+import { partDamageAAVS } from '../../damage.js?v=1607';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1607';
+import { forwardOf } from '../../plane.js?v=1607';
+import { BULLET_MUZZLE } from '../../config.js?v=1607';
 
 export const MODE = {
 

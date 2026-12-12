@@ -1,8 +1,8 @@
 // js/hud.js — HUD 与提示层（v3.4 从 main.js 抽出）
 // 职责：DOM 元素引用、横幅/浮层提示（banner/subBanner/menuToast）、命中提示（showPart/showHitmark）、
 //       比分圆点（updateScore）、击杀播报（addKillFeed/clearKillFeed）、提示计时器（tickHudTimers）
-import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1606';
-import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1606';
+import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1607';
+import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1607';
 
 /* ================= DOM ================= */
 export const $ = (id) => document.getElementById(id);
@@ -197,8 +197,10 @@ export function addKillFeed(killer, victim, kn, vn, ff, sk, sys) {
   } else if (killer) {
     a.textContent = killerName;
     const mid = document.createElement('span');
-    // sk(自炸)：自己发射的火箭/溅射炸到自己 → 「X 误伤 X」；ff(误杀队友) → 「X 误杀 Y」；常规 → 「X 击败 Y」
-    mid.textContent = sk ? ' 误伤 ' : (ff ? ' 误杀 ' : ' 击败 ');
+    /* v3.54.4：播报统一用「击毁」；同阵营误杀一律写「误伤」（用户口径：右上角要看到"误伤"）。
+       sk(自炸)：自己发射的火箭/溅射炸到自己 → 「X 误伤 X」，
+       ff(误伤队友) → 「X 误伤 Y」，常规 → 「X 击毁 Y」。 */
+    mid.textContent = (sk || ff) ? ' 误伤 ' : ' 击毁 ';
     const b = document.createElement('b'); b.textContent = victimName;
     el.append(a, mid, b);
   } else {

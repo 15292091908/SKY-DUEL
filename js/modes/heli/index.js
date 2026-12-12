@@ -5,14 +5,14 @@
 //   一号武器 机枪（右键 = 机头枪镜：隐藏常规准星，改用摄像机准星，能看到枪口火焰）
 //   二号武器 航空炸弹（继承载机速度的抛物线，顶部投弹视角 + 大号落点投影，不穿模）
 import * as THREE from 'three';
-import { scene, camera, effects } from '../../core.js?v=1606';
-import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1606';
-import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1606';
-import { showPart, setReticleVisible } from '../../hud.js?v=1606';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1606';
-import { HeliBot } from './ai.js?v=1606';
-import { partDamageHeli } from '../../damage.js?v=1606';   // 全游戏部位倍率表（v3.32.9 合表）
-import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1606';
+import { scene, camera, effects } from '../../core.js?v=1607';
+import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1607';
+import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1607';
+import { showPart, setReticleVisible } from '../../hud.js?v=1607';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1607';
+import { HeliBot } from './ai.js?v=1607';
+import { partDamageHeli } from '../../damage.js?v=1607';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1607';
 
 // ── 本模式参数 ──
 export const HELI_MODE = {
@@ -587,7 +587,7 @@ export function spawnPractice(ctx) {
         /* v3.46：友军直升机的射击节奏按玩家口径收紧（默认对地 0.16s，只有玩家机炮 1/4 的射速，
            150 血的防空车要打十几秒 —— 僚机永远打不死人，只能给玩家留烂摊子）。 */
         if (team === myTeam) {
-          _hb.fireInterval = 0.08;
+          _hb.fireInterval = 0.07;   // v3.54.4：与高难度敌机同一档（盟军另有 allyBias 的手抖/反应加成）
           /* 僚机开局就压上去投弹：航空炸弹对防空车是 20m 致死半径的秒杀手段，
              默认 bombCd 8~14s 意味着它往往还没飞到投弹航线就被打下来了。
              让友军先投弹，才有"换掉对面一台"的机会。 */

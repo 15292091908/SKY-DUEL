@@ -547,7 +547,7 @@ window.addEventListener('unhandledrejection', function(e) {
            数字步进器就排在这一行里，只在选「死斗」时出现 -->
       <div class="step ruleStep">对局规则<span class="rulePills" id="practiceRuleChoice">
         <span class="rulePill sel" data-rule="elim">歼灭 · 五局三胜</span>
-        <span class="rulePill" data-rule="dm">死斗 · 无限复活</span>
+        <span class="rulePill" data-rule="dm">死斗 · 阵亡 3 秒重生</span>
       </span><span class="ktInline hidden" id="practiceKillTargetRow">
         <span>先到</span>
         <button class="ktBtn" id="pktMinus" type="button" aria-label="减少击杀目标">−</button>
@@ -586,11 +586,11 @@ window.addEventListener('unhandledrejection', function(e) {
         <div class="sizeCard" data-size="3v3" data-page-node-id="XaTBs0unIJFmEqKEfFJSxr"><div class="sizeName" data-page-node-id="EG3XfAg3SeKGdjHcBk4xPJ">3v3</div><div class="sizeDesc" data-page-node-id="QBNfsnkKiHkDxHtUbY7kDO">六人组队</div></div>
         <div class="sizeCard" data-size="5v5" data-page-node-id="CcQ254EipyLeMtwxAsXGNA"><div class="sizeName" data-page-node-id="iEC3gxOQx1HAMiFqIOkpaA">5v5</div><div class="sizeDesc" data-page-node-id="KVyrAT5kQBUzrs5KhwerdU">十人决战</div></div>
       </div>
-      <!-- 对局模式（v3.15）：歼灭 = 五局三胜；死斗 = 无限复活、先到目标击杀 -->
+      <!-- 对局模式（v3.15）：歼灭 = 五局三胜；死斗 = 阵亡后重生、先到目标击杀（v3.54.4 调整文案） -->
       <div class="step" style="margin-top:12px">对局模式</div>
       <div class="sizeChoice" id="hostMatchTypeChoice">
         <div class="sizeCard sel" data-mt="elim"><div class="sizeName">歼灭</div><div class="sizeDesc">五局三胜 · 阵亡后观战</div></div>
-        <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">无限复活 · 先到目标击杀</div></div>
+        <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">阵亡 3 秒重生 · 先到目标击杀</div></div>
       </div>
       <div id="hostKillTargetRow" class="hidden">
         <div class="step">击杀目标 · 先达到的一方获胜（1–100，可自由调节）</div>
@@ -716,6 +716,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1606"></script>
+<script type="module" src="../js/main.js?v=1607"></script>
 </body>
 </html>

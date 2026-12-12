@@ -13,9 +13,9 @@
 //   命中率约提升到 230m 17% / 413m 8%，仍然不是狙击手：玩家横移+倒车能甩掉解算，
 //   配合 6.6~9.6s 的射击间隔，站着不动也扛得住半分钟以上。
 import * as THREE from 'three';
-import { TANK, tankMobility } from '../../tank.js?v=1605';
+import { TANK, tankMobility } from '../../tank.js?v=1606';
 /* v3.44：练习模式难度（低/中/高）——只读乘数，不烘焙进实例参数 */
-import { lv } from '../../aidiff.js?v=1605';
+import { lv } from '../../aidiff.js?v=1606';
 
 const _e = new THREE.Euler();
 const _v1 = new THREE.Vector3();

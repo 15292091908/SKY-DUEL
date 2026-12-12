@@ -4,8 +4,8 @@
    ② 屏幕上方一张小卡显示「被谁击落/击毁 + 所属阵营」+ 重生倒计时；
       武器名默认不显示（v3.32.2），只有撞击/环境死亡才附死因。
    状态统一放在 STATE.killcam，重生报文到达时由 combat.applyRespawnLocal 清掉。 */
-import { STATE } from './state.js?v=1605';
-import { DM_RESPAWN_MS, DM_KILLCAM_HARD_MS } from './config.js?v=1605';
+import { STATE } from './state.js?v=1606';
+import { DM_RESPAWN_MS, DM_KILLCAM_HARD_MS } from './config.js?v=1606';
 
 let box = null, titleEl = null, metaEl = null, cdEl = null;
 
@@ -37,7 +37,9 @@ export function showKillcam(info) {
     /* v3.32.2：只显示阵营；武器名默认不显示（撞击/环境死亡才有死因） */
     metaEl.textContent = (o.teamLabel || '敌方') + (o.weapon ? ' · ' + o.weapon : '');
   } else {
-    titleEl.textContent = verb === '击落' ? '💥 你 坠毁了' : '💥 你 阵亡了';
+    /* v3.54.3：没有击杀者（撞地/出界/自炸）时，标题用「坠毁 / 阵亡」——
+       verb 现在恒为「击毁」，不能再靠它判断载具类型。 */
+    titleEl.textContent = '💥 你 ' + (o.crashWord || '阵亡');
     metaEl.textContent = o.weapon || '撞地 / 出界';
   }
   box.style.display = 'block';

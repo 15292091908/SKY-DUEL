@@ -2,12 +2,12 @@
 // 菜单轨道视角 / 防空车炮塔视角（准星=弹道）/ 飞机视角（视角领先 + 飞机追赶）/ 死亡观战轨道。
 // 视角状态 aimYaw/aimPitch/zoom 存于 state.js（输入层写、本模块读）。
 import * as THREE from 'three';
-import { STATE, me, myPlane, myAAGun, meAAGun, meIsAAGun, aimYaw, aimPitch, zoom, planeWeapon, aagunWeapon } from './state.js?v=1605';
-import { modeField, modeDef } from './mode.js?v=1605';
-import { camera, effects } from './core.js?v=1605';
-import { menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1605';
-import { spec, specTargetObj } from './spectate.js?v=1605';
-import { deathPos } from './loop.js?v=1605';   // 坠机点（loop.js 持有）
+import { STATE, me, myPlane, myAAGun, meAAGun, meIsAAGun, aimYaw, aimPitch, zoom, planeWeapon, aagunWeapon } from './state.js?v=1606';
+import { modeField, modeDef } from './mode.js?v=1606';
+import { camera, effects } from './core.js?v=1606';
+import { menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1606';
+import { spec, specTargetObj } from './spectate.js?v=1606';
+import { deathPos } from './loop.js?v=1606';   // 坠机点（loop.js 持有）
 
 const _camPos = new THREE.Vector3(), _look = new THREE.Vector3();
 const _viewE = new THREE.Euler(), _viewDir = new THREE.Vector3();

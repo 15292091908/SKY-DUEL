@@ -1,7 +1,7 @@
 // js/config.js — 《苍穹对决》全局可调参数（v3.3 从 main.js 抽出）
 // 所有游戏性数值集中在此：改数值不必翻主文件。导出后各模块按需 import。
 
-export const GAME_VERSION = 'v3.54.2';
+export const GAME_VERSION = 'v3.54.3';
 export const MODE_SIZE = { 'net': 2 };
 export const SPAWN_Z = 900;
 export const AAGUN_HP = 150;
@@ -141,7 +141,12 @@ export const HIT_TOLERANCE = 40;   // 命中位置校验阈值（米）：开火
 export const PING_KICK_MS = 150;
 export const PING_SAMPLES = 3;     // 延迟采样次数（取最小值：首包受 ICE 建立影响偏大，最小样本最接近真实 RTT）
 export const PING_RETRY_ROUNDS = 1;   // 采样不达标时的补采轮数（每轮 1s 后重采 3 次，两轮都不达标才踢）
-export const AAGUN_DMG = 4;
+/* 防空车高射机枪单发伤害（v3.54.3：4 → 6 = ×1.5）。
+   ★ 用户口径："游戏内的武器对所有玩家的伤害必须一致" —— v3.54.2 曾给**己方 AI 防空车**
+     单独乘 1.5（ALLY_AA_K），玩家自己却还是 4，这是显式的不一致（当场被指出来）。
+     现在直接抬**这把武器本身的伤害**：玩家、友方 AI、敌方 AI 的防空车全部 6 点/发，
+     代码里不再有任何"按阵营加成伤害"的分支。 */
+export const AAGUN_DMG = 6;
 export const FUSE_R = 2.6;
 export const KILL_FEED_MAX = 5, KILL_FEED_TTL = 6000;
 export const VOICE_RATE = 16000, VOICE_CHUNK = 640;

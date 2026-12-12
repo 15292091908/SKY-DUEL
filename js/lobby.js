@@ -4,15 +4,15 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1603';
-import { AAGUN_BODY_R, DM_KILL_TARGET } from './config.js?v=1603';
-import { modeField, loadMode, modeList } from './mode.js?v=1603';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1603';
-import { audio } from './core.js?v=1603';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1603';
-import { backToMenu } from './reset.js?v=1603';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1603';
-import { startPickPhase } from './pick.js?v=1603';
+} from './state.js?v=1604';
+import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1604';
+import { modeField, loadMode, modeList } from './mode.js?v=1604';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1604';
+import { audio } from './core.js?v=1604';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1604';
+import { backToMenu } from './reset.js?v=1604';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1604';
+import { startPickPhase } from './pick.js?v=1604';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {
@@ -260,11 +260,20 @@ export async function setMenuGm(gm) {
 
 // 练习模式（v2.4 与联机同流程）：先选地图、再选阵营，选齐后点「开始战斗」
 // v3.44：再加「规模（1v1/3v3/5v5）」与「AI 难度（低/中/高）」
-// v3.54：再加「规则（歼灭 / 死斗）」—— 死斗与联机房间同一套（无限复活、先到 20 杀）
-let practiceSel = { map: null, side: -1, size: 2, diff: 'mid', rule: 'elim' };
+// v3.54：再加「规则（歼灭 / 死斗）」—— 死斗与联机房间同一套（无限复活 + 击杀目标可自调）
+let practiceSel = { map: null, side: -1, size: 2, diff: 'mid', rule: 'elim', kill: DM_KILL_TARGET };
 function practiceSizeLabel(n) { return n >= 10 ? '5v5' : (n >= 6 ? '3v3' : '1v1'); }
 function practiceDiffLabel(k) { return k === 'low' ? '低' : (k === 'high' ? '高' : '中'); }
-function practiceRuleLabel(k) { return k === 'dm' ? '死斗（先到 ' + DM_KILL_TARGET + ' 杀）' : '歼灭（五局三胜）'; }
+/* 击杀目标夹紧 —— 与联机 sdp.js 的 clampKillTarget 同一区间（1~100），
+   练习模式没有"房主"，直接本地夹紧即可 */
+function clampPracticeKill(v) {
+  const n = Math.round(Number(v));
+  if (!isFinite(n)) return DM_KILL_TARGET;
+  return Math.max(DM_KILL_TARGET_MIN, Math.min(DM_KILL_TARGET_MAX, n));
+}
+function practiceRuleLabel(k, kill) {
+  return k === 'dm' ? '死斗（先到 ' + clampPracticeKill(kill) + ' 杀）' : '歼灭（五局三胜）';
+}
 function updatePracticeStart() {
   const ok = !!practiceSel.map && practiceSel.side >= 0;
   const btn = $('btnPracticeStart');
@@ -272,10 +281,13 @@ function updatePracticeStart() {
   const st = $('practiceStatus');
   if (st) {
     st.textContent = ok
-      ? (practiceSizeLabel(practiceSel.size) + ' · ' + practiceRuleLabel(practiceSel.rule)
+      ? (practiceSizeLabel(practiceSel.size) + ' · ' + practiceRuleLabel(practiceSel.rule, practiceSel.kill)
         + ' · AI 难度「' + practiceDiffLabel(practiceSel.diff) + '」 · 点「开始战斗」升空')
       : '选择地图与阵营后开始';
   }
+  /* 击杀目标只在「死斗」下有意义：歼灭是五局三胜，没有击杀目标这回事 */
+  const ktRow = $('practiceKillTargetRow');
+  if (ktRow) ktRow.classList.toggle('hidden', practiceSel.rule !== 'dm');
 }
 function bindPracticeChoices() {
   const sizeBox = $('practiceSizeChoice');
@@ -312,9 +324,36 @@ function bindPracticeChoices() {
       };
     });
   }
+  /* v3.54.1：击杀目标步进器（数字框 + 加减）—— 与联机房间同一个 1~100 区间 */
+  const num = $('practiceKillTargetNum');
+  const syncKill = (v, force) => {
+    practiceSel.kill = clampPracticeKill(v);
+    /* force = 明确提交（回车/失焦/加减按钮）→ 一定写回夹紧后的值；
+       打字过程中（oninput）不抢光标也不改内容，允许暂时越界。 */
+    if (num && (force || document.activeElement !== num)) num.value = String(practiceSel.kill);
+    updatePracticeStart();
+  };
+  if (num) {
+    num.value = String(clampPracticeKill(practiceSel.kill));
+    num.oninput = () => {                       // 打字过程不夹紧，别抢光标
+      const v = parseInt(num.value, 10);
+      if (isFinite(v)) { practiceSel.kill = v; updatePracticeStart(); }
+    };
+    num.onchange = () => syncKill(num.value, true);   // 回车/失焦 → 夹紧并回显
+    num.onblur = () => syncKill(num.value, true);
+  }
+  const minus = $('pktMinus'), plus = $('pktPlus');
+  if (minus) minus.onclick = () => syncKill(clampPracticeKill(practiceSel.kill) - 1, true);
+  if (plus) plus.onclick = () => syncKill(clampPracticeKill(practiceSel.kill) + 1, true);
 }
 export function refreshPracticePanel() {
-  practiceSel = { map: null, side: -1, size: practiceSel.size || 2, diff: practiceSel.diff || 'mid', rule: practiceSel.rule === 'dm' ? 'dm' : 'elim' };
+  practiceSel = {
+    map: null, side: -1,
+    size: practiceSel.size || 2,
+    diff: practiceSel.diff || 'mid',
+    rule: practiceSel.rule === 'dm' ? 'dm' : 'elim',
+    kill: clampPracticeKill(practiceSel.kill),
+  };
   renderMapCards('practiceMapChoice', (m) => { practiceSel.map = m.id; updatePracticeStart(); });
   renderSideCards('practiceSideChoice', (side) => { practiceSel.side = side; updatePracticeStart(); });
   bindPracticeChoices();
@@ -339,5 +378,6 @@ $('btnPractice').onclick = async () => {
 $('btnBackFromPractice').onclick = () => backToMenu();   // v3.11.2：软重置
 $('btnPracticeStart').onclick = () => {
   if (!practiceSel.map || practiceSel.side < 0) return;
-  startPractice(gamemode, practiceSel.side, practiceSel.map, practiceSel.size, practiceSel.diff, practiceSel.rule);
+  startPractice(gamemode, practiceSel.side, practiceSel.map, practiceSel.size, practiceSel.diff,
+    practiceSel.rule, clampPracticeKill(practiceSel.kill));
 };

@@ -2,30 +2,30 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1603';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1604';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
   setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows, botNames, setAiDifficulty,
   setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-} from './state.js?v=1603';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1603';
-import { scene, canvas } from './core.js?v=1603';
-import { buildPlane, makeFighter } from './plane.js?v=1603';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1603';
-import { Bot, AAGunBot } from './ai.js?v=1603';
-import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1603';
-import { resetBotSeq } from './practice-units.js?v=1603';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1603';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1603';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1603';
-import { clearRespawnTimers } from './combat.js?v=1603';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
-import { clearKillcam } from './killcam.js?v=1603';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1603';
-import { netBroadcast } from './netev.js?v=1603';
-import { beginMatch } from './sdp.js?v=1603';
-import { DM_KILL_TARGET } from './config.js?v=1603';
+} from './state.js?v=1604';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1604';
+import { scene, canvas } from './core.js?v=1604';
+import { buildPlane, makeFighter } from './plane.js?v=1604';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1604';
+import { Bot, AAGunBot } from './ai.js?v=1604';
+import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1604';
+import { resetBotSeq } from './practice-units.js?v=1604';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1604';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1604';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1604';
+import { clearRespawnTimers } from './combat.js?v=1604';   // 死斗：回大厅/重赛时清掉待执行的重生定时器
+import { clearKillcam } from './killcam.js?v=1604';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1604';
+import { netBroadcast } from './netev.js?v=1604';
+import { beginMatch } from './sdp.js?v=1604';
+import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1604';
 
 export function resetState() {
   STATE.started = false;
@@ -53,8 +53,9 @@ export function resetState() {
 // 练习模式（人机对决）：v3.44 支持 1v1 / 3v3 / 5v5 与 AI 难度（低/中/高）
 // side: 0 = 红队（空战）/ 飞机阵营（aavs），1 = 蓝队 / 防空车阵营；bot 自动站对面阵营
 // v3.54：rule = 'elim'（歼灭 · 五局三胜）/ 'dm'（死斗 · 无限复活，与联机同一套规则与参数）
+// v3.54.1：killTarget 由练习面板自己填（1~100，与联机房间同一套夹紧区间）
 
-export function startPractice(gm, side, map, size, diff, rule) {
+export function startPractice(gm, side, map, size, diff, rule, killTarget) {
   // ★进对局前清掉菜单 3D 展示件（坦克/直升机），否则会留在场景里（用户反馈）
   clearMenuProps();   // ★进对局前清掉菜单 3D 展示件（坦克/直升机）
   setMode('practice');
@@ -65,9 +66,13 @@ export function startPractice(gm, side, map, size, diff, rule) {
   setAiDifficulty(_lv);
   setGamemode(gm);
   /* v3.54：规则与联机房间同一套 —— 死斗（dm）= 无限复活、两队总击杀先到 killTarget 即胜；
-     歼灭（elim）= 五局三胜。重生/击杀镜头/比分全部复用 combat.js 的死斗实现。 */
+     歼灭（elim）= 五局三胜。重生/击杀镜头/比分全部复用 combat.js 的死斗实现。
+     v3.54.1：击杀目标不再是写死的 DM_KILL_TARGET —— 由面板传入并夹在 1~100（与联机同一区间）。 */
   STATE.matchType = (rule === 'dm') ? 'dm' : 'elim';
-  STATE.killTarget = DM_KILL_TARGET;
+  const _kt = Math.round(Number(killTarget));
+  STATE.killTarget = isFinite(_kt)
+    ? Math.max(DM_KILL_TARGET_MIN, Math.min(DM_KILL_TARGET_MAX, _kt))
+    : DM_KILL_TARGET;
   clearKillcam();
   clearRespawnTimers();
   setMySlot(0);

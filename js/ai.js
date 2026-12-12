@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1603';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1603';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1604';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1604';
 /* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
    不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
-import { lv } from './aidiff.js?v=1603';
+import { lv } from './aidiff.js?v=1604';
 
 /* 对地瞄点修正用的临时向量（tactics 里在用 _v1/_v2/_v3，不能借） */
 const _mp = new THREE.Vector3();

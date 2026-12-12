@@ -381,6 +381,15 @@
   .rulePill:hover{border-color:var(--app-accent);color:var(--app-text);background:#fff}
   .rulePill.sel{border-color:var(--app-accent);color:var(--app-accent);background:rgba(37,99,235,.1);
     box-shadow:0 0 0 3px rgba(37,99,235,.16)}
+  /* v3.54.1：练习死斗的击杀目标（行内步进器） */
+  .ktInline{display:inline-flex;align-items:center;gap:6px;margin-left:12px;font-size:12px;color:var(--app-muted)}
+  .ktInline input[type=number]{width:56px;text-align:center;font:700 15px/1 "Noto Sans SC",sans-serif;color:var(--app-text);
+    border:1.5px solid var(--app-border);border-radius:10px;padding:5px 4px;background:rgba(255,255,252,.9)}
+  .ktInline input[type=number]:focus{outline:none;border-color:var(--app-accent);box-shadow:0 0 0 3px rgba(37,99,235,.16)}
+  .ktBtn{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;padding:0;
+    font-size:15px;line-height:1;border:1.5px solid var(--app-border);border-radius:9px;
+    background:rgba(255,255,252,.8);color:var(--app-text);cursor:pointer;transition:all .15s}
+  .ktBtn:hover{border-color:var(--app-accent);color:var(--app-accent);background:#fff}
   /* 死斗击杀目标（v3.15）：数字输入 + 加减 + 滑杆，1~100 自由调 */
   .ktRow{display:flex;align-items:center;justify-content:center;gap:12px;margin:8px 0 2px}
   .ktRow input[type=number]{width:96px;text-align:center;font-size:20px;font-weight:800;color:var(--app-text);
@@ -533,10 +542,18 @@ window.addEventListener('unhandledrejection', function(e) {
         <div class="sideChoice" data-page-node-id="AM2E1EhPjBs1pdPqC29Rxw"></div>
       </div>
       <!-- v3.54：练习模式规则（歼灭 / 死斗）—— 做成**标题行内**的胶囊，不额外占纵向空间
-           （面板已经塞了地图/阵营/规模/难度四段，再起一段在 800px 高的窗口里会顶出滚动条） -->
+           （面板已经塞了地图/阵营/规模/难度四段，再起一段在 800px 高的窗口里会顶出滚动条）
+           v3.54.1：死斗的击杀目标也能自己调（1–100，与联机房间同一套夹紧规则），
+           数字步进器就排在这一行里，只在选「死斗」时出现 -->
       <div class="step ruleStep">对局规则<span class="rulePills" id="practiceRuleChoice">
         <span class="rulePill sel" data-rule="elim">歼灭 · 五局三胜</span>
-        <span class="rulePill" data-rule="dm">死斗 · 无限复活 · 先到 20 杀</span>
+        <span class="rulePill" data-rule="dm">死斗 · 无限复活</span>
+      </span><span class="ktInline hidden" id="practiceKillTargetRow">
+        <span>先到</span>
+        <button class="ktBtn" id="pktMinus" type="button" aria-label="减少击杀目标">−</button>
+        <input id="practiceKillTargetNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
+        <button class="ktBtn" id="pktPlus" type="button" aria-label="增加击杀目标">+</button>
+        <span>杀</span>
       </span></div>
       <!-- v3.44：练习模式规模（1v1 / 3v3 / 5v5）与 AI 难度（低 / 中 / 高） -->
       <div class="step" style="margin-top:12px">对局规模</div>
@@ -699,6 +716,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1603"></script>
+<script type="module" src="../js/main.js?v=1604"></script>
 </body>
 </html>

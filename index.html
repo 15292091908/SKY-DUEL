@@ -41,8 +41,8 @@
       "itemListElement": [
         { "@type": "ListItem", "position": 1, "name": "零服务器联机：不花一分钱，怎么让十个人同屏狗斗？", "url": "https://game.4365754.xyz/articles/p2p/" },
         { "@type": "ListItem", "position": 2, "name": "房主小世界：你的浏览器就是服务器", "url": "https://game.4365754.xyz/articles/host-world/" },
-        { "@type": "ListItem", "position": 3, "name": "本地预判 + 权威回溯：高延迟也能指哪打哪", "url": "https://game.4365754.xyz/articles/prediction/" },
-        { "@type": "ListItem", "position": 4, "name": "一颗子弹的一生：从枪口到房主的一纸裁决", "url": "https://game.4365754.xyz/articles/ballistics/" },
+        { "@type": "ListItem", "position": 3, "name": "本地先判，房主终裁：为什么我们不做预判回溯", "url": "https://game.4365754.xyz/articles/prediction/" },
+        { "@type": "ListItem", "position": 4, "name": "一颗子弹的一生：弹道、命中判定与房主裁决", "url": "https://game.4365754.xyz/articles/ballistics/" },
         { "@type": "ListItem", "position": 5, "name": "弱网生存手册：丢包、抖动与那道 150ms 门槛", "url": "https://game.4365754.xyz/articles/netcode/" } ] }
   ]
 }
@@ -460,6 +460,14 @@ html.js .map-facts.in .f{animation:fIn .6s var(--spring) both;animation-delay:ca
 }
 .tab:hover{background:#fff}
 .tab[aria-selected="true"]{background:var(--c4);color:#fff;border-color:var(--c4)}
+.keynote{
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;padding:10px 16px;
+  background:rgba(255,255,255,.5);box-shadow:inset 0 0 0 1px var(--glass-b);
+  font-size:12px;color:var(--ink-2);
+  clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));
+}
+.keynote b{font-family:var(--mono);font-weight:400;font-size:10px;letter-spacing:.08em;color:var(--muted);margin-right:4px}
+.keynote span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .specset{display:none;margin-top:14px}
 .specset.on{display:grid;grid-template-columns:1fr 1fr;gap:clamp(10px,1.2vw,16px)}
 .spec-card{
@@ -867,12 +875,12 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <h2 class="rv rv-up" style="--i:1">五种载具，一套物理</h2>
         <div class="sec-en rv rv-up" style="--i:2">Five Vehicles · One Ballistics Model</div>
       </div>
-      <p class="rv rv-right" style="--i:2">每个模式都是独立战场，但共用同一套弹道与部位伤害。<b>点开卡片</b>看详情。</p>
+      <p class="rv rv-right" style="--i:2">五种载具共用同一套弹道与部位伤害。<b>点开卡片</b>查看细节，拖拽 3D 模型看挂载。</p>
     </div>
 
     <div class="modes">
-      <button class="mode rv rv-zoom" style="--i:0" data-mode="air">
-        <span class="mode-top"><span class="no">01</span><span class="en">Dogfight</span></span>
+      <button class="mode rv rv-zoom" style="--i:0" data-mode="air" aria-label="螺旋桨战斗机">
+        <span class="mode-top"><span class="no">01</span><span class="en">Prop Fighter</span></span>
         <span class="m-art">
           <svg viewBox="0 0 200 110" aria-hidden="true">
             <circle cx="100" cy="55" r="38" fill="none" stroke="rgba(46,132,230,.22)" stroke-dasharray="2 7"/>
@@ -881,57 +889,61 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
             </g>
           </svg>
         </span>
-        <span class="m-name">空战对决<i>Air</i></span>
-        <span class="m-spec"><span>880 m/s</span><span>100 发</span><span>五局三胜</span></span>
+        <span class="m-name">螺旋桨战斗机<i>Fighter</i></span>
+        <span class="m-spec"><span>机炮 880 m/s</span><span>弹夹 100 发</span><span>火箭 ×2</span></span>
       </button>
 
-      <button class="mode rv rv-zoom" style="--i:1" data-mode="aavs">
-        <span class="mode-top"><span class="no">02</span><span class="en">AA Assault</span></span>
+      <button class="mode rv rv-zoom" style="--i:1" data-mode="aavs" aria-label="高射炮车">
+        <span class="mode-top"><span class="no">02</span><span class="en">AA Gun</span></span>
         <span class="m-art">
           <svg viewBox="0 0 200 110" aria-hidden="true">
             <g transform="translate(34,36) scale(1.02)" class="olid"><use href="#i-aa" width="130" height="72"/></g>
             <g stroke="#FF6A1A" stroke-width="1.6" stroke-dasharray="3 6"><path d="M140 24 L182 8"/><path d="M146 38 L188 26"/></g>
           </svg>
         </span>
-        <span class="m-name">防空车突袭<i>AA</i></span>
-        <span class="m-spec"><span>300 发</span><span>18 发/s</span><span>7 炮位</span></span>
+        <span class="m-name">高射炮车<i>AA</i></span>
+        <span class="m-spec"><span>双管 20mm</span><span>弹夹 300 发</span><span>18 发/s</span></span>
       </button>
 
-      <button class="mode rv rv-zoom" style="--i:2" data-mode="heli">
-        <span class="mode-top"><span class="no">03</span><span class="en">Heli Assault</span></span>
+      <button class="mode rv rv-zoom" style="--i:2" data-mode="heli" aria-label="MH-6 轰炸型">
+        <span class="mode-top"><span class="no">03</span><span class="en">MH-6 · Bomb</span></span>
         <span class="m-art">
           <svg viewBox="0 0 200 110" aria-hidden="true">
             <g transform="translate(28,30) scale(1.0)" class="olid"><use href="#i-heli" width="140" height="78"/></g>
-            <circle cx="86" cy="100" r="7" fill="none" stroke="#FF6A1A" stroke-width="1.6"/>
+            <path d="M86 82 L86 94" stroke="#FF6A1A" stroke-width="1.4" stroke-dasharray="2 4"/>
+            <circle cx="86" cy="101" r="6" fill="none" stroke="#FF6A1A" stroke-width="1.6"/>
+            <circle cx="126" cy="82" r="3" fill="#FF6A1A"/>
           </svg>
         </span>
-        <span class="m-name">直升机突袭<i>MH-6</i></span>
-        <span class="m-spec"><span>108 m/s</span><span>2 枚炸弹</span><span>20m 致死</span></span>
+        <span class="m-name">MH-6 轰炸型<i>Bomb</i></span>
+        <span class="m-spec"><span>108 m/s</span><span>航空炸弹 ×2</span><span>20m 致死</span></span>
       </button>
 
-      <button class="mode rv rv-zoom" style="--i:3" data-mode="heli2">
-        <span class="mode-top"><span class="no">04</span><span class="en">Heli Duel</span></span>
+      <button class="mode rv rv-zoom" style="--i:3" data-mode="heli2" aria-label="MH-6 霰弹型">
+        <span class="mode-top"><span class="no">04</span><span class="en">MH-6 · Shotgun</span></span>
         <span class="m-art">
           <svg viewBox="0 0 200 110" aria-hidden="true">
-            <g transform="translate(14,26) scale(.78)" class="olid"><use href="#i-heli" width="140" height="78"/></g>
-            <g transform="translate(184,60) scale(-.78,.78)" class="olid"><use href="#i-heli" width="140" height="78"/></g>
-            <path d="M74 60 L108 52" stroke="#FF6A1A" stroke-width="1.6" stroke-dasharray="3 6"/>
+            <g transform="translate(18,26) scale(.92)" class="olid"><use href="#i-heli" width="140" height="78"/></g>
+            <g stroke="#FF6A1A" stroke-width="1.6" stroke-dasharray="3 5">
+              <path d="M144 57 L190 38"/><path d="M145 63 L194 63"/><path d="M144 69 L190 88"/>
+            </g>
+            <g fill="#FF6A1A"><circle cx="192" cy="37" r="1.8"/><circle cx="196" cy="63" r="1.8"/><circle cx="192" cy="89" r="1.8"/></g>
           </svg>
         </span>
-        <span class="m-name">直升机对决<i>Heli</i></span>
-        <span class="m-spec"><span>24 发/s</span><span>8×6 霰弹</span><span>500m 对头</span></span>
+        <span class="m-name">MH-6 霰弹型<i>Shotgun</i></span>
+        <span class="m-spec"><span>机炮 24 发/s</span><span>双管霰弹 8×6</span><span>吊舱 ×2</span></span>
       </button>
 
-      <button class="mode rv rv-zoom" style="--i:4" data-mode="tank">
-        <span class="mode-top"><span class="no">05</span><span class="en">Tank Duel</span></span>
+      <button class="mode rv rv-zoom" style="--i:4" data-mode="tank" aria-label="主战坦克">
+        <span class="mode-top"><span class="no">05</span><span class="en">MBT</span></span>
         <span class="m-art">
           <svg viewBox="0 0 200 110" aria-hidden="true">
             <g transform="translate(34,34) scale(1.02)" class="olid"><use href="#i-tank" width="130" height="72"/></g>
             <circle cx="176" cy="96" r="4" fill="#FF6A1A"/>
           </svg>
         </span>
-        <span class="m-name">坦克对决<i>Tank</i></span>
-        <span class="m-spec"><span>403 mm 穿深</span><span>3.6s 装填</span><span>25 木屋</span></span>
+        <span class="m-name">主战坦克<i>Tank</i></span>
+        <span class="m-spec"><span>穿甲 / 燃烧</span><span>3.6s 装填</span><span>车体 100 点</span></span>
       </button>
     </div>
   </div>
@@ -1137,100 +1149,131 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
     <div class="sec-head">
       <div class="sec-idx rv rv-right" style="--i:0">04</div>
       <div>
-        <h2 class="rv rv-up" style="--i:1">按键与装甲厚度</h2>
-        <div class="sec-en rv rv-up" style="--i:2">Field Manual · Inputs &amp; Armor</div>
+        <h2 class="rv rv-up" style="--i:1">按键操作手册</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Field Manual · Controls</div>
       </div>
-      <p class="rv rv-left" style="--i:2">弹夹、换弹、部位装甲，全部按游戏内实际数值。</p>
+      <p class="rv rv-left" style="--i:2">只列键位与操作方式；两架 MH-6 的武器与按键分开列出。</p>
     </div>
 
-    <div class="tabs rv rv-left" style="--i:0" role="tablist" aria-label="载具操作表">
+    <div class="keynote rv rv-left" style="--i:0">
+      <b>所有载具通用</b>
+      <span><kbd>Esc</kbd> 释放鼠标 · 暂停</span>
+      <span><kbd>F</kbd> 实时战绩</span>
+      <span><kbd>M</kbd> 静音</span>
+      <span><kbd>T</kbd> 语音发送</span>
+      <span><kbd>Y</kbd> 语音收听</span>
+    </div>
+
+    <div class="tabs rv rv-left" style="--i:1" role="tablist" aria-label="载具操作表">
       <button class="tab" role="tab" aria-selected="true" data-v="air">飞机</button>
-      <button class="tab" role="tab" aria-selected="false" data-v="heli">直升机</button>
+      <button class="tab" role="tab" aria-selected="false" data-v="heli">直升机 · 航空炸弹</button>
+      <button class="tab" role="tab" aria-selected="false" data-v="heli2">直升机 · 双管霰弹</button>
       <button class="tab" role="tab" aria-selected="false" data-v="aavs">防空车</button>
       <button class="tab" role="tab" aria-selected="false" data-v="tank">坦克</button>
     </div>
 
-    <div class="rv rv-up" style="--i:1">
+    <div class="rv rv-up" style="--i:2">
       <div class="specset on" data-v="air">
         <div class="spec-card">
-          <h4><i></i>飞行与视角</h4><div class="sub">Flight</div>
+          <h4><i></i>飞行与视角</h4><div class="sub">Flight &amp; View</div>
           <dl class="rows">
-            <div class="row"><dt>视角</dt><dd>鼠标移动，机头限速追随</dd></div>
-            <div class="row"><dt>放大</dt><dd>按住 <kbd>右键</kbd></dd></div>
+            <div class="row"><dt>视角</dt><dd>鼠标移动 · 机头限速追随</dd></div>
+            <div class="row"><dt>开镜</dt><dd>按住 <kbd>右键</kbd>（机炮瞄准镜）</dd></div>
             <div class="row"><dt>油门</dt><dd><kbd>W</kbd> 加速 · <kbd>S</kbd> 减速</dd></div>
-            <div class="row"><dt>暂停</dt><dd><kbd>Esc</kbd></dd></div>
+            <div class="row"><dt>转向</dt><dd>移动鼠标引导航向</dd></div>
           </dl>
         </div>
         <div class="spec-card">
-          <h4><i></i>武器与弹夹</h4><div class="sub">Weapons</div>
+          <h4><i></i>武器与按键</h4><div class="sub">Weapons &amp; Keys</div>
           <dl class="rows">
-            <div class="row"><dt>机炮</dt><dd><kbd>左键</kbd> · <b>880 m/s</b> · <span class="num">100 / ∞</span></dd></div>
-            <div class="row"><dt>换弹</dt><dd>打空自动 <b>5 秒</b></dd></div>
-            <div class="row"><dt>切换</dt><dd><kbd>1</kbd> 机炮 · <kbd>2</kbd> 火箭炮</dd></div>
-            <div class="row"><dt>火箭</dt><dd><span class="num">2 / 0</span> · 对敌 10m 近炸，对队友须实碰</dd></div>
+            <div class="row"><dt>开火</dt><dd><kbd>左键</kbd> 按住连发 / 发射</dd></div>
+            <div class="row"><dt>机炮</dt><dd><kbd>1</kbd> 切换 · <b>100 发</b>弹夹</dd></div>
+            <div class="row"><dt>火箭炮</dt><dd><kbd>2</kbd> 切换 · <b>2 发</b>备弹</dd></div>
+            <div class="row"><dt>切换</dt><dd><kbd>1</kbd> / <kbd>2</kbd> 随时切换主副武器</dd></div>
           </dl>
         </div>
       </div>
 
       <div class="specset" data-v="heli">
         <div class="spec-card">
-          <h4><i></i>飞行与视角</h4><div class="sub">Flight</div>
+          <h4><i></i>飞行与视角</h4><div class="sub">Flight &amp; View</div>
           <dl class="rows">
-            <div class="row"><dt>视角</dt><dd>鼠标移动，机头缓慢追随</dd></div>
-            <div class="row"><dt>枪镜</dt><dd>按住 <kbd>右键</kbd></dd></div>
-            <div class="row"><dt>前后</dt><dd><kbd>W</kbd> / <kbd>S</kbd>，松开即悬停</dd></div>
-            <div class="row"><dt>横移升降</dt><dd><kbd>A</kbd><kbd>D</kbd> / <kbd>Q</kbd><kbd>E</kbd></dd></div>
+            <div class="row"><dt>视角</dt><dd>鼠标移动 · 机头缓慢追随</dd></div>
+            <div class="row"><dt>前后</dt><dd><kbd>W</kbd> 前进 · <kbd>S</kbd> 后退（松开悬停）</dd></div>
+            <div class="row"><dt>横移升降</dt><dd><kbd>A</kbd><kbd>D</kbd> 横移 · <kbd>Q</kbd><kbd>E</kbd> 升降</dd></div>
+            <div class="row"><dt>机头枪镜</dt><dd>按住 <kbd>右键</kbd>（仅机枪模式）</dd></div>
           </dl>
         </div>
         <div class="spec-card">
-          <h4><i></i>武器与投弹</h4><div class="sub">Weapons</div>
+          <h4><i></i>武器与投弹</h4><div class="sub">Weapons &amp; Bombing</div>
           <dl class="rows">
-            <div class="row"><dt>机枪</dt><dd><kbd>左键</kbd> · <span class="num">100 / ∞</span></dd></div>
-            <div class="row"><dt>炸弹</dt><dd><kbd>2</kbd> 切换 · <span class="num">2 / 0</span></dd></div>
-            <div class="row"><dt>落点环</dt><dd>20m 致死 / 40m 波及</dd></div>
-            <div class="row"><dt>霰弹</dt><dd><kbd>2</kbd> · <span class="num">6 / ∞</span> · 只能平射</dd></div>
+            <div class="row"><dt>机枪</dt><dd><kbd>1</kbd> 切换 · <kbd>左键</kbd> 开火 · <b>100 发</b>弹夹</dd></div>
+            <div class="row"><dt>航空炸弹</dt><dd><kbd>2</kbd> 切换 · <kbd>左键</kbd> 投弹 · <b>2 枚</b>（左右挂架各 1）</dd></div>
+            <div class="row"><dt>投弹视角</dt><dd>选中炸弹自动进入俯视视角与落点投影；<kbd>1</kbd> 切回机枪</dd></div>
+            <div class="row"><dt>右键</dt><dd>投弹视角下不切枪镜；最后一枚投出后自动回机枪</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specset" data-v="heli2">
+        <div class="spec-card">
+          <h4><i></i>飞行与视角</h4><div class="sub">Flight &amp; View</div>
+          <dl class="rows">
+            <div class="row"><dt>视角</dt><dd>鼠标移动 · 机头缓慢追随</dd></div>
+            <div class="row"><dt>前后</dt><dd><kbd>W</kbd> 前进 · <kbd>S</kbd> 后退（松开悬停）</dd></div>
+            <div class="row"><dt>横移升降</dt><dd><kbd>A</kbd><kbd>D</kbd> 横移 · <kbd>Q</kbd><kbd>E</kbd> 升降</dd></div>
+            <div class="row"><dt>机头枪镜</dt><dd>按住 <kbd>右键</kbd>（机炮 / 霰弹均可开）</dd></div>
+          </dl>
+        </div>
+        <div class="spec-card">
+          <h4><i></i>武器与霰弹</h4><div class="sub">Weapons &amp; Shotgun</div>
+          <dl class="rows">
+            <div class="row"><dt>机炮</dt><dd><kbd>1</kbd> 切换 · <kbd>左键</kbd> 开火 · <b>100 发</b>弹夹</dd></div>
+            <div class="row"><dt>双管霰弹</dt><dd><kbd>2</kbd> 切换 · <kbd>左键</kbd> 发射 · <b>6 发</b>弹夹</dd></div>
+            <div class="row"><dt>霰弹射界</dt><dd>吊舱固定只能平射；打高打低靠压机身</dd></div>
+            <div class="row"><dt>切换</dt><dd><kbd>1</kbd> / <kbd>2</kbd> 两仓独立，换弹中也能切回另一件武器</dd></div>
           </dl>
         </div>
       </div>
 
       <div class="specset" data-v="aavs">
         <div class="spec-card">
-          <h4><i></i>车体与炮塔</h4><div class="sub">Chassis</div>
+          <h4><i></i>移动与视角</h4><div class="sub">Drive &amp; View</div>
           <dl class="rows">
-            <div class="row"><dt>炮塔</dt><dd>鼠标控制旋转 / 俯仰</dd></div>
-            <div class="row"><dt>挪车</dt><dd><kbd>W</kbd><kbd>S</kbd> / <kbd>A</kbd><kbd>D</kbd></dd></div>
-            <div class="row"><dt>车体血量</dt><dd><span class="num">150</span> 点</dd></div>
-            <div class="row"><dt>炮位</dt><dd>预设 <b>7 个</b></dd></div>
+            <div class="row"><dt>炮塔</dt><dd>鼠标移动 · 旋转 / 俯仰</dd></div>
+            <div class="row"><dt>前进后退</dt><dd><kbd>W</kbd> 前进 · <kbd>S</kbd> 后退</dd></div>
+            <div class="row"><dt>车体转向</dt><dd><kbd>A</kbd> 左转 · <kbd>D</kbd> 右转</dd></div>
+            <div class="row"><dt>高炮指挥镜</dt><dd>按住 <kbd>右键</kbd></dd></div>
           </dl>
         </div>
         <div class="spec-card">
-          <h4><i></i>武器与弱点</h4><div class="sub">Weapons</div>
+          <h4><i></i>武器与按键</h4><div class="sub">Weapons &amp; Keys</div>
           <dl class="rows">
-            <div class="row"><dt>高射机枪</dt><dd><kbd>左键</kbd> · <span class="num">300 / ∞</span></dd></div>
-            <div class="row"><dt>射速</dt><dd><b>18 发/s</b></dd></div>
-            <div class="row"><dt>弹药箱</dt><dd><b>2× 弱点</b>，殉爆波及 16m</dd></div>
-            <div class="row"><dt>火箭炮</dt><dd><kbd>2</kbd> · <span class="num">2 / 0</span></dd></div>
+            <div class="row"><dt>开火</dt><dd><kbd>左键</kbd> 按住连发（火箭炮单发）</dd></div>
+            <div class="row"><dt>高射机枪</dt><dd><kbd>1</kbd> 切换 · <b>300 发</b>弹夹</dd></div>
+            <div class="row"><dt>火箭炮</dt><dd><kbd>2</kbd> 切换 · <b>2 发</b>备弹</dd></div>
+            <div class="row"><dt>切换</dt><dd><kbd>1</kbd> / <kbd>2</kbd> 随时切换</dd></div>
           </dl>
         </div>
       </div>
 
       <div class="specset" data-v="tank">
         <div class="spec-card">
-          <h4><i></i>驾驶与观察</h4><div class="sub">Driving</div>
+          <h4><i></i>驾驶与观察</h4><div class="sub">Drive &amp; Optics</div>
           <dl class="rows">
-            <div class="row"><dt>炮塔</dt><dd>鼠标移动，炮口同向</dd></div>
-            <div class="row"><dt>前后</dt><dd><kbd>W</kbd> / <kbd>S</kbd></dd></div>
-            <div class="row"><dt>转向</dt><dd><kbd>A</kbd> / <kbd>D</kbd></dd></div>
-            <div class="row"><dt>观察窗</dt><dd>按住 <kbd>右键</kbd> · 22°</dd></div>
+            <div class="row"><dt>炮塔</dt><dd>鼠标移动 · 炮口随炮塔转向</dd></div>
+            <div class="row"><dt>前后</dt><dd><kbd>W</kbd> 前进 · <kbd>S</kbd> 后退</dd></div>
+            <div class="row"><dt>转向</dt><dd><kbd>A</kbd> 左转 · <kbd>D</kbd> 右转</dd></div>
+            <div class="row"><dt>车长观察镜</dt><dd>按住 <kbd>右键</kbd></dd></div>
           </dl>
         </div>
         <div class="spec-card">
-          <h4><i></i>弹药与装甲</h4><div class="sub">Firepower</div>
+          <h4><i></i>武器与按键</h4><div class="sub">Weapons &amp; Keys</div>
           <dl class="rows">
-            <div class="row"><dt>穿甲弹</dt><dd><kbd>1</kbd> · 装填 <b>3.6s</b> · 780m 仍 403mm</dd></div>
-            <div class="row"><dt>燃烧弹</dt><dd><kbd>2</kbd> · 装填 <b>5.2s</b></dd></div>
-            <div class="row"><dt>装甲</dt><dd>炮塔 <b>380</b> · 车体 <b>260</b> · 弹药箱 <b>120</b></dd></div>
-            <div class="row"><dt>跳弹</dt><dd>着角 &gt; <b>72°</b></dd></div>
+            <div class="row"><dt>开火</dt><dd><kbd>左键</kbd>（装填完成后发射）</dd></div>
+            <div class="row"><dt>穿甲弹</dt><dd><kbd>1</kbd> 切换 · 装填 <b>3.6s</b></dd></div>
+            <div class="row"><dt>燃烧弹</dt><dd><kbd>2</kbd> 切换 · 装填 <b>5.2s</b></dd></div>
+            <div class="row"><dt>切换</dt><dd><kbd>1</kbd> / <kbd>2</kbd> 只改下一发弹种；装填中锁定切换</dd></div>
           </dl>
         </div>
       </div>
@@ -1246,7 +1289,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <h2 class="rv rv-up" style="--i:1">联机是怎么做出来的</h2>
         <div class="sec-en rv rv-up" style="--i:2">Devlog · Netcode Under the Hood</div>
       </div>
-      <p class="rv rv-right" style="--i:2">五篇技术长文：WebRTC 数据通道 → 房主权威 → 预判回溯 → 子弹判定 → 弱网生存。</p>
+      <p class="rv rv-right" style="--i:2">五篇技术长文：WebRTC 直连 → 房主权威 → 本地判定与房主终裁 → 弹道与命中 → 弱网生存。</p>
     </div>
 
     <div class="arts">
@@ -1259,7 +1302,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
       </a>
       <a class="art rv rv-right" style="--i:2" href="/articles/prediction/">
-        <span class="n">03</span><h3>本地预判与权威回溯 <span>Netcode</span></h3>
+        <span class="n">03</span><h3>本地先判与房主终裁 <span>Arbitration</span></h3>
         <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
       </a>
       <a class="art rv rv-right" style="--i:3" href="/articles/ballistics/">
@@ -1348,6 +1391,6 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   <div class="curtain-in"><b>进入战场</b><i></i></div>
 </div>
 
-<script type="module" src="./js/landing.js?v=1485"></script>
+<script type="module" src="./js/landing.js?v=1486"></script>
 </body>
 </html>

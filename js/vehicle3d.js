@@ -7,14 +7,25 @@
 
 import * as THREE from 'three';
 import { buildPlane } from './plane.js?v=1609';
-import { buildHeli } from './heli.js?v=1609';
+import { buildHeli, buildBomb } from './heli.js?v=1609';
 import { buildAAGun } from './aagun.js?v=1609';
 import { buildTank } from './tank.js?v=1609';
 
+/* 两个直升机模式共用 MH-6 机体，但挂载不同：
+   · 直升机突袭 / 轰炸型 = 外挂长凳 + 左右挂架各一枚航空炸弹（与 makeHeli 默认挂弹同位置）
+   · 直升机对决 / 霰弹型 = 机身两侧双管霰弹吊舱，无长凳无挂弹（与 heli2 的 buildAir 同参数） */
+function buildHeliBomb(color) {
+  const h = buildHeli(color);
+  const l = buildBomb(); l.position.set(-1.18, -0.56, 0.45);
+  const r = buildBomb(); r.position.set(1.18, -0.56, 0.45);
+  h.mesh.add(l, r);
+  h.bombRack = { left: l, right: r };
+  return h;
+}
 const BUILDERS = {
   air: () => buildPlane(0x4a7fd4),
-  heli: () => buildHeli(0x4a7fd4),
-  heli2: () => buildHeli(0xe08a3c),
+  heli: () => buildHeliBomb(0x4a7fd4),
+  heli2: () => buildHeli(0xe08a3c, { shotgun: true, benches: false }),
   aavs: () => buildAAGun(0x4a7fd4),
   tank: () => buildTank(0x4a7fd4)
 };
@@ -190,8 +201,11 @@ function createStage(host) {
       const fit = radius / Math.sin(fov / 2) * 0.82;
       state.fit = fit;
       state.dist = fit;
-      state.pitch = 0.30;
-      state.yaw = -0.75;
+      /* 两架 MH-6 的差别在机身两侧挂载（航弹 / 霰弹吊舱），默认视角给侧 3/4 略低机位，
+         一眼能看见挂载，而不是正前方被机头挡住 */
+      const side = key === 'heli' || key === 'heli2';
+      state.pitch = side ? 0.13 : 0.30;
+      state.yaw = side ? 0.95 : -0.75;
 
       shadow.position.y = -size.y * 0.56;
       shadow.scale.setScalar(radius * 0.95);

@@ -134,7 +134,7 @@
       <h1>苍穹对决 · 联机架构</h1>
       <p>房主小世界 · 星型拓扑 · 双通道 · 客户端判定 + 房主校验</p>
     </div>
-    <div class="ver"><i></i>架构 v3.11</div>
+    <div class="ver"><i></i>架构 v3.56</div>
   </div>
 
   <div class="stage">
@@ -206,12 +206,12 @@
           <td><b>s</b> <span class="tag b">状态</span></td>
           <td><code>createDataChannel('s', {ordered:false, maxRetransmits:0})</code></td>
           <td><code>upd</code>（上报位姿 20Hz）、<code>sync</code>（房主快照 20Hz）、<code>voice</code>（语音帧）</td>
-          <td>丢了就等下一个。位姿用 lerp 平滑，画面约滞后 1 RTT；语音有 80ms 重排窗，缺包跳过不阻塞。</td>
+          <td>丢了就等下一个。位姿用 lerp 平滑，画面约滞后 1 RTT；语音有抖动重排窗，缺包跳过不阻塞。</td>
         </tr>
         <tr>
           <td><b>e</b> <span class="tag g">事件</span></td>
           <td><code>createDataChannel('e')</code>（默认参数）</td>
-          <td><code>hello / team / roster / fire / blt / fireRocket / rkt / hitRep / hit / hitReject / kill / kstat / died / crash / envDmg / round / rEnd / matchEnd / pickList / go / ping / pong / kick / modeMismatch</code></td>
+          <td><code>hello / team / roster / fire / blt / blts / fireRocket / rkt / hitRep / hit / hitReject / kill / kstat / died / crash / respawn / envDmg / round / rEnd / matchEnd / scoreboard / pickList / go / ping / pong / kick / modeMismatch / modeEvt</code></td>
           <td>可靠有序：不会丢，但一个包丢了后面全排队等重传（队头阻塞 → 几十到几百 ms 的延迟尖峰）。</td>
         </tr>
       </table>
@@ -227,28 +227,28 @@
         <div class="h">时刻</div><div class="h">开火者 A</div><div class="h">房主 / 其他端</div>
 
         <div class="c t">① 出膛</div>
-        <div class="c vis"><code>fireGun</code> 生成本地子弹（<code>src='me'</code>），放枪口火光；随后广播 <code>fire{o,d,fid,s,dm,sl}</code></div>
-        <div class="c vis">房主用 <code>o/d/s</code> 重建一颗 <code>foeVis</code> 子弹，再广播 <code>blt</code>；各端按同样参数再建一颗纯视觉弹</div>
+        <div class="c vis"><code>fireGun</code> 生成本地子弹（<code>src='me'</code>），放枪口火光；随后广播 <code>fire{o,d,fid,s,dm,sl,iv,ck}</code></div>
+        <div class="c vis">房主用 <code>o/d/s/iv</code> 重建一颗 <code>foeVis</code> 子弹；<code>blt</code> 转发与快照同拍合批成 <code>blts</code>（20Hz），各端重建纯视觉弹</div>
 
         <div class="c t">② 判定</div>
         <div class="c dmg">只有 <code>src==='me'</code> 的子弹做 <code>segSphere(prev→pos)</code> 扫掠；命中即 <code>active=false</code>，子弹当帧消失</div>
         <div class="c dmg"><code>foeVis</code> 子弹<b>永不与单位碰撞</b>，只跟地形/建筑交互；它只是曳光</div>
 
         <div class="c t">③ 本地反馈</div>
-        <div class="c vis">火花 + 命中音 + 准星命中标记 + 部位飘字（<code>命中驾驶舱 ×3</code>）—— 不等网络，但<b>不改血量</b></div>
+        <div class="c vis">火花 + 命中音 + 准星命中标记 + 部位飘字（<code>命中驾驶舱</code>）—— 不等网络，但<b>不改血量</b></div>
         <div class="c vis">没有任何反应（连火花都不放）</div>
 
         <div class="c t">④ 上报</div>
-        <div class="c dmg"><code>hitRep{fid, id, part, p, splash?, dmg?}</code> 发给房主</div>
-        <div class="c dmg">房主：<code>fid/id</code> 非空 → <code>hitSettled</code> 去重（键 <code>rid:fid:id</code>，5s）→ 目标存活 → <code>|p − tgtPos| ≤ 40m</code></div>
+        <div class="c dmg"><code>hitRep{fid, id, part, p, df, wd, splash?, dmg?, ex?}</code> 发给房主</div>
+        <div class="c dmg">房主：<code>fid/id</code> 非空 → <code>hitSettled</code> 去重（键 <code>rid:fid:id</code>，5s）→ 目标存活 → <code>|p − tgtPos| ≤ 40m</code> → 射手↔目标 ≤ 3200m</div>
 
         <div class="c t">⑤ 结算</div>
         <div class="c">等广播（本地不扣血、不判死）</div>
-        <div class="c dmg">房主：伤害<b>不采信上报值</b> —— 直击 = 基础伤害 × 自己按弱点表复核的倍率；溅射 = 上报值夹紧 2~300。扣血 → hp≤0 → <code>peerDie</code> → 记台账 → 广播 <code>kill</code></div>
+        <div class="c dmg">房主重算并夹紧：<code>wd</code> 1~40、<code>df</code> 0.2~1.6、<code>ex</code> 0~60、溅射按类型封顶（≤300 / ≤40）；部位名查弱点表否则回退 fallback；按 <code>damage.js</code> 倍率表结算。扣血 → hp≤0 → <code>peerDie</code> → 记台账 → 广播 <code>kill</code></div>
 
         <div class="c t">⑥ 广播</div>
         <div class="c">收到 <code>hit{s,v,part,pos,dmg,hp,fatal,fid}</code></div>
-        <div class="c">房主 <code>netBroadcast</code> 给所有人</div>
+        <div class="c">房主：致命命中全员广播；非致命只定向发给射手与受害者（v3.44）</div>
 
         <div class="c t">⑦ 呈现</div>
         <div class="c vis">射手分支：不再放特效（本地已放过），只把目标血量改成权威值</div>
@@ -261,8 +261,8 @@
       <table>
         <tr><th style="width:40%">事项</th><th style="width:20%">判定方</th><th>依据</th></tr>
         <tr><td>这一发打没打中</td><td><b>开火者</b></td><td>本地 <code>segSphere</code> 扫掠（用自己看到的画面）</td></tr>
-        <tr><td>伤害是多少</td><td><b>房主</b></td><td>基础伤害 × 房主按目标弱点表复核的倍率</td></tr>
-        <tr><td>命中位置是否合理</td><td><b>房主</b></td><td><code>HIT_TOLERANCE = 40m</code>，超出回 <code>hitReject</code></td></tr>
+        <tr><td>伤害是多少</td><td><b>房主</b></td><td>上报基础伤害与弹速系数先夹紧，再按弱点表复核的倍率结算</td></tr>
+        <tr><td>命中位置是否合理</td><td><b>房主</b></td><td><code>HIT_TOLERANCE = 40m</code> 且 射手↔目标 ≤ 3200m，超出回 <code>hitReject</code></td></tr>
         <tr><td>血量 / 死亡</td><td><b>房主</b></td><td><code>applyPeerDamage</code> → <code>peerDie</code></td></tr>
         <tr><td>谁杀了谁</td><td><b>房主</b></td><td><code>lastDmgFrom</code> + 击杀台账，3s 一次 <code>kstat</code> 校正</td></tr>
         <tr><td>回合 / 比分 / 终局</td><td><b>房主</b></td><td><code>rEnd</code> / <code>matchEnd</code>；非房主用 <code>s0/s1</code> 按阵营换算</td></tr>
@@ -272,31 +272,32 @@
     </div>
 
     <div class="card">
-      <h2><span class="ic a">✎</span>三种玩法的开火链路</h2>
+      <h2><span class="ic a">✎</span>五种载具的开火链路</h2>
       <table>
-        <tr><th style="width:32%">玩法 / 武器</th><th style="width:32%">本地实体</th><th>网络</th></tr>
-        <tr><td>空战 · 机炮 / 高爆</td><td><code>fireGun</code> → bullets</td><td><code>fire{o,d,fid,s,dm,sl}</code></td></tr>
-        <tr><td>空战 · 机载火箭</td><td><code>firePlaneRocket</code> → rockets</td><td><code>fireRocket</code> → <code>rkt</code></td></tr>
-        <tr><td>防空车 · 飞机机炮</td><td>同上</td><td>同上</td></tr>
-        <tr><td>防空车 · 车载机枪</td><td><code>fireGunAAGun</code>（520 m/s）</td><td><code>fire{o,d,fid,s,dm,sl}</code></td></tr>
-        <tr><td>防空车 · 火箭炮</td><td><code>fireRocket</code></td><td><code>fireRocket</code> → <code>rkt</code></td></tr>
-        <tr><td>直升机 · 机枪</td><td><code>fireGun</code>（<code>speed+520</code>）</td><td><code>fire</code> <span class="tag g">v3.11 补齐 s/dm/sl</span></td></tr>
-        <tr><td>直升机 · 航空炸弹</td><td><code>spawnRocketFx</code> + 炸弹模型</td><td><code>fireRocket/rkt</code> <span class="tag g">v3.11 新增</span> <code>bomb:1 + v/g/br/lr/life</code></td></tr>
+        <tr><th style="width:30%">玩法 / 武器</th><th style="width:32%">本地实体</th><th>网络</th></tr>
+        <tr><td>飞机 · 机炮 / 高爆</td><td><code>fireGun</code> → bullets（枪口 880 m/s）</td><td><code>fire{o,d,fid,s,dm,sl,iv,ck}</code> → 房主合批 <code>blts</code>（20Hz）</td></tr>
+        <tr><td>飞机 · 机载火箭</td><td><code>firePlaneRocket</code> → rockets</td><td><code>fireRocket</code> → <code>rkt</code></td></tr>
+        <tr><td>防空车 · 车载 20mm</td><td><code>fireGunAAGun</code>（同 880 m/s 子弹模型，射击侧序在车体）</td><td><code>fire{…}</code> 与机炮同一份 <code>bulletNetParams</code></td></tr>
+        <tr><td>防空车 · 高爆弹 / 火箭</td><td><code>fireGunAAGun</code>（高爆分支）/ <code>fireRocket</code></td><td><code>fire{…}</code> / <code>fireRocket</code> → <code>rkt</code></td></tr>
+        <tr><td>直升机 · 机炮</td><td><code>fireGun</code>（880 + 载机速度）</td><td><code>fire{…iv,ck}</code>，与固定翼共用同一套弹道重建</td></tr>
+        <tr><td>直升机 · 航空炸弹</td><td>炸弹实体（继承投弹瞬间的载机速度）</td><td><code>fireRocket{bomb:1, v, g, br, lr, life}</code> → <code>rkt</code></td></tr>
+        <tr><td>直升机（霰弹型） · 双管霰弹</td><td>每轮 8 颗弹丸、两具吊舱轮转，每颗弹丸独立 <code>fid</code></td><td>房主 <code>blt</code> / 加入方 <code>fire</code>，各端重建纯视觉弹丸</td></tr>
+        <tr><td>坦克 · 主炮（穿甲 / 燃烧弹）</td><td><code>fireShell</code> → shells（按 <code>ke/ke0</code> 衰减与部位倍率结算）</td><td><code>modeEvt{k:'shot', o, d, kind, fid}</code>（加入方带 <code>relay:1</code>）；爆炸、弹坑、点火、房屋坍塌同样走 <code>modeEvt</code></td></tr>
       </table>
       <p class="muted" style="font-size:11.5px;margin-top:8px;line-height:1.6">
-        炸弹的初速是「投弹瞬间的载机速度 − 弹射速度」，所以广播必须带 <code>v</code>；只发方向会让接收端按 260 m/s 直线飞，弹道完全不同。
-        接收端用模式包钩子 <code>spawnRemoteBomb</code> 重建炸弹模型与物理，结算仍由投弹者的 <code>hitRep</code> 驱动。
+        炸弹的初速是「投弹瞬间的载机速度 − 弹射速度」，所以广播必须带 <code>v</code>，连同重力 <code>g</code>、爆炸半径 <code>br</code>、致死半径 <code>lr</code> 与寿命 <code>life</code> 一起发。
+        接收端用模式包钩子 <code>spawnRemoteBomb</code> 按这些参数重建炸弹模型与物理，结算仍由投弹者的 <code>hitRep</code> 驱动（一次爆炸命中 N 个目标就发 N 条）。
       </p>
     </div>
 
     <div class="card">
       <h2><span class="ic r">⚠</span>掉线、延迟门槛与模式一致性</h2>
       <ul>
-        <li><span class="n">1</span><div><b>延迟门槛</b>：连接建立后立刻采样 3 次 RTT（取最小值，首包受 ICE 影响偏大），<code>≥ 80ms</code> 直接 <code>kick</code> 并延迟重载页面。<b>通过检测才算「就绪」</b>，人齐判定用的是就绪人数 —— 所以不合格的玩家会在进入选图/选阵营<b>之前</b>被剔除，不会把房主从选人界面打回大厅；主动踢出也不缩编（3v3 不会悄悄变成 2v2）。</div></li>
+        <li><span class="n">1</span><div><b>延迟门槛</b>：连接建立后立刻采样 3 次 RTT（取最小值，首包受 ICE 影响偏大），必要时再补一轮重采，最终 <code>≥ 150ms</code> 直接 <code>kick</code> 并延迟重载页面。<b>通过检测才算「就绪」</b>，人齐判定用的是就绪人数 —— 所以不合格的玩家会在进入选图/选阵营<b>之前</b>被剔除，不会把房主从选人界面打回大厅；主动踢出也不缩编（3v3 不会悄悄变成 2v2）。</div></li>
         <li><span class="n r">2</span><div><b>掉线</b>：<code>onClose</code> → 删除连接与 roster 条目 → 该玩家按阵亡结算；回合内剩余玩家继续，房主推进 <code>rEnd</code>。</div></li>
-        <li><span class="n a">3</span><div><b>模式一致性（v3.11）</b>：邀请码里带房主的 <code>gm</code>，加入方在生成应答码前就比对；不一致直接拒绝，<b>连 PeerConnection 都不建</b>。连接后 <code>hello</code> 再带一次 <code>gm</code> 兜底（兼容旧版客户端），不一致由房主踢出并提示双方模式名。</div></li>
+        <li><span class="n a">3</span><div><b>模式一致性</b>：邀请码里带房主的 <code>gm</code>，加入方在生成应答码前就比对；不一致直接拒绝，<b>连 PeerConnection 都不建</b>。连接后 <code>hello</code> 再带一次 <code>gm</code> 兜底（兼容旧版客户端），不一致由房主踢出并提示双方模式名。</div></li>
         <li><span class="n v">4</span><div><b>回合推进</b>：<code>round</code> 走可靠通道正常先到；丢了由 <code>sync</code> 的 <code>rn</code> 超前兜底。<code>rn</code> 落后的旧快照整段跳过，防局号回退与二次重置。</div></li>
-        <li><span class="n g">5</span><div><b>回菜单是就地软重置（v3.11.2）</b>：返回 / 被踢 / 掉线 / 超时都不再 <code>location.reload()</code>，而是按「停输入 → 关连接 → 清实体 → 清状态 → 清 UI → 重建菜单 3D」复位。连接关闭走 <code>Net.close()</code>（先 DataChannel 后 PeerConnection），对端通过 <code>onClose</code> 各自软重置。</div></li>
+        <li><span class="n g">5</span><div><b>回菜单是就地软重置</b>：返回 / 被踢 / 掉线 / 超时都不再 <code>location.reload()</code>，而是按「停输入 → 关连接 → 清实体 → 清状态 → 清 UI → 重建菜单 3D」复位。连接关闭走 <code>Net.close()</code>（先 DataChannel 后 PeerConnection），对端通过 <code>onClose</code> 各自软重置。</div></li>
       </ul>
     </div>
 
@@ -306,7 +307,7 @@
         <li><span class="n r">1</span><div><b>视觉弹道不判伤</b>：<code>foeVis</code> 子弹不与飞机/防空车碰撞。命中特效出现前，它已经从目标身上穿过去了 —— 移除时机是 <code>hit</code> 到达的那一帧（<code>killBulletFx</code> 按「射手 + fid」精确匹配）。</div></li>
         <li><span class="n a">2</span><div><b>跨通道没有顺序保证</b>：<code>hit</code>（e 通道）可能先于一条更早生成的 <code>sync</code>（s 通道）到达，旧快照会把血量短暂覆盖回去（约 50~150ms），随后被下一个快照纠正。</div></li>
         <li><span class="n">3</span><div><b>特效位置 ≠ 本地弹道位置</b>：命中特效放在开火者上报的命中点 <code>p</code>，接收端的子弹按自己的积分位置渲染。延迟 100ms、弹速 600 m/s 就是 60m 的视觉差。</div></li>
-        <li><span class="n v">4</span><div><b>40m 是防作弊阈值</b>：按「最大 170 m/s × 80ms + 插值滞后」推出来的容差，用来挡错目标/瞬移/改包，不是精确几何校验。</div></li>
+        <li><span class="n v">4</span><div><b>40m 是防作弊阈值</b>：按「最大 170 m/s × 150ms 门槛 + 插值滞后」推出来的容差，用来挡错目标/瞬移/改包，不是精确几何校验。</div></li>
         <li><span class="n g">5</span><div><b>炸弹 AOE 逐目标上报</b>：一次爆炸命中 N 个目标就发 N 条 <code>hitRep</code>，房主按 <code>rid:fid:id</code> 分别去重结算，互不压制。</div></li>
       </ul>
     </div>
@@ -314,7 +315,7 @@
   </div>
 
   <div class="foot">
-    苍穹对决 Sky Duel · 架构文档随代码更新（v3.11）<br>
+    苍穹对决 Sky Duel · 架构文档随代码更新（v3.56）<br>
     本页纯静态说明，无外部资源、不加载游戏模块
   </div>
 

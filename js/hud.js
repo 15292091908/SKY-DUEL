@@ -1,8 +1,8 @@
 // js/hud.js — HUD 与提示层（v3.4 从 main.js 抽出）
 // 职责：DOM 元素引用、横幅/浮层提示（banner/subBanner/menuToast）、命中提示（showPart/showHitmark）、
 //       比分圆点（updateScore）、击杀播报（addKillFeed/clearKillFeed）、提示计时器（tickHudTimers）
-import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1607';
-import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1607';
+import { STATE, roster, myPeerId, myName, mode, botNames } from './state.js?v=1609';
+import { WIN_ROUNDS, KILL_FEED_MAX, KILL_FEED_TTL } from './config.js?v=1609';
 
 /* ================= DOM ================= */
 export const $ = (id) => document.getElementById(id);
@@ -50,6 +50,10 @@ export function ensureScopeSkin() {
      用 !important 压过 #weaponHud 每帧写的 display:block。 */
   body.aimScope #stats,body.aimScope #weaponHud,body.aimScope #zoomTip,
   body.aimScope #mmWrap,body.aimScope #crosshair,body.aimScope #planeReticle{display:none!important}
+  /* v3.55：直升机投弹视角（body.bombView）也要收掉常规 HUD —— 旧版只藏了两个准星，
+     左下角自机面板 / 武器条 / 战术地图 / 底部按键提示全压在投弹框下面。与开镜同一套显隐。 */
+  body.bombView #stats,body.bombView #weaponHud,body.bombView #zoomTip,
+  body.bombView #mmWrap,body.bombView #crosshair,body.bombView #planeReticle{display:none!important}
   /* v3.46：阵亡观战时自己的 HUD 必须收掉（准星/血条/武器条/受击闪光全都挡镜头）。
      战术地图与顶部队伍状态栏保留 —— 观战时要看局势。 */
   body.spectating #stats,body.spectating #weaponHud,body.spectating #zoomTip,

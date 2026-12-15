@@ -48,55 +48,12 @@
   ]
 }
 </script>
-<style>
-  *{margin:0;padding:0;box-sizing:border-box}
-  :root{--accent:#2563eb;--sky:#38bdf8;--text:#123a75;--body:#2e4c6e;--muted:#64748b;
-    --border:rgba(37,99,235,.12);--shadow:0 14px 36px rgba(0,0,0,.08)}
-  html{scroll-behavior:smooth}
-  body{background:#eef6fd;color:var(--text);font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
-    -webkit-font-smoothing:antialiased}
-  body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
-    background:radial-gradient(circle at 85% 6%,rgba(56,189,248,.14),transparent 24rem),
-      radial-gradient(circle at 8% 30%,rgba(37,99,235,.08),transparent 22rem)}
-  .topbar{position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;
-    padding:13px 22px;background:rgba(238,246,253,.82);backdrop-filter:blur(14px) saturate(1.8);
-    border-bottom:1px solid var(--border)}
-  .back{display:inline-flex;align-items:center;gap:7px;text-decoration:none;font-size:13.5px;font-weight:bold;
-    color:#1d4ed8;background:rgba(255,255,255,.75);border:1px solid var(--border);border-radius:999px;
-    padding:8px 20px;box-shadow:var(--shadow);transition:transform .2s,box-shadow .2s}
-  .back:hover{transform:translateY(-2px);box-shadow:0 12px 26px rgba(37,99,235,.22)}
-  .brand{font-weight:900;font-style:italic;letter-spacing:2px;color:#1d4ed8;font-size:15px;text-decoration:none}
-  .wrap{position:relative;z-index:1;max-width:860px;margin:0 auto;padding:58px 20px 60px}
-  .kicker{font-size:13px;font-style:italic;font-weight:900;color:#7cc4f5;letter-spacing:4px}
-  h1{font-size:clamp(28px,4vw,42px);font-weight:900;font-style:italic;letter-spacing:1px;line-height:1.35;margin:12px 0 12px;
-    background:linear-gradient(120deg,#123a75,#2563eb 60%,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .meta{font-size:13px;color:var(--muted);letter-spacing:1px;padding-bottom:22px;
-    border-bottom:1px solid var(--border);margin-bottom:34px}
-  .content h2{font-size:21px;font-weight:900;color:var(--text);margin:40px 0 14px;letter-spacing:1px;
-    padding-left:14px;border-left:4px solid var(--accent)}
-  .content p{font-size:16px;line-height:2.1;color:var(--body);margin:0 0 20px}
-  .content b{color:var(--accent)}
-  .content ul{margin:0 0 22px;padding-left:26px}
-  .content li{font-size:15.5px;line-height:2;color:var(--body);margin-bottom:10px}
-  .content li b{color:var(--accent)}
-  .callout{background:rgba(37,99,235,.06);border:1px solid rgba(37,99,235,.18);border-radius:16px;
-    padding:18px 22px;margin:0 0 22px;font-size:15px;line-height:2;color:var(--body)}
-  .pager{display:flex;justify-content:space-between;gap:14px;margin-top:64px;padding-top:28px;
-    border-top:1px solid var(--border);flex-wrap:wrap}
-  .pager a{flex:1;min-width:220px;text-decoration:none;background:rgba(255,255,255,.75);border:1px solid var(--border);
-    border-radius:16px;padding:16px 20px;box-shadow:var(--shadow);transition:transform .25s,box-shadow .25s}
-  .pager a:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(37,99,235,.2)}
-  .pager .dir{font-size:12px;color:var(--muted);letter-spacing:2px}
-  .pager .pt{font-weight:900;color:#1d4ed8;font-size:15px;margin-top:4px}
-  .pager .next{text-align:right}
-  footer{position:relative;z-index:1;text-align:center;padding:26px 20px 42px;color:#6b87a8;font-size:13px}
-  footer b{font-style:italic;color:#1d4ed8}
-</style>
+<link rel="stylesheet" href="/articles/_theme.css">
 </head>
 <body>
 <div class="topbar">
   <a class="back" href="/">← 返回首页</a>
-  <a class="brand" href="/#tech">SKY DUEL · 技术专栏</a>
+  <a class="brand" href="/#tech"><i></i>SKY DUEL · 技术专栏</a>
 </div>
 <div class="wrap">
   <div class="kicker">UNDER THE HOOD · 01</div>

@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1607';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1609';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,23 +10,23 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger,
-} from './state.js?v=1607';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX } from './config.js?v=1607';
-import { cleanName } from './net.js?v=1607';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1607';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1607';
+} from './state.js?v=1609';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1609';
+import { cleanName } from './net.js?v=1609';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1609';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1609';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, teamAliveCount, markCrashPair, applyMeAAGunDamage, applyMeDamage,
-  selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit,
-} from './combat.js?v=1607';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1607';
-import { ledgerOf } from './combat.js?v=1607';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1607';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1607';
-import { clearKillcam } from './killcam.js?v=1607';
-import { renderScoreboard } from './scores.js?v=1607';
-import { rebuildWorld } from './scene3d.js?v=1607';
+  selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit, clearMatchEndHold, clearDmDrawTimer,
+} from './combat.js?v=1609';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1609';
+import { ledgerOf } from './combat.js?v=1609';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1609';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1609';
+import { clearKillcam } from './killcam.js?v=1609';
+import { renderScoreboard } from './scores.js?v=1609';
+import { rebuildWorld } from './scene3d.js?v=1609';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -48,10 +48,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1607';
-import { nextRound, applyRematch } from './match.js?v=1607';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1607';
-import { backToMenu } from './reset.js?v=1607';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1609';
+import { nextRound, applyRematch } from './match.js?v=1609';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1609';
+import { backToMenu } from './reset.js?v=1609';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -539,7 +539,9 @@ export function onPeerEvent(peerId, d) {
       } else {
         iWon = !d.win;
       }
-      applyMatchEnd(iWon);
+      // v3.55：死斗终局与房主同节奏 —— 先定格 MATCH_END_HOLD_MS，到点再弹结算面板
+      // v3.56：房主推来 draw=1（死斗双方同时达标）→ 平局
+      applyMatchEnd(iWon, STATE.matchType === 'dm' ? MATCH_END_HOLD_MS : 0, !!d.draw);
       break;
     }
     case 'round': {
@@ -923,6 +925,9 @@ export function onPeerClose(peerId) {
     if (wasInGame) {
       const iWon = hostTeam < 0 ? true : myTeam !== hostTeam;
       STATE.matchEnded = true; STATE.roundOver = true; setFiring(false);
+      clearMatchEndHold();   // v3.55：若正处在死斗终局定格，撤掉待弹出的结算定时器（改由本分支直接出面板）
+      clearDmDrawTimer();    // v3.56：死斗平局观察窗同样取消
+      STATE.matchDraw = false;
       matchTitle.textContent = iWon ? '最终胜利' : '惜败';
       matchTitle.style.color = iWon ? '#7CFC98' : '#ff7a6b';
       // 中性归因：无法区分房主离线还是自己断网（详见 lostConnText 注释）
@@ -1019,6 +1024,9 @@ export function endMatchIfFoesGone() {
     : teamAliveCount(foeTeam);
   if (foesLeft > 0) return false;
   STATE.matchEnded = true; STATE.roundOver = true; setFiring(false);
+  clearMatchEndHold();   // v3.55：取消可能还在走的死斗终局定格定时器
+  clearDmDrawTimer();    // v3.56：取消死斗平局观察窗
+  STATE.matchDraw = false;
   STATE.teamElimTimer = 0;
   matchTitle.textContent = '最终胜利';
   matchTitle.style.color = '#7CFC98';

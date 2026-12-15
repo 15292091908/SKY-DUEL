@@ -16,7 +16,7 @@ const { scan: scanModes } = require('./scan-modes.js');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, '发布');
 const FILES = ['index.html', 'favicon.svg', 'robots.txt', 'sitemap.xml', 'host-mini-world-arch.html', 'LICENSE'];
-const DIRS = ['play', 'js', 'vendor', 'articles'];
+const DIRS = ['play', 'js', 'vendor', 'articles', 'img'];
 const SKIP = new Set(['node_modules', '.git', '__pycache__']);
 
 // 打包前重扫模式清单（新增/删除 js/modes/* 文件夹 → 这里自动更新 js/modes.json）

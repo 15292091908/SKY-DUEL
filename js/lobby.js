@@ -4,15 +4,15 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1607';
-import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1607';
-import { modeField, loadMode, modeList } from './mode.js?v=1607';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1607';
-import { audio } from './core.js?v=1607';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1607';
-import { backToMenu } from './reset.js?v=1607';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1607';
-import { startPickPhase } from './pick.js?v=1607';
+} from './state.js?v=1609';
+import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1609';
+import { modeField, loadMode, modeList } from './mode.js?v=1609';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1609';
+import { audio } from './core.js?v=1609';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1609';
+import { backToMenu } from './reset.js?v=1609';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1609';
+import { startPickPhase } from './pick.js?v=1609';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {
@@ -274,6 +274,13 @@ function clampPracticeKill(v) {
 function practiceRuleLabel(k, kill) {
   return k === 'dm' ? '死斗（先到 ' + clampPracticeKill(kill) + ' 杀）' : '歼灭（五局三胜）';
 }
+/* v3.55：状态行的进入动词按玩法区分 —— 只有纯空战玩法说「升空」；
+   含陆地载具的玩法（防空车突袭 / 直升机突袭 / 坦克对决）说「进入战场」。
+   判据用模式契约：groundBoth（坦克，两队都开地面载具）或 groundTeam >= 0（单边地面载具）。 */
+function practiceEnterVerb() {
+  const hasGround = !!modeField('groundBoth', false) || (modeField('groundTeam', -1) >= 0);
+  return hasGround ? '进入战场' : '升空';
+}
 function updatePracticeStart() {
   const ok = !!practiceSel.map && practiceSel.side >= 0;
   const btn = $('btnPracticeStart');
@@ -282,7 +289,7 @@ function updatePracticeStart() {
   if (st) {
     st.textContent = ok
       ? (practiceSizeLabel(practiceSel.size) + ' · ' + practiceRuleLabel(practiceSel.rule, practiceSel.kill)
-        + ' · AI 难度「' + practiceDiffLabel(practiceSel.diff) + '」 · 点「开始战斗」升空')
+        + ' · AI 难度「' + practiceDiffLabel(practiceSel.diff) + '」 · 点「开始战斗」' + practiceEnterVerb())
       : '选择地图与阵营后开始';
   }
   /* 击杀目标只在「死斗」下有意义：歼灭是五局三胜，没有击杀目标这回事 */

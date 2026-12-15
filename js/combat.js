@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1607';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1609';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,27 +9,27 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1607';
-import { playerMagSelect, magReset } from './magazine.js?v=1607';
+} from './state.js?v=1609';
+import { playerMagSelect, magReset } from './magazine.js?v=1609';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
   ROCKET_PROX_R, ROCKET_SPEED, ROCKET_TUBE_LEN, SPLASH_DMG, SPLASH_R, WIN_ROUNDS, FUSE_R, BULLET_MUZZLE,
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
-  BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX,
-} from './config.js?v=1607';
-import { effects, audio, scene } from './core.js?v=1607';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1607';
-import { buildScoreRows, renderScoreboard } from './scores.js?v=1607';
-import { forwardOf } from './plane.js?v=1607';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1607';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1607';
-import { showKillcam, clearKillcam } from './killcam.js?v=1607';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1607';
-import { nextRound } from './match.js?v=1607';
+  BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX, MATCH_END_HOLD_MS, DM_DRAW_WINDOW_MS,
+} from './config.js?v=1609';
+import { effects, audio, scene } from './core.js?v=1609';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1609';
+import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1609';
+import { forwardOf } from './plane.js?v=1609';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1609';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1609';
+import { showKillcam, clearKillcam } from './killcam.js?v=1609';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1609';
+import { nextRound } from './match.js?v=1609';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1607';
+import { deathPos, setFiring } from './loop.js?v=1609';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -1587,19 +1587,49 @@ export function isFriendlyFire(killer, victim) {
   const a = teamOf(killer), b = teamOf(victim);
   return a !== null && b !== null && a === b;
 }
+/* ===== 死斗平局（v3.56）=====
+   以前某队一达到目标击杀就立刻 matchOver → 先被结算的一方获胜，另一发的击杀被丢弃。
+   现在达标后先开一小段观察窗（DM_DRAW_WINDOW_MS）：
+     · 窗口内对方也达标（互射同归于尽 / 撞机 / 同帧双方都打满）→ 平局；
+     · 窗口结束仍只有先达标的一队 → 判该队获胜。
+   窗口期间不冻结战场（matchEnded / roundOver 都还是 false），联机对方在途的 hitRep、
+   练习 AI 的致命子弹都还能结算；窗口只是给"同时"留出反应/网络传输的余量。 */
+let dmDrawTimer = null;
+export function clearDmDrawTimer() {
+  if (dmDrawTimer) { clearTimeout(dmDrawTimer); dmDrawTimer = null; }
+}
+function dmScoreCheck() {
+  if (STATE.matchType !== 'dm' || STATE.matchEnded) return;
+  const target = Math.max(DM_KILL_TARGET_MIN, Math.min(DM_KILL_TARGET_MAX, STATE.killTarget || DM_KILL_TARGET));
+  const t0 = STATE.s0 >= target, t1 = STATE.s1 >= target;
+  if (!t0 && !t1) return;
+  if (t0 && t1) {                    // 双方都达标（同一帧 / 窗口内追平）→ 平局
+    clearDmDrawTimer();
+    matchOver(false, true);
+    return;
+  }
+  if (dmDrawTimer) return;           // 先达标的一方已经在等观察窗
+  dmDrawTimer = setTimeout(() => {
+    dmDrawTimer = null;
+    if (STATE.matchEnded) return;
+    const a0 = STATE.s0 >= target, a1 = STATE.s1 >= target;
+    if (a0 && a1) { matchOver(false, true); return; }
+    const winTeam = a0 ? 0 : 1;
+    matchOver(winTeam === myTeam, false);
+  }, DM_DRAW_WINDOW_MS);
+}
 /* 练习模式死斗计分（v3.54）
    ★ 与联机 recordAuthKill 尾部的 dm 分支同一口径：只有"有效击杀"才给队伍加分
      （自炸、误杀队友都不算），比分复用 STATE.s0/s1（死斗时它们就是两队总击杀），
-     达到目标立刻判胜。练习模式没有房主，本地即权威，所以直接在这里结算。 */
+     达到目标后交给 dmScoreCheck 判定胜负或平局。练习模式没有房主，本地即权威。 */
 function practiceDmScore(killer, victim, ff, sk) {
   if (STATE.matchType !== 'dm' || STATE.matchEnded) return;
   if (!killer || ff || sk) return;
   const kt = teamOf(killer);
   if (kt !== 0 && kt !== 1) return;
   if (kt === 0) STATE.s0++; else STATE.s1++;
-  const target = Math.max(DM_KILL_TARGET_MIN, Math.min(DM_KILL_TARGET_MAX, STATE.killTarget || DM_KILL_TARGET));
   syncScoreFromWorld();
-  if (STATE.s0 >= target || STATE.s1 >= target) matchOver((myTeam === 0 ? STATE.s0 : STATE.s1) >= target);
+  dmScoreCheck();
 }
 export function recordAuthKill(killer, victim) {
   if (STATE.matchEnded) return;   // 死斗达到目标后仍在飞的那几发不该再计分
@@ -1634,43 +1664,80 @@ export function recordAuthKill(killer, victim) {
     const kt = teamOf(killer);
     if (kt === 0 || kt === 1) {
       if (kt === 0) STATE.s0++; else STATE.s1++;
-      const target = Math.max(DM_KILL_TARGET_MIN, Math.min(DM_KILL_TARGET_MAX, STATE.killTarget || DM_KILL_TARGET));
       syncScoreFromWorld();
-      if (STATE.s0 >= target || STATE.s1 >= target) matchOver((myTeam === 0 ? STATE.s0 : STATE.s1) >= target);
+      dmScoreCheck();   // v3.56：达标后等一小段观察窗再判胜/平局
     }
   }
 }
 export function resetKillLedger() { for (const k in killLedger) delete killLedger[k]; setLastDmgFrom(null); }
 
 
-export function matchOver(iWon) {
+/* v3.55：死斗终局定格定时器。
+   死斗的 matchOver 由"最后一个人头"当场触发（不像歼灭那样先在 roundOver 下停 3.2s）——
+   旧版直接弹结算面板，战场瞬间被遮罩盖住，没有歼灭那种"先定格、亮胜负、再结算"的节奏。
+   现在死斗终局先冻住战场 MATCH_END_HOLD_MS，到点再走 applyMatchEnd 的结算面板流程。 */
+let endHoldTimer = null;
+export function clearMatchEndHold() {
+  if (endHoldTimer) { clearTimeout(endHoldTimer); endHoldTimer = null; }
+}
+export function matchOver(iWon, isDraw) {
+  if (STATE.matchEnded) return;   // 已结算（含终局定格中 / 掉线判负）不再重复结算
+  clearDmDrawTimer();              // 任何结算入口都取消等待中的死斗平局观察窗
+  const draw = !!isDraw;
   STATE.matchEnded = true;
+  STATE.matchDraw = draw;
+  const isDm = STATE.matchType === 'dm';
   // 房主小世界：房主权威推送胜利判定，非房主端由 matchEnd 消息应用
   if (mode !== 'practice' && iAmHost) {
-    netBroadcast({ t: 'matchEnd', win: iWon, s0: STATE.s0, s1: STATE.s1 });
+    netBroadcast({ t: 'matchEnd', win: !!iWon, s0: STATE.s0, s1: STATE.s1, draw: draw ? 1 : 0 });
     setSbRows(buildScoreRows());                                        // 房主权威台账 → 排名
     netBroadcast({ t: 'scoreboard', rows: sbRows });                  // 全员同表（先 matchEnd 后 scoreboard，事件通道有序）
+  } else if (mode === 'practice') {
+    /* v3.55：练习模式没有 roster / 房主广播 —— 直接用本地台账构造与联机同款的战绩表，
+       结算面板显示 击杀 / 阵亡 / 净击杀，并支持「下载战绩」 */
+    setSbRows(buildPracticeScoreRows());
   }
-  applyMatchEnd(iWon);
+  applyMatchEnd(iWon, isDm ? MATCH_END_HOLD_MS : 0, draw);
 }
-// 非房主端应用房主权威的胜利判定
-export function applyMatchEnd(iWon) {
+/* 非房主端应用房主权威的胜利判定。
+   holdMs > 0 = 先定格（只冻结战场 + 亮横幅，不弹面板），到点再递归调用自己完成结算面板；
+   歼灭最后一回合已经由 roundOver 定格过 3.2s，传 0 立即弹面板；死斗传 MATCH_END_HOLD_MS。
+   isDraw = 死斗双方同时达标 → 标题/横幅「平局」（黄），不按胜负着色。 */
+export function applyMatchEnd(iWon, holdMs, isDraw) {
   STATE.matchEnded = true;
+  const draw = !!isDraw;
+  STATE.matchDraw = draw;
+  const hold = holdMs | 0;
+  const titleText = draw ? '平局' : (iWon ? '最终胜利' : '惜败');
+  const titleColor = draw ? '#ffe08a' : (iWon ? '#7CFC98' : '#ff7a6b');
+  if (hold > 0) {
+    /* 定格阶段：死斗本来没有 roundOver —— 借它冻住玩家操控 / 弹道命中 / 碰撞；
+       matchEnded 已经停掉 AI 开火与重生调度（dmActive 为 false）。 */
+    STATE.roundOver = true;
+    setFiring(false);
+    clearKillcam();   // 被最后一发带走的玩家：定格期间不要留"重生倒计时"卡片压着
+    banner(titleText, titleColor, hold / 1000);
+    clearMatchEndHold();
+    endHoldTimer = setTimeout(() => { endHoldTimer = null; applyMatchEnd(iWon, 0, draw); }, hold);
+    return;
+  }
+  clearMatchEndHold();
   /* v3.49：开镜状态下打完最后一局 → 结算面板后面还压着瞄准镜的外框/暗角（用户反馈）。
      这里统一收镜：zoom 置 false 之后，各载具每帧的 update*Scope 会把 .on 与 body.aimScope 收干净；
      再顺手直接摘一次，避免"最后一帧之后 loop 因别的原因停住"导致类残留。 */
   setZoom(false);
   if (typeof document !== 'undefined') {
-    document.body.classList.remove('aimScope');
+    document.body.classList.remove('aimScope', 'bombView');
     for (const el of document.querySelectorAll('.asBox')) el.classList.remove('on');
+    const _hcu = document.getElementById('heliCamUi'); if (_hcu) _hcu.classList.remove('on', 'bomb');
   }
   clearKillcam();   // 死斗：结算面板不能被击杀镜头小卡压住（卡片 z-index 高于遮罩）
   /* v3.54.2：结算即停火 —— 玩家一直按着左键时，面板弹出后循环仍会继续出枪 */
   setFiring(false);
-  matchTitle.textContent = iWon ? '最终胜利' : '惜败';
-  matchTitle.style.color = iWon ? '#7CFC98' : '#ff7a6b';
+  matchTitle.textContent = titleText;
+  matchTitle.style.color = titleColor;
   matchSub.textContent = STATE.matchType === 'dm'
-    ? '总击杀 ' + STATE.myScore + ' : ' + STATE.foeScore + '（先到 ' + (STATE.killTarget || DM_KILL_TARGET) + ' 杀）'
+    ? '总击杀 ' + STATE.myScore + ' : ' + STATE.foeScore + '（先到 ' + (STATE.killTarget || DM_KILL_TARGET) + ' 杀' + (draw ? ' · 平局' : '') + '）'
     : '总比分 ' + STATE.myScore + ' : ' + STATE.foeScore + '（五局三胜）';
   $('btnRematch').classList.remove('hidden');
   matchPanel.classList.remove('hidden');

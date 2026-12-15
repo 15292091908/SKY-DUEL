@@ -2,12 +2,12 @@
 // 菜单轨道视角 / 防空车炮塔视角（准星=弹道）/ 飞机视角（视角领先 + 飞机追赶）/ 死亡观战轨道。
 // 视角状态 aimYaw/aimPitch/zoom 存于 state.js（输入层写、本模块读）。
 import * as THREE from 'three';
-import { STATE, me, myPlane, myAAGun, meAAGun, meIsAAGun, aimYaw, aimPitch, zoom, planeWeapon, aagunWeapon } from './state.js?v=1607';
-import { modeField, modeDef } from './mode.js?v=1607';
-import { camera, effects } from './core.js?v=1607';
-import { menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1607';
-import { spec, specTargetObj } from './spectate.js?v=1607';
-import { deathPos } from './loop.js?v=1607';   // 坠机点（loop.js 持有）
+import { STATE, me, myPlane, myAAGun, meAAGun, meIsAAGun, aimYaw, aimPitch, zoom, planeWeapon, aagunWeapon } from './state.js?v=1609';
+import { modeField, modeDef } from './mode.js?v=1609';
+import { camera, effects } from './core.js?v=1609';
+import { menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1609';
+import { spec, specTargetObj } from './spectate.js?v=1609';
+import { deathPos } from './loop.js?v=1609';   // 坠机点（loop.js 持有）
 
 const _camPos = new THREE.Vector3(), _look = new THREE.Vector3();
 const _viewE = new THREE.Euler(), _viewDir = new THREE.Vector3();
@@ -114,9 +114,10 @@ export function updateCamera(dt) {
       camera.lookAt(_look);
     }
   } else {
-    // 死亡：清掉直升机镜头 HUD（枪镜/投弹框），进入观战
+    // 死亡：清掉直升机镜头 HUD（枪镜/投弹框 + 投弹视角的 HUD 收起类），进入观战
     const _hcu = document.getElementById('heliCamUi');
     if (_hcu) _hcu.classList.remove('on', 'bomb');
+    document.body.classList.remove('bombView');
     // 死亡：多人观战轨道跟随存活单位；无目标兜底坠机点固定视角
     const st = specTargetObj();
     if (st) {

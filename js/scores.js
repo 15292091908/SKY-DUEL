@@ -1,9 +1,9 @@
 // js/scores.js — 赛后战绩（v3.4 从 main.js 抽出）
 // 房主用权威击杀台账构建排名并广播，两端渲染同一张表；支持导出为等宽 txt。
-import { modeDef } from './mode.js?v=1607';
-import { roster, myPeerId, myName, myTeam, gamemode, killLedger, sbRows, setSbRows, STATE, mode } from './state.js?v=1607';
-import { $, menuToast } from './hud.js?v=1607';
-import { sideLabelOf } from './pick.js?v=1607';   // 阵营命名
+import { modeDef } from './mode.js?v=1609';
+import { roster, planes, aaguns, botNames, myPeerId, myName, myTeam, gamemode, killLedger, sbRows, setSbRows, STATE, mode } from './state.js?v=1609';
+import { $, menuToast } from './hud.js?v=1609';
+import { sideLabelOf } from './pick.js?v=1609';   // 阵营命名
 
 /* ================= 赛后战绩 =================
    房主用权威击杀台账构建排名并广播，两端渲染同一张表，可导出 txt。 */
@@ -18,6 +18,24 @@ export function buildScoreRows() {
       k: L.k | 0, d: L.d | 0, net: (L.k | 0) - (L.d | 0),
     };
   });
+  rows.sort((a, b) => (b.net - a.net) || (b.k - a.k) || (a.d - b.d));
+  return rows;
+}
+/* v3.55：练习模式结算战绩 —— 练习没有 roster（只有本地玩家 + AI 实体），
+   旧版 buildScoreRows 直接对 roster 建表得到空表 → 结算面板只剩标题，没有战绩数据。
+   这里改用本地击杀台账 + 当前 planes/aaguns 建出与联机同款的表（击杀 / 阵亡 / 净击杀）。 */
+export function buildPracticeScoreRows() {
+  const rows = [];
+  const add = (id, name, team) => {
+    const L = killLedger[id] || { k: 0, d: 0 };
+    rows.push({
+      id, name, team: team === 1 ? 1 : 0,
+      k: L.k | 0, d: L.d | 0, net: (L.k | 0) - (L.d | 0),
+    });
+  };
+  add(myPeerId, '你', myTeam);
+  for (const id in planes) add(id, botNames[id] || 'AI', planes[id].team);
+  for (const id in aaguns) add(id, botNames[id] || 'AI', aaguns[id].team);
   rows.sort((a, b) => (b.net - a.net) || (b.k - a.k) || (a.d - b.d));
   return rows;
 }
@@ -44,7 +62,8 @@ export function scoreboardText() {
   const stamp = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   const modeName = (modeDef() && modeDef().matchName) || '空战对决';   // 玩法名来自「游戏内」模式模块
   const myT = myTeam === 1 ? 1 : 0;
-  const win = STATE.s0 === STATE.s1 ? '平局' : ((myT === 0 ? STATE.s0 : STATE.s1) > (myT === 0 ? STATE.s1 : STATE.s0) ? '本队胜利' : '本队落败');
+  /* v3.56：死斗平局看 matchDraw（双方同时达标时比分可能不等，例如 21:20 仍算平局） */
+  const win = STATE.matchDraw ? '平局' : (STATE.s0 === STATE.s1 ? '平局' : ((myT === 0 ? STATE.s0 : STATE.s1) > (myT === 0 ? STATE.s1 : STATE.s0) ? '本队胜利' : '本队落败'));
   const L = [];
   L.push('苍穹对决 · 战后战绩');
   L.push('时间：' + stamp + '    模式：' + modeName + '    地图：' + (STATE.mapType || '-'));
@@ -60,7 +79,9 @@ export function scoreboardText() {
       + String(r.net > 0 ? '+' + r.net : r.net).padStart(6));
   });
   L.push('');
-  L.push('净击杀 = 击杀 − 阵亡；数据来源：房主权威击杀台账（比赛中每 3 秒同步，赛后以最终台账为准）');
+  L.push(mode === 'practice'
+    ? '净击杀 = 击杀 − 阵亡；数据来源：本地击杀台账（练习模式）'
+    : '净击杀 = 击杀 − 阵亡；数据来源：房主权威击杀台账（比赛中每 3 秒同步，赛后以最终台账为准）');
   return L.join('\r\n');
 }
 export function fileStamp() {

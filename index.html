@@ -4,10 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>苍穹对决 Sky Duel - 免费3D联机空战网页游戏 | 飞机大战 · WebRTC 双人对决</title>
-<meta name="description" content="苍穹对决（Sky Duel）是一款免费免下载的 3D 空战网页游戏：机炮狗斗、防空车拦截、MH-6 直升机突袭与直升机对决、坦克对决，海岛/都市/基地/钻井平台/乡村五张地图，支持邀请码 WebRTC 联机（1v1/3v3/5v5），电脑需键盘鼠标，手机/平板可外接键鼠，打开浏览器即战。">
+<meta name="description" content="苍穹对决（Sky Duel）是一款免费免下载的 3D 空战网页游戏：机炮狗斗、防空车拦截、MH-6 直升机突袭与直升机对决、坦克对决，海岛/都市/基地/钻井平台/乡村五张地图，支持邀请码 WebRTC 联机（1v1/3v3/5v5），打开浏览器即战。">
 <meta name="keywords" content="3D飞机大战,空战游戏,网页游戏,联机游戏,双人联机,WebRTC游戏,飞行射击,免费网页游戏,手机空战游戏,苍穹对决,Sky Duel,飞机游戏在线玩,直升机游戏,小鸟直升机,MH-6,武装直升机,航空炸弹">
 <meta name="author" content="Sky Duel">
-<meta name="theme-color" content="#e9f2fd">
+<meta name="theme-color" content="#EAF2FF">
+<meta name="color-scheme" content="light">
 <meta name="robots" content="index,follow">
 <meta property="og:type" content="website">
 <meta property="og:title" content="苍穹对决 Sky Duel · 免费 3D 联机空战网页游戏">
@@ -30,7 +31,7 @@
       "url": "https://game.4365754.xyz/", "logo": { "@type": "ImageObject", "url": "https://game.4365754.xyz/favicon.svg" } },
     { "@type": "VideoGame", "name": "苍穹对决", "alternateName": ["Sky Duel", "苍穹对决 Sky Duel"],
       "url": "https://game.4365754.xyz/play/", "mainEntityOfPage": "https://game.4365754.xyz/",
-      "description": "免费免下载的 3D 空战网页游戏：机炮狗斗、防空车拦截、MH-6 直升机突袭与直升机对决、坦克对决，创新式无服务器 WebRTC 联机（1v1/3v3/5v5），五张作战地图，键盘鼠标操作，电脑与平板都能跑。",
+      "description": "免费免下载的 3D 空战网页游戏：机炮狗斗、防空车拦截、MH-6 直升机突袭与直升机对决、坦克对决，创新式无服务器 WebRTC 联机（1v1/3v3/5v5），五张作战地图。",
       "genre": ["射击", "空战", "动作"], "gamePlatform": "Web Browser", "applicationCategory": "Game",
       "operatingSystem": "Any", "inLanguage": "zh-CN",
       "author": { "@id": "https://game.4365754.xyz/#org" }, "publisher": { "@id": "https://game.4365754.xyz/#org" },
@@ -47,1259 +48,1306 @@
 }
 </script>
 <style>
-  *{margin:0;padding:0;box-sizing:border-box}
-  :root{--ink:#123a75;--text:#1e293b;--body:#2e4c6e;--muted:#5b7ba0;--accent:#2563eb;
-    --glass-bd:rgba(255,255,255,.62);--shadow:0 18px 46px rgba(31,58,120,.14)}
-  html{scroll-behavior:smooth}
-  body{min-height:100vh;overflow-x:hidden;color:var(--text);touch-action:pan-y;
-    font-family:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;-webkit-font-smoothing:antialiased;
-    background:linear-gradient(180deg,#dceeff 0%,#eaeafb 38%,#fdf0e2 72%,#e8f4ff 100%)}
+/* ==========================================================================
+   苍穹对决 · 落地页 v5
+   白 + 浅蓝 底 / 橙 + 黑 + 深蓝 点缀 / 随机壁纸 + 毛玻璃 / 方舟式斜切与角标
+   ========================================================================== */
 
-  /* ===== 统一背景：多彩雾化光斑 + 粒子（内容为浮在其上的玻璃板块） ===== */
-  #bgFx{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
-  .blob{position:absolute;border-radius:50%;filter:blur(95px);opacity:.42;will-change:transform}
-  .blob.b1{width:44vw;height:44vw;left:-10vw;top:-12vw;background:#ffd9a3;animation:blobA 30s ease-in-out infinite alternate}
-  .blob.b2{width:38vw;height:38vw;right:-8vw;top:-4vw;background:#c9b8ff;animation:blobB 34s ease-in-out infinite alternate}
-  .blob.b3{width:42vw;height:42vw;right:-12vw;bottom:-14vw;background:#8ed3ff;animation:blobA 32s ease-in-out infinite alternate-reverse}
-  .blob.b4{width:34vw;height:34vw;left:-6vw;bottom:-8vw;background:#b6f3e2;animation:blobB 28s ease-in-out infinite alternate-reverse}
-  @keyframes blobA{from{transform:translate(0,0) scale(1)}to{transform:translate(8vw,6vh) scale(1.14)}}
-  @keyframes blobB{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-7vw,6vh) scale(.93)}}
-  #pcv{position:absolute;inset:0;width:100%;height:100%}
-  #page{position:relative;z-index:1}
+*{margin:0;padding:0;box-sizing:border-box}
 
-  /* ===== 液态玻璃 ===== */
-  .glass{position:relative;background:linear-gradient(135deg,rgba(255,255,255,.6),rgba(255,255,255,.26));
-    -webkit-backdrop-filter:blur(20px) saturate(1.8);backdrop-filter:blur(20px) saturate(1.8);
-    border:1px solid var(--glass-bd);border-radius:24px;box-shadow:var(--shadow),
-    inset 0 1.5px 0 rgba(255,255,255,.88),inset 0 -1.5px 1px rgba(255,255,255,.2)}
-  .glass::before{content:"";position:absolute;top:0;left:10%;right:10%;height:44%;border-radius:inherit;
-    background:linear-gradient(180deg,rgba(255,255,255,.4),transparent);pointer-events:none}
-  .liftable{transition:transform .3s cubic-bezier(.2,.7,.3,1.1),box-shadow .3s}
-  .liftable:hover{transform:translateY(-6px);box-shadow:0 26px 60px rgba(31,58,120,.2),inset 0 1.5px 0 rgba(255,255,255,.88)}
+:root{
+  --white:#FFFFFF;
+  --paper:#F4F8FF;
+  --paper-2:#E8F1FF;
+  --sky:#BFDCFB;
+  --sky-2:#DCEBFF;
 
-  /* ===== HERO ===== */
-  .hero{position:relative;min-height:100svh;display:flex;align-items:center;justify-content:center;overflow:hidden}
-  .heroScene{position:absolute;inset:0;width:100%;height:100%;display:block}
-  .heroBox{position:relative;z-index:3;text-align:center;padding:0 20px;max-width:920px}
-  .heroCn{display:inline-flex;align-items:center;gap:12px;font-size:14px;font-weight:900;letter-spacing:9px;
-    text-indent:9px;color:#24549c}
-  .heroCn::before,.heroCn::after{content:"";width:46px;height:1.5px;background:linear-gradient(90deg,transparent,rgba(36,84,156,.5))}
-  .heroCn::after{background:linear-gradient(90deg,rgba(36,84,156,.5),transparent)}
-  .heroTitle{margin:12px 0 2px;font-weight:900;font-style:italic;letter-spacing:2px;line-height:1;
-    font-size:clamp(44px,7vw,92px);min-height:1em;white-space:nowrap;transform:skewX(-6deg);transform-origin:center;
-    filter:drop-shadow(0 10px 28px rgba(29,78,216,.32))}
-  .heroTitle .ch{display:inline-block;opacity:0;transform:translateY(14px) rotate(5deg);
-    background:linear-gradient(180deg,#f4faff 10%,#8fd0f7 46%,#1d4ed8 94%);
-    -webkit-background-clip:text;background-clip:text;color:transparent;
-    animation:chIn .32s cubic-bezier(.2,.9,.3,1.4) forwards}
-  @keyframes chIn{to{opacity:1;transform:none}}
-  .caret{display:inline-block;width:.085em;height:.78em;margin-left:.05em;vertical-align:-.05em;
-    background:#1d4ed8;border-radius:2px;animation:caretBlink .85s steps(1) infinite}
-  @keyframes caretBlink{50%{opacity:0}}
-  .heroSub{margin-top:14px;font-size:14px;letter-spacing:2.5px;color:#3d5f8c}
-  .heroBtns{margin-top:32px;display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap}
-  /* 游戏指南入口（原游戏内「帮助」按钮已移到落地页，这里给一个直达锚点） */
-  .heroGuideRow{margin-top:18px}
-  a.heroGuide{font-size:13px;letter-spacing:2px;color:#2f5f9e;text-decoration:none;
-    border-bottom:1px solid rgba(37,99,235,.35);padding-bottom:2px;transition:color .2s,border-color .2s}
-  a.heroGuide:hover{color:#123a75;border-color:#2563eb}
-  a.dlBtn{display:inline-flex;align-items:center;gap:6px;cursor:pointer;text-decoration:none;
-    font-size:14px;letter-spacing:1.5px;color:#123a75;padding:14px 28px;border-radius:999px;
-    background:rgba(255,255,255,.4);
-    -webkit-backdrop-filter:blur(18px) saturate(1.9);backdrop-filter:blur(18px) saturate(1.9);
-    border:1.5px solid rgba(255,255,255,.9);
-    box-shadow:0 12px 30px rgba(37,99,235,.22),inset 0 1.5px 0 rgba(255,255,255,.9);
-    transition:transform .25s,box-shadow .25s}
-  a.dlBtn:hover{transform:translateY(-2px);box-shadow:0 18px 40px rgba(37,99,235,.3),inset 0 1.5px 0 rgba(255,255,255,.95)}
-  a.dlBtn b{font-weight:bold;letter-spacing:0}
-  a.startBtn{position:relative;overflow:hidden;display:inline-flex;align-items:center;cursor:pointer;text-decoration:none;
-    font-size:17px;font-weight:bold;letter-spacing:6px;text-indent:6px;color:#0f2f6b;padding:15px 50px;border-radius:999px;
-    background:linear-gradient(135deg,rgba(255,255,255,.8),rgba(255,255,255,.36));
-    -webkit-backdrop-filter:blur(18px) saturate(1.9);backdrop-filter:blur(18px) saturate(1.9);
-    border:1.5px solid rgba(255,255,255,.92);
-    box-shadow:0 16px 40px rgba(37,99,235,.3),inset 0 1.5px 0 rgba(255,255,255,.95),inset 0 -5px 12px rgba(56,189,248,.2);
-    transition:transform .25s,box-shadow .25s}
-  a.startBtn:hover{transform:translateY(-3px) scale(1.02);box-shadow:0 24px 54px rgba(37,99,235,.4),inset 0 1.5px 0 rgba(255,255,255,.95)}
-  a.startBtn::after{content:"";position:absolute;top:0;left:-80%;width:52%;height:100%;
-    background:linear-gradient(105deg,transparent,rgba(255,255,255,.75),transparent);animation:btnSweep 3.4s ease-in-out infinite}
-  @keyframes btnSweep{0%{left:-80%}55%,100%{left:135%}}
+  --navy:#0B1B3F;
+  --navy-2:#16295A;
+  --ink:#101417;
+  --ink-2:#3C4654;
+  --muted:#71829A;
+  --faint:#9CABC0;
 
-  /* hero 场景动效 */
-  .cloud{animation:cloudDrift linear infinite}
-  .cloud.c1{animation-duration:64s}.cloud.c2{animation-duration:88s;animation-delay:-30s}
-  .cloud.c3{animation-duration:110s;animation-delay:-60s}
-  @keyframes cloudDrift{from{transform:translateX(-260px)}to{transform:translateX(260px)}}
-  .sunGlow{transform-origin:center;animation:sunBreath 5s ease-in-out infinite}
-  @keyframes sunBreath{0%,100%{opacity:.85;transform:scale(1)}50%{opacity:1;transform:scale(1.05)}}
-  .trail{stroke-dasharray:10 14;animation:trailFlow 1.6s linear infinite}
-  @keyframes trailFlow{to{stroke-dashoffset:-48}}
-  .jetG{animation:jetFloat 4.2s ease-in-out infinite}
-  .jetG.j2{animation-delay:-1.4s}.jetG.j3{animation-delay:-2.6s}
-  @keyframes jetFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
-  .gunTrk{stroke-dasharray:4 10;animation:trkFlow 1.2s linear infinite}
-  .bigHeli{filter:drop-shadow(0 24px 38px rgba(29,78,216,.28))}
-  .bigTank{filter:drop-shadow(0 26px 34px rgba(37,55,32,.30))}
-  .tankFlash{animation:tankFlash .16s steps(2,end) infinite}
-  .tankTracer{animation:tankTracer 1.4s linear infinite}
-  .tankDebris{animation:tankDebris 6s ease-out infinite}
-  @keyframes tankFlash{0%{opacity:.55}100%{opacity:1}}
-  @keyframes tankTracer{0%,8%{opacity:0}22%{opacity:.95}72%{opacity:.8}100%{opacity:0}}
-  @keyframes tankDebris{0%,10%{opacity:0;transform:translate(0,0) rotate(0)}
-    22%{opacity:1}70%{opacity:.95;transform:translate(12px,-8px) rotate(12deg)}
-    100%{opacity:0;transform:translate(22px,20px) rotate(28deg)}}
-  .heliFloat{animation:heliFloat 5.4s ease-in-out infinite}
-  @keyframes heliFloat{0%,100%{transform:translate(0,0) rotate(-1deg)}50%{transform:translate(10px,-10px) rotate(.6deg)}}
-  .tailSpin{transform-origin:746px 162px;animation:rotorSpin .55s linear infinite}
-  .dash{animation:dashMove 1s linear infinite}
-  @keyframes dashMove{to{stroke-dashoffset:-20}}
-  @keyframes trkFlow{to{stroke-dashoffset:-28}}
-  .radarG{transform-origin:1040px 118px;animation:radarSpin 4.5s linear infinite}
-  @keyframes radarSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  --orange:#FF6A1A;
+  --orange-2:#FF8A45;
 
-  /* ===== 首屏下沿数据条 ===== */
-  .quickbar{width:min(880px,92%);margin:-42px auto 0;position:relative;z-index:4;
-    display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:15px 18px}
-  .qb{display:flex;align-items:baseline;justify-content:center;gap:8px}
-  .qb b{font-size:clamp(19px,2.5vw,28px);font-style:italic;font-weight:900;
-    background:linear-gradient(180deg,#38bdf8,#1d4ed8);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .qb span{font-size:12px;color:var(--muted);letter-spacing:2px}
+  /* 五个分区只用浅蓝的不同深浅拉开，橙 / 黑 / 深蓝只出现在小元素上 */
+  --c1:#3A7BD5;
+  --c2:#2E84E6;
+  --c3:#FF6A1A;
+  --c4:#4C8FD8;
+  --c5:#14335F;
 
-  /* ===== 通用分区 ===== */
-  .lsec{position:relative;width:min(1160px,94%);margin:0 auto;padding:92px 0 24px}
-  .lsecHead{margin-bottom:34px;text-align:center}
-  .lsecNo{font-size:12px;font-weight:900;color:#5aa3e8;letter-spacing:5px;text-indent:5px}
-  .lsecTitle{font-size:clamp(26px,3.4vw,40px);font-weight:900;font-style:italic;letter-spacing:2px;margin-top:6px;
-    background:linear-gradient(120deg,#123a75,#2563eb 60%,#38bdf8);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .lsecDesc{margin-top:10px;color:var(--muted);font-size:14px;letter-spacing:1px}
-  .reveal{opacity:0;transform:translateY(38px);transition:opacity .7s cubic-bezier(.2,.7,.3,1),transform .7s cubic-bezier(.2,.7,.3,1)}
-  .reveal.in{opacity:1;transform:none}
-  .reveal.d1{transition-delay:.08s}.reveal.d2{transition-delay:.16s}.reveal.d3{transition-delay:.24s}
+  --line:rgba(11,27,63,.14);
+  --line-strong:rgba(11,27,63,.28);
+  --glass:rgba(255,255,255,.84);
+  --glass-b:rgba(255,255,255,.94);
+  --sh:0 24px 60px -30px rgba(11,27,63,.55), 0 2px 10px -6px rgba(11,27,63,.28);
 
-  /* ===== 巨幅展示（飞机 / 防空车） ===== */
-  .showVisual{position:relative;display:flex;justify-content:center;padding:6px 0 0}
-  .showVisual svg{display:block;width:min(92%,1000px);height:auto;overflow:visible}
-  .bigJet{filter:drop-shadow(0 24px 38px rgba(29,78,216,.3))}
-  .bigGun{filter:drop-shadow(0 24px 38px rgba(30,58,95,.28))}
-  .jetFly{animation:jetFly 9s ease-in-out infinite}
-  @keyframes jetFly{0%,100%{transform:translate(0,0) rotate(-3deg)}50%{transform:translate(24px,-14px) rotate(-1.5deg)}}
-  .burn{animation:burnFlick .28s ease-in-out infinite alternate;transform-origin:322px 158px}
-  @keyframes burnFlick{from{opacity:.55;transform:scaleX(.92)}to{opacity:.95;transform:scaleX(1.1)}}
-  .turretG{transform-origin:588px 250px;animation:turretSweep 7.5s ease-in-out infinite alternate}
-  @keyframes turretSweep{from{transform:rotate(-9deg)}to{transform:rotate(7deg)}}
-  .muzzle{stroke-dasharray:3 14;animation:trkFlow .5s linear infinite}
+  --block:"Arial Black","Arial Rounded MT Bold","Segoe UI Black","Microsoft YaHei","PingFang SC",sans-serif;
+  --disp:"Bahnschrift","DIN Alternate","Oswald","Arial Narrow","PingFang SC",sans-serif;
+  --sans:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  --mono:"Consolas","Cascadia Mono","SF Mono",ui-monospace,monospace;
 
-  /* 特性网格 */
-  .featGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:34px}
-  .featCard{padding:22px 22px 20px}
-  .featCard h3{font-size:16px;font-weight:900;letter-spacing:1px;color:#173d77;display:flex;align-items:center;gap:8px}
-  .featCard h3 i{width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,#38bdf8,#2563eb);
-    box-shadow:0 0 0 3px rgba(56,189,248,.16);flex:none}
-  .featCard p{font-size:13.5px;line-height:1.95;color:var(--body);margin-top:10px}
-  .featCard b{color:var(--accent)}
+  --ease:cubic-bezier(.22,.75,.2,1);
+  --spring:cubic-bezier(.34,1.66,.36,1);
+  --ease-io:cubic-bezier(.62,.05,.28,1);
+  --pad:clamp(16px,3.2vw,48px);
+}
 
-  /* ===== 地图大展示（内联详解） ===== */
-  .mapShow{margin-top:34px;padding:16px}
-  .mapPanorama{display:block;width:100%;border-radius:18px}
-  .mapTitle{display:flex;align-items:baseline;gap:12px;margin:24px 0 0}
-  .mapTitle b{font-size:19px;font-weight:900;letter-spacing:2px;color:#123a75}
-  .mapTitle em{font-style:normal;font-size:12px;color:var(--muted);letter-spacing:2px}
-  .mapFacts{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:14px}
-  .fact{padding:16px 18px;background:rgba(255,255,255,.34);border:1px solid rgba(255,255,255,.6);border-radius:16px}
-  .fact h4{font-size:14px;font-weight:900;letter-spacing:1px;color:#173d77;margin-bottom:7px}
-  .fact p{font-size:12.5px;line-height:1.9;color:var(--body)}
-  .fact b{color:var(--accent)}
+html{-webkit-text-size-adjust:100%}
+html.js{scroll-behavior:smooth}
+body{
+  font-family:var(--sans);color:var(--ink);background:var(--paper);
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+  overflow-x:hidden;min-height:100vh;
+}
+body.noscroll{overflow:hidden}
+::selection{background:var(--orange);color:#fff}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
 
-  /* ===== 操控指南 ===== */
-  .ctrlGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:30px}
-  .ctrlCard{padding:22px 24px}
-  .ctrlCard h3{font-size:16px;font-weight:900;letter-spacing:1px;color:#173d77;margin-bottom:12px}
-  .ctrlRow{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed rgba(37,99,235,.14);
-    font-size:13px;color:var(--body)}
-  .ctrlRow:last-child{border-bottom:0}
-  .ctrlRow span:first-child{color:var(--muted);flex:none;min-width:112px}
-  kbd{display:inline-block;background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.2);border-radius:5px;
-    padding:1px 7px;font-family:inherit;font-size:12px;color:var(--ink)}
+/* ============ 随机壁纸层 ============ */
+#wall{position:fixed;inset:0;z-index:0;overflow:hidden;background:linear-gradient(160deg,#DCEBFF,#F6FAFF 55%,#EAF1FF)}
+#wall .shot{
+  position:absolute;inset:0;width:100%;height:100%;z-index:2;
+  background-size:cover;background-position:center 40%;background-repeat:no-repeat;
+  filter:saturate(.95) brightness(1.02) blur(4px) opacity(.9);
+  -webkit-mask-image:linear-gradient(90deg,transparent 0,rgba(0,0,0,.35) 12%,#000 34%,#000 66%,rgba(0,0,0,.35) 88%,transparent 100%);
+  mask-image:linear-gradient(90deg,transparent 0,rgba(0,0,0,.35) 12%,#000 34%,#000 66%,rgba(0,0,0,.35) 88%,transparent 100%);
+  transition:opacity 1.2s var(--ease);opacity:0;
+}
+#wall .shot.on{opacity:1}
+#wall .fill{
+  position:absolute;inset:0;z-index:1;background-size:cover;background-position:center;
+  filter:blur(58px) saturate(1.04) opacity(.26);transform:scale(1.15);
+}
+#wall .wash{position:absolute;inset:0;z-index:3;
+  background:
+    linear-gradient(180deg,rgba(246,250,255,.80) 0%,rgba(244,249,255,.78) 42%,rgba(240,247,255,.86) 100%),
+    radial-gradient(100% 66% at 50% 0%,rgba(255,255,255,.5),rgba(255,255,255,0) 66%);
+}
+#wall .grid{position:absolute;inset:0;z-index:4;opacity:.5;
+  background-image:linear-gradient(to right,rgba(11,27,63,.055) 1px,transparent 1px),
+                   linear-gradient(to bottom,rgba(11,27,63,.055) 1px,transparent 1px);
+  background-size:72px 72px;
+  mask-image:radial-gradient(120% 90% at 50% 30%,#000,transparent 88%);
+  -webkit-mask-image:radial-gradient(120% 90% at 50% 30%,#000,transparent 88%);
+}
+#wallSwitch{
+  position:fixed;right:14px;bottom:14px;z-index:70;display:flex;align-items:center;gap:8px;
+  padding:7px 11px;cursor:pointer;border:1px solid rgba(255,255,255,.7);
+  background:rgba(255,255,255,.6);
+  -webkit-backdrop-filter:blur(14px) saturate(1.6);backdrop-filter:blur(14px) saturate(1.6);
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--navy);
+  clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+  transition:background .25s,color .25s,transform .35s var(--spring);
+}
+#wallSwitch:hover{background:var(--navy);color:#fff;transform:translateY(-2px)}
+#wallSwitch i{width:5px;height:5px;background:var(--orange);display:block;flex:none}
 
-  /* ===== 联机（浅色玻璃，与全站统一背景衔接） ===== */
-  .netGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:30px}
-  .netCard{padding:24px}
-  .netCard h3{font-size:16.5px;font-weight:900;letter-spacing:1px;color:#123a75;margin-bottom:3px}
-  .netCard .ncSub{font-size:11.5px;letter-spacing:2px;color:var(--muted)}
-  .netCard p{font-size:13.5px;line-height:1.95;color:var(--body);margin-top:11px}
-  .netCard svg{display:block;width:100%;height:168px;margin-top:12px}
-  .netCard.old svg .nline{stroke:#9aa8bd}
-  .netCard.new svg .nline{stroke:#2563eb;stroke-dasharray:7 9;animation:netFlow 1.1s linear infinite}
-  .netCard.new svg .nnode{animation:nodeGlow 2.4s ease-in-out infinite}
-  @keyframes netFlow{to{stroke-dashoffset:-32}}
-  @keyframes nodeGlow{0%,100%{filter:drop-shadow(0 0 2px rgba(37,99,235,.35))}50%{filter:drop-shadow(0 0 9px rgba(56,189,248,.9))}}
-  .stepRow{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
-  .stepCard{padding:18px 20px}
-  .stepCard .sn{font-size:12px;font-weight:900;font-style:italic;color:#38bdf8;letter-spacing:2px}
-  .stepCard h4{font-size:15px;font-weight:900;letter-spacing:1px;color:#123a75;margin:5px 0 7px}
-  .stepCard p{font-size:12.5px;line-height:1.9;color:var(--body)}
-  .netBadges{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:22px}
-  .netBadge{display:flex;align-items:center;gap:8px;color:#173d77;font-size:13px;letter-spacing:1px;
-    border:1px solid rgba(37,99,235,.18);background:rgba(37,99,235,.06);border-radius:999px;padding:9px 18px}
-  .netBadge b{color:var(--accent);font-style:italic}
+/* ============ 通用 ============ */
+.wrap{width:100%;max-width:1560px;margin-inline:auto;padding-inline:var(--pad)}
+.num{font-variant-numeric:tabular-nums lining-nums;font-feature-settings:"tnum" 1,"lnum" 1}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
 
-  /* ===== 技术专栏 ===== */
-  .artRow{display:grid;grid-template-columns:repeat(6,1fr);gap:16px}
-  .artRow>a{grid-column:span 2}
-  .artRow>a:nth-child(4),.artRow>a:nth-child(5){grid-column:span 3}
-  a.artCard{display:block;text-decoration:none;color:inherit}
-  .artCard .mcBody{padding:20px 20px 18px;position:relative;z-index:1}
-  .artNo{font-size:12px;font-weight:900;color:#5aa3e8;letter-spacing:3px}
-  .artCard .mcName{display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:16.5px;
-    letter-spacing:1px;margin-top:5px;color:#123a75}
-  .artTag{font-size:11px;font-weight:normal;color:var(--accent);background:rgba(37,99,235,.08);
-    border:1px solid rgba(37,99,235,.2);border-radius:999px;padding:3px 10px;letter-spacing:1px}
-  .artCard .mcDesc{font-size:12.5px;color:var(--muted);line-height:1.85;margin-top:7px}
-  .artRead{display:inline-flex;align-items:center;gap:6px;margin-top:12px;font-size:13px;font-weight:bold;
-    letter-spacing:2px;color:var(--accent);transition:transform .25s}
-  a.artCard:hover .artRead{transform:translateX(5px)}
+.cut{clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
 
-  /* ===== 数字条 + 页脚 ===== */
-  .statBand{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;width:min(1160px,94%);margin:86px auto 0}
-  .statCell{text-align:center;padding:26px 10px}
-  .statCell b{display:block;font-size:clamp(28px,3.8vw,44px);font-style:italic;font-weight:900;position:relative;z-index:1;
-    background:linear-gradient(180deg,#38bdf8,#1d4ed8);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .statCell span{font-size:12.5px;color:var(--muted);letter-spacing:3px}
-  .lfoot{width:min(1160px,94%);margin:64px auto 0;padding:30px 0 44px;border-top:1px solid rgba(37,99,235,.16);
-    display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;color:#6b87a8;font-size:13px}
-  .lfoot b{font-style:italic;color:#1d4ed8;letter-spacing:2px}
+.glass{
+  position:relative;background:var(--glass);
+  -webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);
+  border:1px solid var(--glass-b);box-shadow:var(--sh);
+}
 
-  body.leaving #page{pointer-events:none;animation:landOut .8s cubic-bezier(.5,0,.8,.4) forwards}
-  @keyframes landOut{0%{opacity:1;filter:blur(0)}45%{opacity:1}100%{opacity:0;filter:blur(14px);transform:scale(1.06)}}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:10px;
+  font-family:var(--disp);font-weight:300;font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(--navy);
+}
+.eyebrow b{font-weight:600;letter-spacing:.28em}
+.eyebrow .bar{width:28px;height:2px;background:var(--orange);flex:none}
+.eyebrow .idx{color:var(--orange);font-weight:700;letter-spacing:.14em}
 
-  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-  @media (max-width:860px){
-    .quickbar{grid-template-columns:repeat(2,1fr)}
-    .featGrid,.mapFacts,.stepRow{grid-template-columns:repeat(2,1fr)}
-    .ctrlGrid,.netGrid,.artRow{grid-template-columns:1fr}
-    .statBand{grid-template-columns:repeat(2,1fr)}
-    .showVisual svg{width:100%}
-    .lsec{padding-top:74px}}
-  @media (max-width:520px){.featGrid,.mapFacts,.stepRow{grid-template-columns:1fr}}
+.block{font-family:var(--block);font-weight:900;letter-spacing:-.045em;line-height:.9;text-transform:uppercase}
+
+/* ============ 顶栏 ============ */
+.nav{
+  position:fixed;top:0;left:0;right:0;z-index:60;height:66px;
+  display:flex;align-items:center;gap:22px;padding-inline:var(--pad);
+  border-bottom:1px solid transparent;
+  transition:background .4s var(--ease),border-color .4s var(--ease);
+}
+.nav.stuck{
+  background:rgba(255,255,255,.72);
+  -webkit-backdrop-filter:blur(18px) saturate(1.7);backdrop-filter:blur(18px) saturate(1.7);
+  border-bottom-color:var(--line);
+}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;flex:none}
+.brand .mk{
+  width:30px;height:30px;display:grid;place-items:center;color:#fff;background:var(--navy);
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%);
+}
+.brand .mk svg{width:15px;height:15px}
+.brand .txt{display:flex;flex-direction:column;line-height:1.05}
+.brand .txt b{font-family:var(--block);font-size:15px;font-weight:900;letter-spacing:.02em;color:var(--navy)}
+.brand .txt i{font-style:normal;font-family:var(--disp);font-weight:300;font-size:9px;letter-spacing:.3em;color:var(--muted);text-transform:uppercase}
+.nav-links{display:flex;margin-left:auto;gap:2px}
+.nav-links a{
+  position:relative;text-decoration:none;padding:9px 14px;
+  font-family:var(--disp);font-weight:400;font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);
+  transition:color .25s;
+}
+.nav-links a .cn{font-family:var(--sans);font-weight:600;font-size:12px;letter-spacing:.06em;margin-left:6px;color:var(--ink-2)}
+.nav-links a::after{
+  content:"";position:absolute;left:14px;right:14px;bottom:3px;height:2px;background:var(--orange);
+  transform:scaleX(0);transform-origin:0 50%;transition:transform .45s var(--spring);
+}
+.nav-links a:hover,.nav-links a[aria-current]{color:var(--navy)}
+.nav-links a:hover::after,.nav-links a[aria-current]::after{transform:scaleX(1)}
+
+.prog{position:fixed;top:0;left:0;height:2px;width:100%;z-index:70;transform:scaleX(0);
+  transform-origin:0 50%;background:var(--orange)}
+
+/* ============ 按钮 ============ */
+.btn{
+  position:relative;display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  height:52px;padding:0 26px;border:0;cursor:pointer;text-decoration:none;white-space:nowrap;
+  font-family:var(--block);font-size:14px;font-weight:900;letter-spacing:.04em;
+  background:var(--navy);color:#fff;isolation:isolate;
+  clip-path:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,13px 100%,0 calc(100% - 13px));
+  transition:transform .42s var(--spring),background .25s,color .25s;
+}
+.btn::after{
+  content:"";position:absolute;inset:0;background:var(--orange);z-index:-1;
+  clip-path:polygon(0 0,calc(100% - 13px) 0,100% 13px,100% 100%,13px 100%,0 calc(100% - 13px));
+  transform:scaleY(0);transform-origin:50% 100%;transition:transform .4s var(--ease-io);
+}
+.btn:hover{transform:translate(-2px,-4px) rotate(-.6deg)}
+.btn:hover::after{transform:scaleY(1);transform-origin:50% 0}
+.btn:active{transform:translate(0,1px) scale(.985);transition-duration:.1s}
+.btn svg{width:15px;height:15px;transition:transform .4s var(--spring)}
+.btn:hover svg{transform:translate(4px,-4px)}
+.btn-orange{background:var(--orange);color:#fff}
+.btn-orange::after{background:var(--navy)}
+.btn-ghost{background:rgba(255,255,255,.72);color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--navy)}
+.btn-ghost::after{background:var(--navy)}
+.btn-ghost:hover{color:#fff}
+.btn-sm{height:38px;padding:0 16px;font-size:11.5px;
+  clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px))}
+.btn-sm::after{clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px))}
+
+/* ============ 首屏 ============ */
+.hero{position:relative;z-index:1;padding:66px 0 0;min-height:100svh;display:flex;flex-direction:column}
+.hero-in{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:clamp(16px,2.4vw,40px);
+  align-items:start;padding-top:clamp(28px,5vw,64px);padding-bottom:clamp(20px,3vw,36px)}
+.hero-l{min-width:0}
+.hero-title{font-size:clamp(62px,11.4vw,196px);color:var(--navy);line-height:.84}
+.hero-title span{display:inline-block;opacity:0}
+html.js .hero-title span{animation:blkIn .85s var(--spring) forwards;animation-delay:calc(var(--i)*.06s)}
+@keyframes blkIn{
+  0%{opacity:0;transform:translateY(.5em) scale(.96)}
+  62%{opacity:1;transform:translateY(-.03em) scale(1.008)}
+  100%{opacity:1;transform:none}
+}
+.hero-en{
+  display:flex;align-items:baseline;gap:14px;margin-top:clamp(10px,1.4vw,18px);flex-wrap:wrap;
+  font-family:var(--disp);font-weight:300;font-size:clamp(12px,1.35vw,17px);
+  letter-spacing:.42em;text-transform:uppercase;color:var(--navy-2);
+}
+.hero-en b{font-weight:600;letter-spacing:.3em;color:var(--navy)}
+.hero-en .bar{flex:1;height:1px;background:var(--line-strong);min-width:36px}
+.hero-en .tagx{
+  font-family:var(--disp);font-weight:600;font-size:10px;letter-spacing:.2em;
+  padding:4px 9px;background:var(--orange);color:#fff;
+  clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,7px 100%,0 calc(100% - 7px));
+}
+.hero-lead{
+  margin-top:clamp(16px,2.2vw,26px);max-width:44ch;
+  font-size:clamp(13px,1.15vw,15px);line-height:2;color:var(--ink-2);
+}
+.hero-lead b{color:var(--navy);font-weight:600}
+.hero-cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:clamp(20px,2.4vw,30px)}
+
+.hero-panel{padding:20px 20px 18px;color:var(--navy)}
+.hero-panel .eyebrow{color:var(--navy-2)}
+.hero-panel .big{
+  display:flex;align-items:flex-end;gap:10px;margin-top:14px;
+  font-family:var(--block);font-weight:900;line-height:.82;letter-spacing:-.05em;color:var(--navy);
+}
+.hero-panel .big b{font-size:clamp(56px,6.4vw,84px);font-variant-numeric:tabular-nums}
+.hero-panel .big small{font-family:var(--disp);font-weight:300;font-size:11px;letter-spacing:.18em;color:var(--muted);padding-bottom:8px;text-transform:uppercase}
+.hero-panel .sub{font-size:11.5px;color:var(--muted);margin-top:8px}
+.hero-rows{margin-top:16px;border-top:1px solid var(--line)}
+.hero-rows .r{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.hero-rows dt{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.hero-rows dd{font-family:var(--disp);font-weight:600;font-size:12.5px;color:var(--navy);font-variant-numeric:tabular-nums}
+.hero-panel .btn{margin-top:16px;width:100%}
+
+.hero-band{
+  position:relative;border-top:1px solid var(--line-strong);
+  display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);
+}
+.hero-shot{position:relative;overflow:hidden;min-height:clamp(190px,26vw,320px);background:#DDE9FA}
+.hero-shot svg{position:absolute;inset:0;width:100%;height:100%}
+.hero-shot .cap{
+  position:absolute;left:0;top:0;display:flex;align-items:center;gap:8px;
+  padding:6px 12px;background:var(--navy);color:#fff;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;
+}
+.hero-shot .cap i{width:5px;height:5px;background:var(--orange);display:block;animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+.hero-stats{display:grid;grid-template-columns:1fr 1fr;border-left:1px solid var(--line-strong)}
+.hstat{padding:18px 18px 16px;border-bottom:1px solid var(--line);position:relative}
+.hstat:nth-child(odd){border-right:1px solid var(--line)}
+.hstat:nth-child(3),.hstat:nth-child(4){border-bottom:0}
+.hstat .k{font-family:var(--disp);font-weight:300;font-size:9.5px;letter-spacing:.24em;text-transform:uppercase;color:var(--muted)}
+.hstat .v{display:flex;align-items:baseline;gap:4px;margin-top:6px;
+  font-family:var(--block);font-weight:900;font-size:clamp(26px,2.6vw,38px);line-height:1;letter-spacing:-.04em;color:var(--navy);
+  font-variant-numeric:tabular-nums}
+.hstat .v small{font-family:var(--disp);font-weight:300;font-size:10px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.hstat::after{content:"";position:absolute;left:18px;bottom:0;width:22px;height:2px;background:var(--orange)}
+
+/* ============ 斜向跑马灯 ============ */
+.marq{position:relative;z-index:1;overflow:hidden;background:var(--navy);color:#fff;
+  transform:rotate(-1.6deg);margin:clamp(20px,3vw,36px) -3vw;padding:10px 0;border-block:2px solid var(--orange)}
+.marq-track{display:inline-flex;white-space:nowrap;will-change:transform}
+.marq span{font-family:var(--block);font-size:clamp(13px,1.5vw,19px);font-weight:900;letter-spacing:.02em;
+  padding-inline:18px;display:inline-flex;align-items:center;gap:18px}
+.marq span i{width:7px;height:7px;background:var(--orange);display:block;transform:rotate(45deg)}
+
+/* ============ 分区 ============ */
+.sec{position:relative;z-index:1;padding:clamp(56px,7vw,104px) 0 clamp(40px,5vw,72px)}
+.sec::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(180deg,rgba(252,253,255,.70),rgba(250,252,255,.84) 40%,rgba(252,253,255,.70))}
+.sec-head{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,300px);gap:clamp(14px,2vw,28px);
+  align-items:end;margin-bottom:clamp(22px,3vw,38px)}
+.sec-idx{
+  font-family:var(--block);font-weight:900;font-size:clamp(44px,5.4vw,84px);line-height:.78;letter-spacing:-.06em;
+  color:transparent;-webkit-text-stroke:1.6px var(--accent);opacity:.6;font-variant-numeric:tabular-nums;
+}
+.sec-head h2{font-family:var(--block);font-weight:900;font-size:clamp(28px,4.2vw,58px);line-height:.92;
+  letter-spacing:-.045em;color:var(--navy)}
+.sec-head h2 em{font-style:normal;color:var(--accent)}
+.sec-en{font-family:var(--disp);font-weight:300;font-size:12px;letter-spacing:.32em;text-transform:uppercase;
+  color:var(--muted);margin-top:10px}
+.sec-head p{font-size:12.5px;line-height:1.85;color:var(--ink-2);padding-bottom:4px}
+.sec-head p b{color:var(--navy);font-weight:600}
+
+#modes{--accent:var(--c1)}
+#maps{--accent:var(--c2)}
+#data{--accent:var(--c3)}
+#guide{--accent:var(--c4)}
+#tech{--accent:var(--c5)}
+
+/* 入场：不同方向 + 冲过头 */
+html.js .rv{opacity:0}
+html.js .rv-up{transform:translateY(64px)}
+html.js .rv-left{transform:translateX(-88px)}
+html.js .rv-right{transform:translateX(88px)}
+html.js .rv-zoom{transform:scale(.9) translateY(24px)}
+html.js .rv.in{opacity:1;transform:none;
+  transition:opacity .7s var(--ease),transform 1.05s var(--spring);
+  transition-delay:calc(var(--i,0)*90ms)}
+
+/* ============ 01 玩法 ============ */
+.modes{display:grid;grid-template-columns:repeat(6,1fr);gap:clamp(10px,1.2vw,18px)}
+.mode{
+  grid-column:span 2;position:relative;display:flex;flex-direction:column;text-align:left;
+  min-height:300px;padding:18px 18px 16px;border:0;cursor:pointer;font:inherit;color:var(--navy);
+  background:var(--glass);
+  -webkit-backdrop-filter:blur(20px) saturate(1.7);backdrop-filter:blur(20px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
+  clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,16px 100%,0 calc(100% - 16px));
+  transition:transform .5s var(--spring),background .3s;
+  overflow:hidden;
+}
+.mode:nth-child(4),.mode:nth-child(5){grid-column:span 3}
+.mode::before{
+  content:"";position:absolute;inset:0;background:var(--c1);z-index:0;
+  transform:translateY(101%);transition:transform .55s var(--ease-io);
+}
+.mode:hover::before,.mode:focus-visible::before{transform:none}
+.mode > *{position:relative;z-index:1;transition:color .3s}
+.mode:hover{transform:translateY(-6px) rotate(-.5deg);color:#fff}
+.mode-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mode-top .no{font-family:var(--block);font-weight:900;font-size:11px;letter-spacing:.06em;color:#fff;
+  background:var(--c1);padding:3px 7px;
+  clip-path:polygon(0 0,calc(100% - 5px) 0,100% 5px,100% 100%,5px 100%,0 calc(100% - 5px))}
+.mode:hover .mode-top .no{background:#fff;color:var(--c1)}
+.mode-top .en{font-family:var(--disp);font-weight:400;font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--muted)}
+.mode:hover .mode-top .en{color:rgba(255,255,255,.7)}
+.m-art{flex:1;display:grid;place-items:center;padding:14px 0 8px}
+.m-art svg{width:min(100%,190px);height:auto;overflow:visible;transition:transform .6s var(--spring)}
+.m-art .olid use{fill:#DCE9FB}
+.mode:hover .m-art svg{transform:scale(1.07) translateY(-4px)}
+.m-name{display:flex;align-items:baseline;gap:8px;font-family:var(--block);font-weight:900;
+  font-size:clamp(19px,1.9vw,25px);letter-spacing:-.03em}
+.m-name i{font-style:normal;font-family:var(--disp);font-weight:300;font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+.mode:hover .m-name i{color:rgba(255,255,255,.65)}
+.m-spec{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.m-spec span{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;padding:3px 7px;
+  border:1px solid var(--line-strong);color:var(--ink-2);font-variant-numeric:tabular-nums}
+.mode:hover .m-spec span{border-color:rgba(255,255,255,.4);color:#fff}
+
+/* ============ 02 战场 ============ */
+.mapbox{display:grid;grid-template-columns:minmax(0,1fr) 292px;
+  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));overflow:hidden}
+.map-art{position:relative;aspect-ratio:1000/520;background:rgba(255,255,255,.5);border-right:1px solid var(--line)}
+.map-art svg{position:absolute;inset:0;width:100%;height:100%;display:none}
+.map-art svg.on{display:block;animation:mapIn .7s var(--ease) both}
+@keyframes mapIn{from{opacity:0;transform:scale(1.03)}to{opacity:1;transform:none}}
+.map-svg text{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;fill:rgba(11,27,63,.5)}
+.map-side{display:flex;flex-direction:column}
+.map-tabs{display:flex;flex-direction:column}
+.map-tab{
+  position:relative;display:grid;grid-template-columns:26px 1fr;gap:8px;align-items:center;
+  padding:12px 14px;border:0;border-bottom:1px solid var(--line);border-left:3px solid transparent;
+  background:none;text-align:left;cursor:pointer;color:var(--muted);transition:.3s var(--ease);
+}
+.map-tab .n{font-family:var(--block);font-weight:900;font-size:10px;color:var(--faint)}
+.map-tab .t{font-family:var(--block);font-weight:900;font-size:13.5px;letter-spacing:-.02em;color:var(--navy-2)}
+.map-tab .e{grid-column:2;font-family:var(--disp);font-weight:300;font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);margin-top:1px}
+.map-tab:hover{background:rgba(255,255,255,.55)}
+.map-tab[aria-selected="true"]{background:var(--c2);border-left-color:var(--orange)}
+.map-tab[aria-selected="true"] .n,.map-tab[aria-selected="true"] .e{color:var(--orange-2)}
+.map-tab[aria-selected="true"] .t{color:#fff}
+.map-facts{padding:14px 14px 16px;margin-top:auto;border-top:1px solid var(--line)}
+.map-facts .f{padding:8px 0;border-bottom:1px solid var(--line)}
+.map-facts .f:last-child{border-bottom:0}
+.map-facts h4{font-family:var(--disp);font-weight:600;font-size:9px;letter-spacing:.22em;text-transform:uppercase;color:var(--c2)}
+.map-facts p{margin-top:4px;font-size:11.5px;line-height:1.65;color:var(--ink-2)}
+html.js .map-facts .f{opacity:0;transform:translateX(-14px)}
+html.js .map-facts.in .f{animation:fIn .6s var(--spring) both;animation-delay:calc(var(--i)*70ms)}
+@keyframes fIn{to{opacity:1;transform:none}}
+
+/* ============ 03 数据 ============ */
+.chartcard{
+  position:relative;padding:clamp(18px,2.4vw,30px);
+  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
+  clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,20px 100%,0 calc(100% - 20px));
+}
+.chart-hd{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.chart-hd h3{font-family:var(--block);font-weight:900;font-size:clamp(16px,1.8vw,22px);letter-spacing:-.03em;color:var(--navy)}
+.chart-hd .en{font-family:var(--disp);font-weight:300;font-size:10px;letter-spacing:.28em;text-transform:uppercase;color:var(--muted);margin-top:6px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-family:var(--disp);font-weight:400;font-size:10.5px;letter-spacing:.12em;color:var(--ink-2)}
+.legend i{display:inline-flex;align-items:center;gap:7px;font-style:normal}
+.legend i::before{content:"";width:16px;height:2px;background:var(--orange)}
+.legend i.b::before{background:var(--navy)}
+.legend i.c::before{background:var(--c1)}
+.chart{position:relative;margin-top:18px}
+.chart svg{width:100%;height:auto;display:block;overflow:visible}
+.chart .axis{stroke:var(--line-strong);stroke-width:1}
+.chart .axis-t{font-family:var(--mono);font-size:9px;fill:var(--muted);letter-spacing:.04em}
+.chart .gridline{stroke:var(--line);stroke-width:1;stroke-dasharray:2 7}
+.chart .gridline-strong{stroke:rgba(11,27,63,.18);stroke-width:1}
+.chart path.line{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.chart .pt{opacity:0;transition:opacity .4s}
+.chart.drawn .pt{opacity:1}
+.chart .pt text{font-family:var(--mono);font-size:10px;letter-spacing:.04em}
+.chart .caret{opacity:0;transition:opacity .2s}
+.chart.drawing .caret{opacity:1}
+
+/* ============ 04 手册 ============ */
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tab{
+  appearance:none;border:1px solid var(--line-strong);background:rgba(255,255,255,.55);font:inherit;cursor:pointer;
+  padding:10px 18px;font-family:var(--block);font-weight:900;font-size:12.5px;letter-spacing:.02em;color:var(--navy-2);
+  clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,9px 100%,0 calc(100% - 9px));
+  transition:.3s var(--ease);
+}
+.tab:hover{background:#fff}
+.tab[aria-selected="true"]{background:var(--c4);color:#fff;border-color:var(--c4)}
+.specset{display:none;margin-top:14px}
+.specset.on{display:grid;grid-template-columns:1fr 1fr;gap:clamp(10px,1.2vw,16px)}
+.spec-card{
+  padding:20px 22px 18px;background:var(--glass);
+  -webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));
+}
+.spec-card h4{font-family:var(--block);font-weight:900;font-size:14.5px;letter-spacing:-.02em;color:var(--navy);
+  display:flex;align-items:center;gap:9px}
+.spec-card h4 i{width:14px;height:3px;background:var(--c4);display:block;flex:none}
+.spec-card .sub{font-family:var(--disp);font-weight:300;font-size:9px;letter-spacing:.24em;text-transform:uppercase;color:var(--faint);margin-top:5px;margin-left:23px}
+.rows{margin-top:12px}
+.row{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:12px}
+.row dt{font-family:var(--mono);font-size:10px;letter-spacing:.04em;color:var(--muted)}
+.row dd{color:var(--ink-2);line-height:1.7}
+.row dd b{color:var(--navy);font-weight:700}
+.row dd .num{color:var(--c3);font-weight:700;font-variant-numeric:tabular-nums}
+kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px;padding:1px 5px;margin:0 1px;
+  border:1px solid var(--navy);border-bottom-width:2px;font-family:var(--mono);font-size:10px;color:var(--navy);background:#fff}
+.specset.on .spec-card{animation:spIn .55s var(--spring) both}
+.specset.on .spec-card:nth-child(2){animation-delay:.08s}
+@keyframes spIn{from{opacity:0;transform:translateY(22px) scale(.98)}60%{transform:translateY(-4px) scale(1.004)}to{opacity:1;transform:none}}
+
+/* ============ 05 专栏 ============ */
+.arts{display:grid;gap:8px}
+.art{
+  position:relative;display:grid;grid-template-columns:56px minmax(0,1fr) 30px;gap:16px;align-items:center;
+  padding:16px 18px;text-decoration:none;color:var(--navy);
+  background:rgba(255,255,255,.56);
+  -webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);
+  box-shadow:inset 0 0 0 1px var(--glass-b);
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px));
+  transition:transform .45s var(--spring),background .3s,color .3s;
+}
+.art:hover{background:var(--c5);color:#fff;transform:translateX(8px)}
+.art .n{font-family:var(--block);font-weight:900;font-size:20px;letter-spacing:-.04em;color:var(--faint)}
+.art:hover .n{color:var(--orange)}
+.art h3{font-family:var(--block);font-weight:900;font-size:clamp(15px,1.6vw,20px);letter-spacing:-.03em;
+  display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.art h3 span{font-family:var(--disp);font-weight:300;font-size:9.5px;letter-spacing:.24em;text-transform:uppercase;color:var(--orange)}
+.art .ar{justify-self:end;transition:transform .45s var(--spring)}
+.art:hover .ar{transform:translate(4px,-4px)}
+.art svg{width:16px;height:16px;display:block;color:var(--faint)}
+.art:hover svg{color:var(--orange)}
+
+/* ============ CTA ============ */
+.cta{position:relative;z-index:1;padding:clamp(40px,6vw,80px) 0 clamp(36px,5vw,64px)}
+.cta-card{
+  position:relative;overflow:hidden;padding:clamp(32px,5vw,72px);
+  background:rgba(9,20,46,.78);color:#fff;
+  -webkit-backdrop-filter:blur(26px) saturate(1.4);backdrop-filter:blur(26px) saturate(1.4);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 40px 90px -50px rgba(11,27,63,.9);
+  clip-path:polygon(0 0,calc(100% - 28px) 0,100% 28px,100% 100%,28px 100%,0 calc(100% - 28px));
+}
+.cta-card .bg{position:absolute;inset:0;opacity:.2;pointer-events:none}
+.cta-card .bg svg{width:100%;height:100%}
+.cta-in{position:relative;z-index:2;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end}
+.cta h2{font-family:var(--block);font-weight:900;font-size:clamp(30px,6.2vw,92px);line-height:.86;letter-spacing:-.05em}
+.cta h2 em{font-style:normal;color:var(--orange)}
+.cta .eyebrow{color:rgba(255,255,255,.65)}
+.cta .eyebrow .bar{background:var(--orange)}
+.cta-actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:flex-end}
+
+.foot{position:relative;z-index:1;padding:22px 0 30px;border-top:1px solid var(--line-strong)}
+.foot-in{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;align-items:baseline}
+.foot p{font-family:var(--disp);font-weight:300;font-size:10px;letter-spacing:.24em;text-transform:uppercase;color:var(--muted)}
+.foot a{text-decoration:none;color:var(--navy);border-bottom:1px solid var(--line-strong)}
+.foot a:hover{color:var(--orange);border-color:var(--orange)}
+
+/* ============ 浮层 ============ */
+.sheet{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:clamp(10px,2vw,28px)}
+.sheet[hidden]{display:none}
+.sheet-bd{position:absolute;inset:0;background:rgba(11,27,63,.42);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);opacity:0;transition:opacity .35s var(--ease)}
+.sheet.open .sheet-bd{opacity:1}
+.sheet-panel{
+  position:relative;width:min(980px,100%);max-height:min(90svh,780px);overflow:auto;padding:0;
+  background:rgba(255,255,255,.9);
+  -webkit-backdrop-filter:blur(26px) saturate(1.7);backdrop-filter:blur(26px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px #fff,0 50px 110px -50px rgba(11,27,63,.85);
+  clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,22px 100%,0 calc(100% - 22px));
+  opacity:0;transform:translateY(14px) scale(.972);
+  transition:opacity .4s var(--ease),transform .5s var(--spring);
+  overscroll-behavior:contain;
+}
+.sheet.open .sheet-panel{opacity:1;transform:none}
+.sheet-bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 16px;background:rgba(255,255,255,.86);border-bottom:1px solid var(--line)}
+.sheet-close{
+  width:38px;height:38px;border:1px solid var(--line-strong);background:#fff;cursor:pointer;display:grid;place-items:center;
+  color:var(--navy);transition:background .2s,color .2s,transform .45s var(--spring);
+  clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px));
+}
+.sheet-close:hover{background:var(--navy);color:#fff;transform:rotate(90deg)}
+.sheet-close svg{width:13px;height:13px}
+.sheet-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:clamp(18px,2.6vw,40px);padding:24px clamp(16px,2.4vw,32px) 30px}
+.sheet-main h3{font-family:var(--block);font-weight:900;font-size:clamp(28px,4.4vw,54px);line-height:.9;letter-spacing:-.05em;color:var(--navy);margin-top:8px}
+.sheet-main .role{margin-top:8px;font-family:var(--disp);font-weight:400;font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+.sheet-list{list-style:none;margin-top:18px;counter-reset:s}
+.sheet-list li{counter-increment:s;position:relative;padding:11px 0 11px 30px;border-top:1px solid var(--line);
+  font-size:12px;line-height:1.75;color:var(--ink-2)}
+.sheet-list li::before{content:counter(s,decimal-leading-zero);position:absolute;left:0;top:13px;
+  font-family:var(--block);font-weight:900;font-size:9.5px;color:var(--orange)}
+.sheet-list li b{color:var(--navy);font-weight:700}
+.sheet-specs{display:grid;grid-template-columns:repeat(4,1fr);margin-top:16px;border:1px solid var(--line-strong)}
+.sheet-specs div{padding:9px 11px;border-right:1px solid var(--line)}
+.sheet-specs div:last-child{border-right:0}
+.sheet-specs dt{font-family:var(--disp);font-weight:300;font-size:8.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.sheet-specs dd{margin-top:3px;font-family:var(--block);font-weight:900;font-size:18px;color:var(--navy);font-variant-numeric:tabular-nums}
+.sheet-specs dd small{font-family:var(--disp);font-weight:300;font-size:9.5px;color:var(--muted);margin-left:2px}
+.art-slot{position:relative;aspect-ratio:1/.9;display:grid;place-items:center;overflow:hidden;
+  background:rgba(232,241,255,.75);border:1px solid var(--line-strong);opacity:0;transition:opacity .35s}
+.art-slot.in{opacity:1}
+.art-slot > svg{width:100%;height:100%;display:block}
+#veh3d{position:absolute;inset:0;z-index:1}
+.art-slot::after{ /* 四角取景框 */
+  content:"";position:absolute;inset:10px;pointer-events:none;z-index:2;
+  background:
+    linear-gradient(var(--navy),var(--navy)) left top/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) left top/1.5px 14px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right top/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right top/1.5px 14px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) left bottom/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) left bottom/1.5px 14px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right bottom/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right bottom/1.5px 14px no-repeat;
+  opacity:.45;
+}
+.v3d-hint{
+  position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:3;pointer-events:none;
+  display:flex;align-items:center;gap:8px;padding:5px 10px;
+  background:rgba(255,255,255,.82);border:1px solid rgba(11,27,63,.16);
+  font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2);
+  clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,7px 100%,0 calc(100% - 7px));
+  transition:opacity .4s;
+}
+.art-slot:hover .v3d-hint{opacity:.4}
+.v3d-fallback{display:grid;place-items:center;width:100%;height:100%}
+.sheet-map{margin-top:12px;display:flex;justify-content:space-between;gap:10px;
+  font-family:var(--disp);font-weight:300;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.sheet-map b{font-family:var(--block);font-weight:900;font-size:11px;letter-spacing:0;color:var(--navy)}
+.sheet-cta{margin-top:16px}
+html.js .sheet .st{opacity:0}
+html.js .sheet.open .st{animation:stIn .6s var(--spring) both;animation-delay:calc(.22s + var(--i,0)*.06s)}
+html.js .sheet .sheet-list li{opacity:0}
+html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animation-delay:calc(.3s + var(--i,0)*.055s)}
+@keyframes stIn{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+
+.fly{position:fixed;z-index:95;pointer-events:none;will-change:transform;
+  display:grid;place-items:center;background:rgba(255,255,255,.4);
+  clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px))}
+.fly svg{width:100%;height:100%;display:block}
+
+/* ============ 转场幕 ============ */
+.curtain{position:fixed;inset:0;z-index:100;pointer-events:none;display:grid;place-items:center;
+  background:var(--navy);color:#fff;
+  clip-path:polygon(0 0,0 0,0 100%,0 100%);
+  transition:clip-path .62s var(--ease-io);
+}
+.curtain.run{clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}
+.curtain-in{opacity:0;transition:opacity .3s .2s;text-align:center}
+.curtain.run .curtain-in{opacity:1}
+.curtain-in b{font-family:var(--block);font-weight:900;font-size:clamp(24px,4.4vw,48px);letter-spacing:-.04em}
+.curtain-in i{display:block;width:80px;height:3px;background:var(--orange);margin:16px auto 0;
+  animation:barGrow .9s var(--ease-io) infinite}
+@keyframes barGrow{0%{transform:scaleX(0);transform-origin:0 50%}50%{transform:scaleX(1);transform-origin:0 50%}
+  51%{transform:scaleX(1);transform-origin:100% 50%}100%{transform:scaleX(0);transform-origin:100% 50%}}
+
+/* ============ 响应式 ============ */
+@media (max-width:1180px){
+  .nav-links{display:none}
+  .hero-in{grid-template-columns:1fr}
+  .hero-panel{max-width:420px}
+  .sec-head{grid-template-columns:auto minmax(0,1fr)}
+  .sec-head p{grid-column:2}
+}
+@media (max-width:900px){
+  .modes{grid-template-columns:1fr 1fr}
+  .mode,.mode:nth-child(4),.mode:nth-child(5){grid-column:span 1;min-height:0}
+  .mapbox{grid-template-columns:1fr}
+  .map-art{border-right:0;border-bottom:1px solid var(--line)}
+  .map-tabs{flex-direction:row;overflow-x:auto}
+  .map-tab{border-bottom:0;border-right:1px solid var(--line);border-left:0;white-space:nowrap;padding:10px 12px;grid-template-columns:auto}
+  .map-tab .e{display:none}
+  .map-facts{grid-template-columns:1fr 1fr;display:grid;gap:0 14px}
+  .specset.on{grid-template-columns:1fr}
+  .hero-band{grid-template-columns:1fr}
+  .hero-stats{border-left:0;border-top:1px solid var(--line-strong)}
+  .sheet-grid{grid-template-columns:1fr}
+  .art-slot{order:-1;aspect-ratio:1/.66}
+  .cta-in{grid-template-columns:1fr}
+  .cta-actions{justify-content:flex-start}
+}
+@media (max-width:560px){
+  .hero-title{font-size:clamp(52px,15vw,84px)}
+  .modes{grid-template-columns:1fr}
+  .hero-cta .btn{flex:1}
+  .hero-en{letter-spacing:.2em}
+  .map-facts{grid-template-columns:1fr}
+  .sheet-specs{grid-template-columns:1fr 1fr}
+  .sheet-specs div:nth-child(2){border-right:0}
+  .sheet-specs div:nth-child(1),.sheet-specs div:nth-child(2){border-bottom:1px solid var(--line)}
+  .btn{height:48px;padding:0 18px;font-size:12.5px}
+  #wallSwitch{right:8px;bottom:8px;font-size:8.5px;padding:6px 8px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  html.js{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important}
+  html.js .rv,html.js .map-facts .f,html.js .hero-title span{opacity:1!important;transform:none!important}
+  #wall .shot{animation:none!important}
+}
 </style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
 
-<div id="bgFx" aria-hidden="true">
-  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div><div class="blob b4"></div>
-  <canvas id="pcv"></canvas>
+<svg class="sprite" aria-hidden="true" focusable="false"><defs>
+  <symbol id="i-jet" viewBox="0 0 64 64">
+    <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z"/>
+    <path d="M31 17 C31.8 20 32.2 22.6 32.4 25 L30.2 25 C30.4 22.6 30.8 20 31 17 Z" fill="#9FB4DE" stroke="none"/>
+    <g fill="none" stroke="#8FA6CE" stroke-opacity=".55" stroke-width=".5" stroke-linecap="round">
+      <path d="M32 26 L36.5 37.6"/><path d="M32 26 L27.5 37.6"/><path d="M32 38 L32 47"/>
+      <path d="M28.6 44.4 L35.4 44.4"/><path d="M38.5 40.5 L46 44.6"/><path d="M25.5 40.5 L18 44.6"/>
+    </g>
+  </symbol>
+  <symbol id="i-heli" viewBox="0 0 140 78">
+    <g fill="none" stroke="#1B2740" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M22 13H116" stroke-width="2.4"/><path d="M68 13V27" stroke-width="1.8"/>
+      <path d="M40 43 C40 32 48 27 60 27 L92 27 C104 27 108 32 108 38 L108 46 L104 47 L104 53 L44 53 C40 50 40 47 40 43 Z" fill="#FFFFFF"/>
+      <path d="M42 42 C42 33 49 29 58 29 L70 29 L70 52 L46 52 C43 50 42 46 42 42 Z" fill="#D6DEF0"/>
+      <path d="M108 34 L136 31 L136 39 L108 41 Z" fill="#FFFFFF"/>
+      <path d="M126 31 L138 21 L134 30"/><path d="M120 40 L124 53" stroke-width="1.6"/>
+      <path d="M60 53V62M96 53V62M50 62H104" stroke-width="2.4"/>
+      <path d="M78 27V13" stroke-width="1.4"/><circle cx="68" cy="20" r="2.2" fill="#1B2740" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="i-aa" viewBox="0 0 130 72">
+    <g fill="none" stroke="#1B2740" stroke-width="2" stroke-linejoin="round">
+      <path d="M6 52 L14 38 H96 L112 46 V52 Z" fill="#FFFFFF"/>
+      <circle cx="22" cy="56" r="6" fill="#FFFFFF"/><circle cx="46" cy="56" r="6" fill="#FFFFFF"/>
+      <circle cx="70" cy="56" r="6" fill="#FFFFFF"/><circle cx="94" cy="56" r="6" fill="#FFFFFF"/>
+      <path d="M40 38 L46 24 H90 L96 38 Z" fill="#FFFFFF"/>
+      <path d="M64 26 L96 8M70 28 L102 12" stroke-width="1.8"/>
+      <rect x="52" y="30" width="14" height="8" fill="#D6DEF0"/>
+    </g>
+  </symbol>
+  <symbol id="i-tank" viewBox="0 0 130 72">
+    <g fill="none" stroke="#1B2740" stroke-width="2" stroke-linejoin="round">
+      <rect x="8" y="44" width="110" height="20" rx="10" fill="#FFFFFF"/>
+      <circle cx="24" cy="54" r="5" fill="#D6DEF0"/><circle cx="46" cy="54" r="5" fill="#D6DEF0"/>
+      <circle cx="68" cy="54" r="5" fill="#D6DEF0"/><circle cx="90" cy="54" r="5" fill="#D6DEF0"/>
+      <circle cx="108" cy="54" r="5" fill="#D6DEF0"/>
+      <path d="M18 44 L28 28 H92 L102 44 Z" fill="#FFFFFF"/>
+      <path d="M44 28 L52 16 H86 L94 28 Z" fill="#FFFFFF"/>
+      <path d="M94 20 H126" stroke-width="3"/><path d="M110 17 V23" stroke-width="2"/>
+      <rect x="56" y="19" width="10" height="6" fill="#D6DEF0"/>
+    </g>
+  </symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16">
+    <path d="M3.4 12.6 12.6 3.4M5 3.4h7.6V11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="square"/>
+  </symbol>
+  <pattern id="pGrid" width="44" height="44" patternUnits="userSpaceOnUse">
+    <path d="M44 0H0V44" fill="none" stroke="rgba(11,27,63,.10)" stroke-width="1"/>
+  </pattern>
+</defs></svg>
+
+<div id="wall" aria-hidden="true">
+  <div class="fill" id="wallFill"></div>
+  <div class="shot" id="wallShot"></div>
+  <div class="wash"></div>
+  <div class="grid"></div>
+</div>
+<div id="wallSwitch" role="button" tabindex="0" aria-label="换一张背景">
+  <i></i><span id="wallLabel">BG 01 / 04</span>
 </div>
 
-<div id="page">
+<div class="prog" id="prog" aria-hidden="true"></div>
 
-<!-- ============ HERO ============ -->
+<header class="nav" id="nav">
+  <a class="brand" href="/" aria-label="苍穹对决 Sky Duel 首页">
+    <span class="mk"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.2 6.6 19.4 12 13.2 17.4v-3.3l-4.3-2.1 4.3-2.1z" fill="currentColor"/></svg></span>
+    <span class="txt"><b>SKY DUEL</b><i>苍穹对决</i></span>
+  </a>
+  <nav class="nav-links" aria-label="页面导航">
+    <a href="#modes" data-spy="modes">Modes<span class="cn">玩法</span></a>
+    <a href="#maps" data-spy="maps">Maps<span class="cn">战场</span></a>
+    <a href="#guide" data-spy="guide">Manual<span class="cn">手册</span></a>
+    <a href="#tech" data-spy="tech">Devlog<span class="cn">专栏</span></a>
+  </nav>
+  <a class="btn btn-sm js-enter" href="/play/" style="margin-left:auto">进入战场</a>
+</header>
+
 <section class="hero">
-  <svg class="heroScene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs>
-      <linearGradient id="hsSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#5ea7ee"/><stop offset=".34" stop-color="#9ccdf5"/>
-        <stop offset=".62" stop-color="#d3e9fb"/><stop offset=".86" stop-color="#ffe6cf"/></linearGradient>
-      <linearGradient id="hsSea" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#5fb0e0"/><stop offset="1" stop-color="#1e5f9e"/></linearGradient>
-      <radialGradient id="hsSun" cx=".5" cy=".5" r=".5">
-        <stop offset="0" stop-color="#fff7dd"/><stop offset=".4" stop-color="#ffe3ae"/>
-        <stop offset="1" stop-color="#ffe3ae" stop-opacity="0"/></radialGradient>
-      <linearGradient id="hsJet" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#0f2f6b"/><stop offset="1" stop-color="#2a6cf0"/></linearGradient>
-    </defs>
-    <rect width="1600" height="900" fill="url(#hsSky)"/>
-    <circle class="sunGlow" cx="1190" cy="580" r="290" fill="url(#hsSun)"/>
-    <circle cx="1190" cy="580" r="74" fill="#fff8e3"/>
-    <polygon class="sunGlow" points="1190,580 640,900 1010,900" fill="#ffe9bd" opacity=".5"/>
-    <polygon class="sunGlow" points="1190,580 1070,900 1330,900" fill="#ffe9bd" opacity=".4" style="animation-delay:-2.5s"/>
-    <g class="cloud c1" fill="#ffffff" opacity=".9"><ellipse cx="320" cy="170" rx="160" ry="34"/><ellipse cx="420" cy="146" rx="104" ry="26"/></g>
-    <g class="cloud c2" fill="#ffffff" opacity=".72"><ellipse cx="880" cy="286" rx="190" ry="36"/><ellipse cx="990" cy="266" rx="110" ry="26"/></g>
-    <g class="cloud c3" fill="#ffffff" opacity=".82"><ellipse cx="1360" cy="180" rx="170" ry="30"/><ellipse cx="1460" cy="162" rx="90" ry="22"/></g>
-    <g class="cloud c1" fill="#ffffff" opacity=".5"><ellipse cx="620" cy="470" rx="220" ry="28"/><ellipse cx="760" cy="452" rx="120" ry="20"/></g>
-    <g stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" opacity=".75" fill="none">
-      <path class="trail" d="M60 330 H 320"/><path class="trail" d="M0 424 H 250" style="animation-delay:-.6s"/>
-      <path class="trail" d="M170 246 H 355" style="animation-delay:-1.1s"/></g>
-    <g class="jetG" transform="translate(330,300) scale(2.8) rotate(-8)">
-      <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z" fill="url(#hsJet)" stroke="#cfe8ff" stroke-width="1.2"/></g>
-    <g class="jetG j2" transform="translate(250,396) scale(1.8) rotate(-8)">
-      <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z" fill="url(#hsJet)" stroke="#cfe8ff" stroke-width="1.2"/></g>
-    <g class="jetG j3" transform="translate(372,212) scale(1.8) rotate(-8)">
-      <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z" fill="url(#hsJet)" stroke="#cfe8ff" stroke-width="1.2"/></g>
-    <rect y="780" width="1600" height="120" fill="url(#hsSea)"/>
-    <g stroke="#bfe3ff" opacity=".35" stroke-linecap="round" stroke-width="3">
-      <path d="M150 816 h120"/><path d="M470 842 h150"/><path d="M820 812 h90"/><path d="M1180 846 h130"/></g>
-    <g fill="#2c5081" opacity=".94">
-      <rect x="56" y="640" width="56" height="140"/><rect x="79" y="598" width="10" height="42"/>
-      <rect x="132" y="682" width="46" height="98"/><rect x="192" y="616" width="62" height="164"/>
-      <rect x="218" y="580" width="10" height="36"/><rect x="268" y="702" width="42" height="78"/>
-      <rect x="322" y="652" width="54" height="128"/><rect x="344" y="622" width="9" height="30"/></g>
-    <g fill="#9fd0f2" opacity=".55">
-      <rect x="66" y="664" width="8" height="5"/><rect x="84" y="664" width="8" height="5"/>
-      <rect x="202" y="640" width="9" height="5"/><rect x="222" y="658" width="9" height="5"/>
-      <rect x="332" y="676" width="9" height="5"/><rect x="352" y="694" width="9" height="5"/></g>
-    <ellipse cx="1285" cy="784" rx="240" ry="24" fill="#164a6e" opacity=".8"/>
-    <path d="M1060 780 L1160 650 L1230 722 L1310 636 L1408 780 Z" fill="#3e5c49"/>
-    <path d="M1310 636 L1352 700 L1470 780 L1408 780 Z" fill="#345041"/>
-    <path d="M1160 650 L1180 678 L1130 780 L1060 780 Z" fill="#4a6b53"/>
-    <g fill="#16281f"><rect x="1298" y="618" width="26" height="18" rx="4"/>
-      <g transform="rotate(-30 1311 618)"><rect x="1300" y="606" width="5" height="30" rx="2"/><rect x="1312" y="606" width="5" height="30" rx="2"/></g></g>
-    <path class="gunTrk" d="M1296 612 L1170 560" stroke="#ffe9a8" stroke-width="2.4" fill="none" opacity=".7"/>
-    <path class="gunTrk" d="M1306 608 L1210 536" stroke="#ffe9a8" stroke-width="2.4" fill="none" opacity=".55" style="animation-delay:-.3s"/>
-    <g stroke="#28527f" stroke-width="3" fill="none" stroke-linecap="round" opacity=".55">
-      <path d="M470 232 q10 -9 20 0 q10 -9 20 0"/><path d="M560 262 q8 -7 16 0 q8 -7 16 0"/></g>
-  </svg>
-  <div class="heroBox" id="heroCopy">
-    <div class="heroCn">苍 穹 对 决</div>
-    <h1 class="heroTitle" id="heroTitle" aria-label="SKY DUEL"><span class="caret"></span></h1>
-    <div class="heroSub">免费 3D 战场 · 飞机 / 防空车 / 小鸟直升机 / 主战坦克 · 浏览器即战</div>
-    <div class="heroBtns"><a class="startBtn" id="btnStartGame" href="/play/">开始游戏</a></div>
-    <div class="heroGuideRow"><a class="heroGuide" href="#guide">游戏指南 · 操控 / 规则 / 联机</a></div>
+  <div class="wrap hero-in">
+    <div class="hero-l">
+      <div class="eyebrow"><span class="idx">01</span><span class="bar"></span><span>Combat Flight Simulator</span></div>
+      <h1 class="hero-title block" id="heroTitle">苍穹对决</h1>
+      <div class="hero-en">
+        <b>SKY DUEL</b><span class="bar"></span><span>Aerial Combat</span>
+        <span class="tagx">Free · No Install</span>
+      </div>
+      <p class="hero-lead">
+        五种载具共用一套弹道与装甲。<b>880 m/s</b> 的机炮打穿机身，
+        木屋会塌，村落会烧。不用下载，不用登录。
+      </p>
+      <div class="hero-cta">
+        <a class="btn js-enter" href="/play/">进入战场
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="#i-arrow"/></svg>
+        </a>
+        <a class="btn btn-ghost" href="#guide">操作手册</a>
+      </div>
+    </div>
+
+    <aside class="hero-panel glass cut">
+      <div class="eyebrow"><span class="bar"></span><span>Fleet</span></div>
+      <div class="big"><b class="num" data-num="5">5</b><small>Vehicles</small></div>
+      <div class="sub">飞机 · 直升机 · 防空车 · 坦克</div>
+      <dl class="hero-rows">
+        <div class="r"><dt>Squad</dt><dd>1v1 / 3v3 / 5v5</dd></div>
+        <div class="r"><dt>Authority</dt><dd>20 Hz</dd></div>
+        <div class="r"><dt>Rule</dt><dd>歼灭 五局三胜 / 死斗</dd></div>
+        <div class="r"><dt>Ping</dt><dd>150 ms 上限</dd></div>
+      </dl>
+      <a class="btn js-enter" href="/play/">立即开战
+        <svg viewBox="0 0 16 16" fill="none"><use href="#i-arrow"/></svg>
+      </a>
+    </aside>
+  </div>
+
+  <div class="hero-band">
+    <div class="hero-shot">
+      <svg viewBox="0 0 1100 380" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="hSky" x1="0" y1="0" x2=".2" y2="1">
+            <stop offset="0" stop-color="#9FBBE0"/><stop offset=".5" stop-color="#C6D8F0"/><stop offset="1" stop-color="#E9E4E6"/>
+          </linearGradient>
+          <radialGradient id="hSun" cx=".5" cy=".5" r=".5">
+            <stop offset="0" stop-color="#FFB877" stop-opacity=".9"/><stop offset="1" stop-color="#FFB877" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="jSh" x="-40%" y="-40%" width="180%" height="180%">
+            <feDropShadow dx="0" dy="12" stdDeviation="12" flood-color="#0B1B3F" flood-opacity=".45"/>
+          </filter>
+        </defs>
+        <rect width="1100" height="380" fill="url(#hSky)"/>
+        <circle cx="640" cy="290" r="240" fill="url(#hSun)"/>
+        <g fill="#FFFFFF" opacity=".55">
+          <rect x="-20" y="70" width="420" height="6" rx="3"/><rect x="30" y="86" width="240" height="3" rx="1.5"/>
+          <rect x="560" y="52" width="520" height="7" rx="3.5"/><rect x="760" y="72" width="260" height="3" rx="1.5"/>
+          <rect x="120" y="140" width="520" height="4" rx="2"/>
+        </g>
+        <g stroke="#FFFFFF" stroke-opacity=".22" stroke-width="1">
+          <path d="M0 96H1100M0 196H1100M0 296H1100"/><path d="M220 0V380M440 0V380M660 0V380M880 0V380"/>
+        </g>
+        <g fill="none" stroke="#FFFFFF" stroke-opacity=".6">
+          <circle cx="640" cy="205" r="96" stroke-width="1.6" stroke-dasharray="2 10"/>
+          <circle cx="640" cy="205" r="166" stroke-width="1.2" stroke-dasharray="2 16" opacity=".6"/>
+        </g>
+        <path d="M612 232 C 500 268 380 296 240 326" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round" opacity=".34"/>
+        <path d="M612 232 C 500 268 380 296 240 326" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity=".75"/>
+        <g opacity=".7">
+          <g transform="translate(420,268) scale(1.35) rotate(-26) translate(-32,-32)">
+            <use href="#i-jet" width="64" height="64" fill="#33445F" stroke="#FFFFFF" stroke-width=".3"/>
+          </g>
+        </g>
+        <g data-par="-90" data-par-x="120" filter="url(#jSh)">
+          <g transform="translate(640,205) scale(4.1) rotate(-26) translate(-32,-32)">
+            <use href="#i-jet" width="64" height="64" fill="#0B1B3F" stroke="#FFFFFF" stroke-width=".1"/>
+          </g>
+        </g>
+        <g font-family="Consolas,monospace" font-size="10" letter-spacing="2" fill="rgba(11,27,63,.55)">
+          <text x="690" y="150">GUN 880 M/S</text>
+          <path d="M684 156 L660 180" stroke="rgba(11,27,63,.4)" stroke-width="1"/>
+          <text x="60" y="352">ALT 1200 M · SPD 340 KM/H</text>
+        </g>
+      </svg>
+      <div class="cap"><i></i>Fig.01 — 机炮近战</div>
+    </div>
+
+    <div class="hero-stats">
+      <div class="hstat"><div class="k">Battlefields</div><div class="v"><span class="num" data-num="5">5</span><small>张地图</small></div></div>
+      <div class="hstat"><div class="k">Vehicles</div><div class="v"><span class="num" data-num="5">5</span><small>种载具</small></div></div>
+      <div class="hstat"><div class="k">Squad</div><div class="v"><span class="num" data-num="5">5</span><small>v5</small></div></div>
+      <div class="hstat"><div class="k">Snapshot</div><div class="v"><span class="num" data-num="20">20</span><small>Hz</small></div></div>
+    </div>
   </div>
 </section>
 
-<div class="quickbar glass">
-  <div class="qb"><b>5</b><span>作战地图</span></div>
-  <div class="qb"><b>5</b><span>玩法模式</span></div>
-  <div class="qb"><b>5v5</b><span>最大团战</span></div>
-  <div class="qb"><b>100%</b><span>免费无广告</span></div>
+<div class="marq" aria-hidden="true">
+  <div class="marq-track" id="marquee">
+    <span>880 M/S 机炮<i></i></span><span>5 张作战地图<i></i></span><span>1V1 · 3V3 · 5V5<i></i></span>
+    <span>20HZ 权威快照<i></i></span><span>装甲分部位结算<i></i></span><span>WebRTC 点对点<i></i></span>
+  </div>
 </div>
 
-<!-- ============ 01 空战对决 ============ -->
-<section class="lsec">
-  <div class="lsecHead reveal"><div class="lsecNo">— 01 · DOGFIGHT</div>
-    <h2 class="lsecTitle">空战对决</h2>
-    <div class="lsecDesc">视角领先操控 · 机炮狗斗 · 五局三胜</div></div>
-  <div class="showVisual reveal d1">
-    <svg class="bigJet" data-px="52" viewBox="0 0 900 320" role="img" aria-label="战斗机">
-      <defs>
-        <linearGradient id="gjBody" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#0f2f6b"/><stop offset=".55" stop-color="#2563eb"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
-        <linearGradient id="gjWing" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#1d4ed8"/><stop offset="1" stop-color="#7cbdf7"/></linearGradient>
-      </defs>
-      <g stroke="#9cd0ff" stroke-width="8" stroke-linecap="round" opacity=".45">
-        <path class="trail" d="M30 150 H 300"/><path class="trail" d="M10 200 H 240" style="animation-delay:-.5s"/>
-        <path class="trail" d="M50 108 H 260" style="animation-delay:-1s"/></g>
-      <g class="burn"><path d="M318 138 L232 120 L318 158 Z" fill="#7dd3fc" opacity=".85"/>
-        <path d="M318 176 L252 196 L318 196 Z" fill="#a5e4ff" opacity=".6"/></g>
-      <g class="jetFly"><g transform="translate(320,60) scale(6.4)">
-        <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z" fill="url(#gjBody)" stroke="#dbeefe" stroke-width="1.1"/>
-        <path d="M32 9 C33.4 15 34.4 20 35 25 L29 25 C29.6 20 30.6 15 32 9 Z" fill="url(#gjWing)" opacity=".9"/>
-        <ellipse cx="32" cy="21" rx="4.2" ry="7.5" fill="#bfe3ff" opacity=".8"/>
-        <path d="M36 27 L51 38.6 L51 41.8 L36 35.6 Z" fill="url(#gjWing)" opacity=".95"/>
-        <path d="M28 27 L13 38.6 L13 41.8 L28 35.6 Z" fill="url(#gjWing)" opacity=".8"/>
-        <circle cx="32" cy="42" r="1.6" fill="#ffe08a"/></g></g>
-    </svg>
-  </div>
-  <div class="featGrid">
-    <div class="featCard glass liftable reveal"><h3><i></i>视角领先操控</h3>
-      <p>鼠标控制视角，飞机以<b>最大转向速率</b>追随；小准星是视角方向、大准星是机头方向，两圈重合即完全跟随。不做 1:1 甩尾，缠斗靠抢角度。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>命中部位</h3>
-      <p>机身每处都有<b>装甲厚度</b>：打不穿就是零伤害。打穿<b>驾驶舱</b>飞行员阵亡，飞机会<b>失控坠毁</b>（撞地才爆炸）、<b>发动机</b>失去动力、<b>机翼</b>机动下降——断两翼直接空中解体。界面只报部位名。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>机炮与弹夹</h3>
-      <p>机炮初速 <b>880 m/s</b>，子弹受重力与空气阻力影响、伤害按<b>绝对弹速平方</b>结算：<b>飞得越快，子弹越疼</b>（巡航约 1.23×、满速约 1.51×），倒飞开火反而更弱。1 号机炮 <b>100 发弹夹、备弹无限</b>，打空后 <b>5 秒</b>自动换弹。</p></div>
-    <div class="featCard glass liftable reveal"><h3><i></i>回合与碰撞</h3>
-      <p>默认<b>五局三胜</b>：每局一命、先拿 3 分。撞地撞海即毁；两架飞机相撞不分敌我，判<b>双方同归于尽（平局不计分）</b>。房主可改死斗：无限复活、先到目标击杀。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>敌我识别</h3>
-      <p>我方蓝色、敌方红色菱形标记，屏幕内外全程显示距离；3v3 / 5v5 机体上方还有队伍颜色光柱。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>观战、语音与战绩</h3>
-      <p>阵亡后自动观战：<kbd>左键</kbd>切换目标、滚轮缩放。按 <kbd>F</kbd> 随时查看实时战绩。联机支持语音：<kbd>T</kbd> 开麦、<kbd>Y</kbd> 收听、<kbd>M</kbd> 静音。</p></div>
-  </div>
-</section>
-
-<!-- ============ 02 防空车突袭 ============ -->
-<section class="lsec">
-  <div class="lsecHead reveal"><div class="lsecNo">— 02 · AA ASSAULT</div>
-    <h2 class="lsecTitle">防空车突袭</h2>
-    <div class="lsecDesc">地面拦截 vs 低空突防 · 非对称对抗</div></div>
-  <div class="showVisual reveal d1">
-    <svg class="bigGun" data-px="-52" viewBox="0 0 900 380" role="img" aria-label="防空车">
-      <defs>
-        <linearGradient id="ggHull" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#5a7361"/><stop offset="1" stop-color="#2f4536"/></linearGradient>
-        <linearGradient id="ggTur" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#6d8a74"/><stop offset="1" stop-color="#3a5542"/></linearGradient>
-      </defs>
-      <path class="muzzle" d="M660 150 L860 44" stroke="#ffd27a" stroke-width="4" fill="none" opacity=".85"/>
-      <path class="muzzle" d="M660 176 L872 108" stroke="#ffd27a" stroke-width="4" fill="none" opacity=".6" style="animation-delay:-.2s"/>
-      <g class="turretG">
-        <rect x="560" y="212" width="120" height="52" rx="14" fill="url(#ggTur)" stroke="#c9e4cf" stroke-width="2"/>
-        <rect x="648" y="128" width="14" height="96" rx="6" fill="#445e4b" stroke="#c9e4cf" stroke-width="2" transform="rotate(-21 655 176)"/>
-        <rect x="672" y="128" width="14" height="96" rx="6" fill="#445e4b" stroke="#c9e4cf" stroke-width="2" transform="rotate(-21 679 176)"/>
-        <rect x="642" y="122" width="22" height="12" rx="4" fill="#6d8a74" transform="rotate(-21 653 128)"/>
-        <circle cx="588" cy="238" r="9" fill="#22352a"/>
-        <rect x="576" y="256" width="46" height="20" rx="6" fill="#22352a"/>
-        <rect x="576" y="256" width="10" height="20" rx="3" fill="#ffd27a"/></g>
-      <rect x="440" y="268" width="300" height="56" rx="16" fill="url(#ggHull)" stroke="#c9e4cf" stroke-width="2"/>
-      <rect x="452" y="324" width="276" height="30" rx="15" fill="#1c2b21"/>
-      <g fill="#39543f"><circle cx="490" cy="339" r="11"/><circle cx="540" cy="339" r="11"/><circle cx="590" cy="339" r="11"/>
-        <circle cx="640" cy="339" r="11"/><circle cx="690" cy="339" r="11"/></g>
-      <g><rect x="470" y="238" width="52" height="26" rx="6" fill="#8a6f3d" stroke="#ffe08a" stroke-width="2"/>
-        <path d="M470 251 h52" stroke="#ffe08a" stroke-width="2"/>
-        <circle cx="483" cy="251" r="4" fill="#ffd27a"/><circle cx="510" cy="251" r="4" fill="#ffd27a"/></g>
-      <ellipse cx="590" cy="366" rx="260" ry="14" fill="#1e3a5f" opacity=".2"/>
-    </svg>
-  </div>
-  <div class="featGrid">
-    <div class="featCard glass liftable reveal"><h3><i></i>双管高射机枪</h3>
-      <p>低伤害、高射速、带散布的弹幕武器：<b>300 发弹夹、备弹无限</b>，打空 5 秒换弹。不靠点射，用弹雨封住敌机航线——打的是提前量。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>命中部位</h3>
-      <p>车体 <b>150</b> 点装甲。打穿<b>弹药箱</b>直接殉爆（波及 16m 内的单位）、<b>炮塔</b>卡死不能瞄准开火——防空车最怕的不是掉血，是打不出炮。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>机炮-高爆子弹（飞机阵营）</h3>
-      <p>飞机阵营的 2 号武器是 <b>机炮-高爆子弹</b>：<b>30 发弹匣、备弹无限</b>，打空 5 秒换弹。<b>两段式伤害</b>——直接命中先吃子弹动能、再叠加一次爆炸；9.6m 内的车都会被波及，躲在机库后面也不安全。</p></div>
-    <div class="featCard glass liftable reveal"><h3><i></i>七个炮位</h3>
-      <p>防空车是占点打法：地图预设 <b>7 个炮位</b>，视野与射界各不相同。换位—诱敌—反打是基本功。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>炮塔俯仰</h3>
-      <p>鼠标控制炮塔旋转与俯仰，<kbd>W</kbd><kbd>S</kbd> 前后挪车、<kbd>A</kbd><kbd>D</kbd> 转向。俯仰角决定你能不能打到头顶掠过的目标。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>同归于尽</h3>
-      <p>飞机<b>撞上防空车即同归于尽</b>，不分敌我。最后 50m 拼的不是准头，是谁先沉不住气。</p></div>
-  </div>
-</section>
-
-
-<!-- ============ 03 直升机突袭 ============ -->
-<section class="lsec" id="heli">
-  <div class="lsecHead reveal"><div class="lsecNo">— 03 · HELI ASSAULT</div>
-    <h2 class="lsecTitle">直升机突袭</h2>
-    <div class="lsecDesc">MH-6 小鸟 · 低空悬停 · 机头枪镜与航空炸弹</div></div>
-
-  <div class="showVisual reveal d1">
-    <svg class="bigHeli" data-px="46" viewBox="0 0 900 380" role="img" aria-label="MH-6 小鸟直升机">
-      <defs>
-        <linearGradient id="ghBody" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#2a6cf0"/><stop offset=".55" stop-color="#1d4ed8"/><stop offset="1" stop-color="#123a75"/></linearGradient>
-        <linearGradient id="ghGlass" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#e8f7ff"/><stop offset=".55" stop-color="#a9dcff"/><stop offset="1" stop-color="#6bb6ea"/></linearGradient>
-        <linearGradient id="ghBoom" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="#1d4ed8"/><stop offset="1" stop-color="#215f9e"/></linearGradient>
-        <filter id="ghSh" x="-20%" y="-20%" width="140%" height="160%">
-          <feDropShadow dx="0" dy="16" stdDeviation="14" flood-color="#1d4ed8" flood-opacity=".28"/></filter>
-      </defs>
-      <ellipse cx="500" cy="336" rx="300" ry="18" fill="#1e3a5f" opacity=".16"/>
-      <g class="heliFloat" filter="url(#ghSh)">
-        <!-- 旋翼盘 -->
-        <ellipse cx="452" cy="108" rx="238" ry="12" fill="#2563eb" opacity=".10"/>
-        <!-- 主旋翼（侧视：5 叶投影，长短不一才有旋转感） -->
-        <g>
-          <path d="M452 110 L206 96 L208 103 L452 116 Z" fill="#173d77"/>
-          <path d="M452 110 L704 99 L705 106 L452 116 Z" fill="#173d77"/>
-          <path d="M452 108 L236 92 L238 97 L452 112 Z" fill="#215f9e" opacity=".85"/>
-          <path d="M452 108 L676 94 L677 99 L452 112 Z" fill="#215f9e" opacity=".85"/>
-          <path d="M452 112 L520 104 L522 108 L452 115 Z" fill="#2a6cf0" opacity=".9"/>
-          <circle cx="452" cy="112" r="7" fill="#0f2f6b"/>
-        </g>
-        <!-- 机身 -->
-        <path d="M252 210 C252 178 300 152 360 150 L468 150 C500 150 520 168 522 190 L522 240
-                 C522 256 505 263 480 263 L380 263 C320 263 252 246 252 210 Z" fill="url(#ghBody)" stroke="#cfe8ff" stroke-width="2"/>
-        <!-- 座舱玻璃 -->
-        <path d="M264 204 C264 179 306 160 360 158 L436 158 C460 158 476 170 478 190 L478 224
-                 C400 231 322 226 264 204 Z" fill="url(#ghGlass)" opacity=".92"/>
-        <path d="M366 159 L366 228" stroke="#1d4ed8" stroke-width="2.4" opacity=".55"/>
-        <path d="M264 204 C330 224 404 228 478 224" stroke="#1d4ed8" stroke-width="2.2" opacity=".45" fill="none"/>
-        <!-- 下颌窗 -->
-        <path d="M270 218 C300 236 340 244 378 246 L360 262 L318 262 C288 258 270 240 270 218 Z" fill="url(#ghGlass)" opacity=".7"/>
-        <!-- 尾梁 -->
-        <path d="M512 202 L706 180 L712 196 L520 220 Z" fill="url(#ghBoom)" stroke="#cfe8ff" stroke-width="1.6"/>
-        <!-- 队伍色细条 -->
-        <path d="M520 208 L704 188 L705 192 L521 212 Z" fill="#7dd3fc" opacity=".85"/>
-        <!-- 垂尾 + T 型平尾 -->
-        <path d="M696 186 L736 122 L756 126 L744 194 Z" fill="url(#ghBody)" stroke="#cfe8ff" stroke-width="1.8"/>
-        <path d="M716 128 L800 124 L800 134 L716 138 Z" fill="url(#ghBody)" stroke="#cfe8ff" stroke-width="1.6"/>
-        <path d="M736 122 L756 126 L750 136 L736 134 Z" fill="#7dd3fc"/>
-        <!-- 尾桨 -->
-        <g class="tailSpin"><path d="M746 162 L738 128 M746 162 L754 196" stroke="#173d77" stroke-width="7" stroke-linecap="round"/>
-          <circle cx="746" cy="162" r="5.5" fill="#0f2f6b"/></g>
-        <!-- 起落橇 -->
-        <path d="M286 300 L512 300" stroke="#16281f" stroke-width="8" stroke-linecap="round"/>
-        <path d="M286 300 C272 300 266 292 264 282" stroke="#16281f" stroke-width="8" stroke-linecap="round" fill="none"/>
-        <path d="M330 263 L330 300 M470 263 L470 300 M312 282 L470 282" stroke="#16281f" stroke-width="5.5"/>
-        <!-- 外挂长凳 -->
-        <rect x="404" y="262" width="66" height="9" rx="3" fill="#1b2b45"/>
-        <rect x="462" y="240" width="7" height="28" rx="2" fill="#1b2b45"/>
-        <!-- 发动机舱 / 排气 -->
-        <path d="M470 150 L500 150 C512 156 518 166 520 178 L520 196 L470 196 Z" fill="#123a75" opacity=".9"/>
-        <circle cx="512" cy="176" r="9" fill="#0f2f6b"/><circle cx="512" cy="176" r="4" fill="#334155"/>
-        <!-- 机枪吊舱 -->
-        <rect x="292" y="262" width="58" height="17" rx="7" fill="#16281f"/>
-        <path d="M296 273 L246 268" stroke="#16281f" stroke-width="7" stroke-linecap="round"/>
-        <circle cx="300" cy="270" r="10" fill="#16281f"/>
-        <!-- 桅杆 -->
-        <rect x="446" y="118" width="12" height="34" rx="3" fill="#16281f"/>
-        <!-- 细节：天线 / 灯 / 光电球 -->
-        <path d="M560 196 L556 176" stroke="#16281f" stroke-width="3"/>
-        <circle cx="300" cy="243" r="6.5" fill="#16281f"/>
-        <circle cx="290" cy="196" r="4" fill="#ff5b4a"/>
-        <circle cx="486" cy="154" r="4" fill="#2aff5a"/>
-      </g>
-      <g class="heliTrail" stroke="#9cd0ff" stroke-width="3" stroke-linecap="round" opacity=".5">
-        <path class="trail" d="M40 150 H 220"/><path class="trail" d="M10 196 H 180" style="animation-delay:-.5s"/>
-      </g>
-      <!-- 炸弹投落 + 落点环 -->
-      <g opacity=".9">
-        <path d="M330 300 L330 336" stroke="#ffd27a" stroke-width="2.5" stroke-dasharray="3 7" class="dash"/>
-        <circle cx="330" cy="342" r="26" fill="none" stroke="#ff8a5c" stroke-width="3" opacity=".85"/>
-        <circle cx="330" cy="342" r="12" fill="none" stroke="#ffd24a" stroke-width="2.5" opacity=".9"/>
-        <path d="M314 342 H346 M330 326 V358" stroke="#ffd24a" stroke-width="2" opacity=".9"/>
-      </g>
-    </svg>
-  </div>
-
-  <div class="featGrid">
-    <div class="featCard glass liftable reveal"><h3><i></i>机头枪镜</h3>
-      <p>按住<kbd>右键</kbd>切到<b>机头摄像头</b>：常规准星隐去，换成带分划的摄像机准星；连射时枪口火焰就在画面下缘。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>航空炸弹</h3>
-      <p>左右各一枚（<b>2 / 0</b>，没有备弹），点一次投一枚。炸弹<b>继承载机速度</b>走抛物线——飞得越快，落点越靠前；投完自动切回机枪。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>落点投影</h3>
-      <p>进入投弹视角后，地面显示 <b>20m 致死环 + 40m 爆炸环</b>，随速度实时前移，隔着建筑也能看到自己的落点。</p></div>
-    <div class="featCard glass liftable reveal"><h3><i></i>悬停与横移</h3>
-      <p><kbd>W</kbd><kbd>S</kbd> 前后、<kbd>A</kbd><kbd>D</kbd> 横移、<kbd>Q</kbd><kbd>E</kbd> 升降，松开即<b>悬停</b>；前飞自动低头、转弯压坡度。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>390km/h 低空突防</h3>
-      <p>极速 <b>108 m/s</b>，贴地掠过跑道与机库，钻防空车射界盲区。机身大、转向慢，吃一发火箭就得回机库。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>命中部位</h3>
-      <p>打中<b>驾驶舱 / 发动机 / 尾梁</b>会明确报出部位。机身大、转向慢，被防空车咬住时吃满一梭子就要掉半条命。</p></div>
-  </div>
-
-  <div class="ctrlGrid">
-    <div class="ctrlCard glass reveal">
-      <h3>🚁 直升机 · 飞行</h3>
-      <div class="ctrlRow"><span>视角 / 机枪指向</span><span>鼠标移动</span></div>
-      <div class="ctrlRow"><span>前进 / 后退</span><span><kbd>W</kbd> / <kbd>S</kbd></span></div>
-      <div class="ctrlRow"><span>左右横移</span><span><kbd>A</kbd> / <kbd>D</kbd></span></div>
-      <div class="ctrlRow"><span>上升 / 下降</span><span><kbd>Q</kbd> / <kbd>E</kbd></span></div>
-      <div class="ctrlRow"><span>悬停</span><span>松开 W / S</span></div>
-      <div class="ctrlRow"><span>机枪</span><span><kbd>左键</kbd></span></div>
+<section class="sec" id="modes">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-left" style="--i:0">01</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">五种载具，一套物理</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Five Vehicles · One Ballistics Model</div>
+      </div>
+      <p class="rv rv-right" style="--i:2">每个模式都是独立战场，但共用同一套弹道与部位伤害。<b>点开卡片</b>看详情。</p>
     </div>
-    <div class="ctrlCard glass reveal d1">
-      <h3>🎯 直升机 · 武器</h3>
-      <div class="ctrlRow"><span>机头枪镜</span><span><kbd>右键</kbd> 按住</span></div>
-      <div class="ctrlRow"><span>切换炸弹</span><span><kbd>2</kbd>（<kbd>1</kbd> 切回机枪）</span></div>
-      <div class="ctrlRow"><span>投弹</span><span><kbd>左键</kbd> · 一次一枚</span></div>
-      <div class="ctrlRow"><span>投弹视角</span><span>切到炸弹自动进入</span></div>
-      <div class="ctrlRow"><span>落点投影</span><span>20m 致死环 / 40m 爆炸环</span></div>
-      <div class="ctrlRow"><span>炸弹会不会被打爆</span><span>不会 · 只认落地 / 实碰</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d2">
-      <h3>🛡 防空车 · 反制</h3>
-      <div class="ctrlRow"><span>炮塔</span><span>鼠标控制旋转 / 俯仰</span></div>
-      <div class="ctrlRow"><span>挪车 / 转向</span><span><kbd>W</kbd><kbd>S</kbd> / <kbd>A</kbd><kbd>D</kbd></span></div>
-      <div class="ctrlRow"><span>高射机枪</span><span><kbd>左键</kbd></span></div>
-      <div class="ctrlRow"><span>火箭炮</span><span><kbd>2</kbd> · 2/0（左右各 1）</span></div>
-      <div class="ctrlRow"><span>命中反馈</span><span>驾驶舱 / 发动机 / 尾梁（只报部位）</span></div>
-      <div class="ctrlRow"><span>危险动作</span><span>贴脸对射 · 撞机同归于尽</span></div>
+
+    <div class="modes">
+      <button class="mode rv rv-zoom" style="--i:0" data-mode="air">
+        <span class="mode-top"><span class="no">01</span><span class="en">Dogfight</span></span>
+        <span class="m-art">
+          <svg viewBox="0 0 200 110" aria-hidden="true">
+            <circle cx="100" cy="55" r="38" fill="none" stroke="rgba(46,132,230,.22)" stroke-dasharray="2 7"/>
+            <g transform="translate(100,55) scale(1.25) rotate(90) translate(-32,-32)">
+              <use href="#i-jet" width="64" height="64" fill="#14335F" stroke="#0B1B3F" stroke-width=".5"/>
+            </g>
+          </svg>
+        </span>
+        <span class="m-name">空战对决<i>Air</i></span>
+        <span class="m-spec"><span>880 m/s</span><span>100 发</span><span>五局三胜</span></span>
+      </button>
+
+      <button class="mode rv rv-zoom" style="--i:1" data-mode="aavs">
+        <span class="mode-top"><span class="no">02</span><span class="en">AA Assault</span></span>
+        <span class="m-art">
+          <svg viewBox="0 0 200 110" aria-hidden="true">
+            <g transform="translate(34,36) scale(1.02)" class="olid"><use href="#i-aa" width="130" height="72"/></g>
+            <g stroke="#FF6A1A" stroke-width="1.6" stroke-dasharray="3 6"><path d="M140 24 L182 8"/><path d="M146 38 L188 26"/></g>
+          </svg>
+        </span>
+        <span class="m-name">防空车突袭<i>AA</i></span>
+        <span class="m-spec"><span>300 发</span><span>18 发/s</span><span>7 炮位</span></span>
+      </button>
+
+      <button class="mode rv rv-zoom" style="--i:2" data-mode="heli">
+        <span class="mode-top"><span class="no">03</span><span class="en">Heli Assault</span></span>
+        <span class="m-art">
+          <svg viewBox="0 0 200 110" aria-hidden="true">
+            <g transform="translate(28,30) scale(1.0)" class="olid"><use href="#i-heli" width="140" height="78"/></g>
+            <circle cx="86" cy="100" r="7" fill="none" stroke="#FF6A1A" stroke-width="1.6"/>
+          </svg>
+        </span>
+        <span class="m-name">直升机突袭<i>MH-6</i></span>
+        <span class="m-spec"><span>108 m/s</span><span>2 枚炸弹</span><span>20m 致死</span></span>
+      </button>
+
+      <button class="mode rv rv-zoom" style="--i:3" data-mode="heli2">
+        <span class="mode-top"><span class="no">04</span><span class="en">Heli Duel</span></span>
+        <span class="m-art">
+          <svg viewBox="0 0 200 110" aria-hidden="true">
+            <g transform="translate(14,26) scale(.78)" class="olid"><use href="#i-heli" width="140" height="78"/></g>
+            <g transform="translate(184,60) scale(-.78,.78)" class="olid"><use href="#i-heli" width="140" height="78"/></g>
+            <path d="M74 60 L108 52" stroke="#FF6A1A" stroke-width="1.6" stroke-dasharray="3 6"/>
+          </svg>
+        </span>
+        <span class="m-name">直升机对决<i>Heli</i></span>
+        <span class="m-spec"><span>24 发/s</span><span>8×6 霰弹</span><span>500m 对头</span></span>
+      </button>
+
+      <button class="mode rv rv-zoom" style="--i:4" data-mode="tank">
+        <span class="mode-top"><span class="no">05</span><span class="en">Tank Duel</span></span>
+        <span class="m-art">
+          <svg viewBox="0 0 200 110" aria-hidden="true">
+            <g transform="translate(34,34) scale(1.02)" class="olid"><use href="#i-tank" width="130" height="72"/></g>
+            <circle cx="176" cy="96" r="4" fill="#FF6A1A"/>
+          </svg>
+        </span>
+        <span class="m-name">坦克对决<i>Tank</i></span>
+        <span class="m-spec"><span>403 mm 穿深</span><span>3.6s 装填</span><span>25 木屋</span></span>
+      </button>
     </div>
   </div>
 </section>
 
-
-<!-- ============ 04 直升机对决 ============ -->
-<section class="lsec" id="heliduel">
-  <div class="lsecHead reveal"><div class="lsecNo">— 04 · HELI DUEL</div>
-    <h2 class="lsecTitle">直升机对决</h2>
-    <div class="lsecDesc">MH-6 对 MH-6 · 海上钻井平台 · 机炮与双管霰弹</div></div>
-
-  <div class="showVisual reveal d1">
-    <svg class="bigHeli" data-px="-46" viewBox="0 0 900 380" role="img" aria-label="两架直升机在海上钻井平台之间缠斗">
-      <defs>
-        <linearGradient id="hdSky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#2f6ea8"/><stop offset=".55" stop-color="#8fc4e4"/><stop offset="1" stop-color="#e8f3f8"/></linearGradient>
-        <linearGradient id="hdSea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#2f7fae"/><stop offset="1" stop-color="#123f6b"/></linearGradient>
-        <linearGradient id="hdBody" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#2a6cf0"/><stop offset=".55" stop-color="#1d4ed8"/><stop offset="1" stop-color="#123a75"/></linearGradient>
-        <linearGradient id="hdBody2" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#f59e0b"/><stop offset=".55" stop-color="#d97706"/><stop offset="1" stop-color="#92400e"/></linearGradient>
-      </defs>
-      <rect width="900" height="380" fill="url(#hdSky)"/>
-      <circle cx="742" cy="72" r="34" fill="#fff6dd"/><circle cx="742" cy="72" r="88" fill="#fff6dd" opacity=".22"/>
-      <g class="cloud c1" fill="#fff" opacity=".65"><ellipse cx="220" cy="74" rx="130" ry="20"/><ellipse cx="310" cy="58" rx="76" ry="14"/></g>
-      <g class="cloud c2" fill="#fff" opacity=".55"><ellipse cx="700" cy="132" rx="150" ry="18"/></g>
-      <!-- 海面 -->
-      <rect y="268" width="900" height="112" fill="url(#hdSea)"/>
-      <g stroke="#bfe3f5" stroke-width="3" opacity=".32">
-        <path d="M0 300 C120 292 220 308 340 300 C470 292 560 310 700 302 C810 296 860 304 900 300"/>
-        <path d="M0 342 C140 334 240 350 380 342 C520 334 620 352 760 344 C830 340 870 346 900 342"/>
-      </g>
-      <!-- 中央平台（可打炸） -->
-      <g>
-        <rect x="330" y="256" width="240" height="14" rx="4" fill="#5a6168"/>
-        <rect x="352" y="212" width="196" height="46" rx="5" fill="#7d848c" stroke="#3a4046" stroke-width="3"/>
-        <rect x="384" y="188" width="76" height="26" rx="3" fill="#6a7178" stroke="#3a4046" stroke-width="3"/>
-        <rect x="472" y="178" width="62" height="36" rx="3" fill="#8a5a3c" stroke="#4a3222" stroke-width="3"/>
-        <path d="M392 212 L392 292 M470 212 L470 292 M548 212 L548 292" stroke="#4a5259" stroke-width="7"/>
-        <path d="M480 178 L480 140 L494 140 L494 178 Z" fill="#b0563a"/>
-        <g fill="#c9a951"><rect x="366" y="192" width="20" height="16" rx="3"/><rect x="500" y="190" width="18" height="14" rx="3"/></g>
-        <!-- 甲板火 -->
-        <g class="rigFire" fill="#ffb347" opacity=".9">
-          <path d="M520 212 L532 186 L540 208 L552 178 L560 212 Z"/>
-          <path d="M534 212 L542 196 L550 212 Z" fill="#fff0b8"/></g>
-      </g>
-      <!-- 左侧蓝机 -->
-      <g transform="translate(168,196) scale(1.05)">
-        <ellipse cx="0" cy="0" rx="34" ry="15" fill="url(#hdBody)" stroke="#dbeefe" stroke-width="2"/>
-        <path d="M-26 -6 L-96 -14 L-96 -6 L-30 4 Z" fill="#1d4ed8"/>
-        <path d="M-96 -14 L-104 -26 L-96 -18 Z" fill="#1d4ed8"/>
-        <path d="M-6 -13 L-18 -34 L-2 -34 L8 -13 Z" fill="#123a75"/>
-        <circle cx="18" cy="-4" r="9" fill="#bfe3ff" opacity=".9"/>
-        <path d="M-40 -18 H 34" stroke="#e2f2ff" stroke-width="3" opacity=".55" class="rotor"/>
-        <path d="M-2 8 L-2 18 M-14 18 H 10" stroke="#22303f" stroke-width="3"/>
-        <rect x="24" y="2" width="16" height="6" rx="2" fill="#33425a"/>
-      </g>
-      <!-- 右侧橙机 -->
-      <g transform="translate(690,150) scale(-1.05,1.05)">
-        <ellipse cx="0" cy="0" rx="34" ry="15" fill="url(#hdBody2)" stroke="#ffe9c9" stroke-width="2"/>
-        <path d="M-26 -6 L-96 -14 L-96 -6 L-30 4 Z" fill="#d97706"/>
-        <path d="M-96 -14 L-104 -26 L-96 -18 Z" fill="#d97706"/>
-        <path d="M-6 -13 L-18 -34 L-2 -34 L8 -13 Z" fill="#92400e"/>
-        <circle cx="18" cy="-4" r="9" fill="#ffe3b8" opacity=".9"/>
-        <path d="M-40 -18 H 34" stroke="#fff0d8" stroke-width="3" opacity=".5" class="rotor"/>
-        <path d="M-2 8 L-2 18 M-14 18 H 10" stroke="#22303f" stroke-width="3"/>
-      </g>
-      <!-- 交叉火力 -->
-      <g stroke-linecap="round" fill="none">
-        <path class="hdTrace" d="M200 214 L 560 246" stroke="#ffe08a" stroke-width="3" opacity=".8"/>
-        <path class="hdTrace" d="M660 168 L 300 190" stroke="#ffd27a" stroke-width="3" opacity=".55" style="animation-delay:-.6s"/>
-      </g>
-      <g fill="#fff2c0"><circle cx="560" cy="246" r="5"/><circle cx="300" cy="190" r="4" opacity=".7"/></g>
-    </svg>
-  </div>
-
-  <div class="featGrid">
-    <div class="featCard glass liftable reveal"><h3><i></i>同型对等</h3>
-      <p>双方都是 MH-6：没有速度差、没有高度优势，只有<b>谁先占住平台之间的空隙</b>。低空缠斗里，先暴露机腹的人先掉血。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>双管霰弹</h3>
-      <p>2 号武器是机身两侧的双管吊舱：<b>一轮 8 颗弹丸</b>、初速 430 m/s、<b>30m 内一轮齐射能带走满血</b>。弹夹 <b>6 发</b>、打空换弹 5s。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>只能平射</h3>
-      <p>吊舱固定在机翼上、不能俯仰：霰弹永远沿机身水平方向飞出。想打高或打低，只能<b>压机身</b>——这是它和 1 号机炮最大的区别。</p></div>
-    <div class="featCard glass liftable reveal"><h3><i></i>机腹机炮</h3>
-      <p>1 号武器是机腹机炮：<b>约 24 发/秒</b>、弹道在 600m 处与准星重合、<b>100 发弹夹、备弹无限</b>（打空换弹 5 秒）。中距离全靠它磨血。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>会烧塌的平台</h3>
-      <p>五座钻井平台都能被机炮点着：甲板起火后<b>外缘每秒灼伤、核心直接击毁</b>，火柱有 30m 高——低空穿火等于自杀。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>500m 对头</h3>
-      <p>两队出生点相距 <b>500m</b> 对头：抬头就是对方的 IFF 菱形标记。距离感比空战更近，抢位比瞄准更重要。</p></div>
-  </div>
-
-  <div class="ctrlGrid">
-    <div class="ctrlCard glass reveal">
-      <h3>🚁 直升机对决 · 操控</h3>
-      <div class="ctrlRow"><span>机炮 / 霰弹</span><span><kbd>1</kbd> / <kbd>2</kbd> 切换 · 各带独立弹夹</span></div>
-      <div class="ctrlRow"><span>机炮</span><span><kbd>左键</kbd> · 100/∞ · 换弹 5s</span></div>
-      <div class="ctrlRow"><span>双管霰弹</span><span><kbd>左键</kbd> · 6/∞ · 换弹 5s</span></div>
-      <div class="ctrlRow"><span>机头枪镜</span><span><kbd>右键</kbd> 按住</span></div>
-      <div class="ctrlRow"><span>飞行</span><span><kbd>W</kbd><kbd>S</kbd> 前后 · <kbd>A</kbd><kbd>D</kbd> 横移 · <kbd>Q</kbd><kbd>E</kbd> 升降</span></div>
-      <div class="ctrlRow"><span>地图</span><span>海上钻井平台（五座 · 可打炸）</span></div>
+<section class="sec" id="maps">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-right" style="--i:0">02</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">五张战场，没有一张是平的</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Battlefields · Terrain Is Your Cover</div>
+      </div>
+      <p class="rv rv-left" style="--i:2">建筑是实心碰撞体，山挡弹道，木屋塌成瓦砾。</p>
     </div>
-    <div class="ctrlCard glass reveal d1">
-      <h3>🎯 对决 · 打法</h3>
-      <div class="ctrlRow"><span>中距</span><span>机炮点射，先手磨血</span></div>
-      <div class="ctrlRow"><span>近距</span><span>压机身 + 霰弹齐射（30m 内）</span></div>
-      <div class="ctrlRow"><span>换弹</span><span>5s 空窗：躲进平台背面</span></div>
-      <div class="ctrlRow"><span>禁区</span><span>火柱 / 火海外缘持续掉血</span></div>
-      <div class="ctrlRow"><span>命中反馈</span><span>驾驶舱 · 发动机 · 尾梁（只报部位）</span></div>
-      <div class="ctrlRow"><span>胜负</span><span>歼灭五局三胜 / 死斗</span></div>
-    </div>
-  </div>
-</section>
 
-<!-- ============ 05 坦克对决 ============ -->
-<section class="lsec" id="tank">
-  <div class="lsecHead reveal"><div class="lsecNo">— 05 · TANK DUEL</div>
-    <h2 class="lsecTitle">坦克对决</h2>
-    <div class="lsecDesc">单管 125mm 主炮 · 尾翼稳定脱壳穿甲弹 · 会开洞、会塌、会烧的乡村</div></div>
+    <div class="mapbox rv rv-up" style="--i:0">
+      <div class="map-art" id="mapArt">
+        <svg class="map-svg on" viewBox="0 0 1000 520" role="img" aria-label="太平洋海岛俯瞰图">
+          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
+          <rect width="1000" height="520" fill="url(#pGrid)"/>
+          <g fill="#FFFFFF" stroke="rgba(11,27,63,.32)" stroke-width="1.5">
+            <path d="M150 300 C150 250 190 210 250 210 C300 210 330 240 340 280 C352 330 320 380 260 384 C196 388 150 350 150 300 Z"/>
+            <path d="M430 360 C420 320 450 288 500 288 C548 288 580 316 582 356 C584 400 548 428 500 428 C452 428 438 400 430 360 Z"/>
+            <path d="M700 280 C700 240 740 214 792 216 C842 218 872 248 872 288 C872 330 838 356 790 354 C744 352 700 322 700 280 Z"/>
+          </g>
+          <g fill="none" stroke="rgba(11,27,63,.18)" stroke-width="1">
+            <ellipse cx="246" cy="296" rx="62" ry="48"/><ellipse cx="246" cy="296" rx="38" ry="29"/><ellipse cx="246" cy="296" rx="16" ry="12"/>
+          </g>
+          <path d="M246 280 l10 18 h-20 z" fill="rgba(11,27,63,.4)"/>
+          <g fill="none" stroke="#FF6A1A" stroke-width="1.6"><circle cx="500" cy="120" r="17"/><circle cx="500" cy="470" r="17"/></g>
+          <g fill="#FF6A1A"><circle cx="500" cy="120" r="4.5"/><circle cx="500" cy="470" r="4.5"/></g>
+          <path d="M500 140 L246 276" stroke="rgba(11,27,63,.34)" stroke-width="1" stroke-dasharray="5 6"/>
+          <text x="522" y="112">SPAWN A</text><text x="522" y="490">SPAWN B</text>
+          <text x="306" y="250">主峰 · 制高点</text><text x="132" y="474">SEA LEVEL 0</text>
+          <text x="852" y="332" text-anchor="end">NO STRUCTURES</text>
+        </svg>
 
-  <div class="showVisual reveal d1">
-    <svg class="bigTank" data-px="46" viewBox="0 0 900 380" role="img" aria-label="主战坦克在乡村作战">
-      <defs>
-        <linearGradient id="tkSky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#7fb4e0"/><stop offset=".55" stop-color="#cfe4ea"/><stop offset="1" stop-color="#f2e6c8"/></linearGradient>
-        <linearGradient id="tkGround" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#7f9550"/><stop offset="1" stop-color="#4e6435"/></linearGradient>
-        <linearGradient id="tkBody" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#4b6b4a"/><stop offset="1" stop-color="#2c3f2e"/></linearGradient>
-        <linearGradient id="tkRoof" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#8a5a33"/><stop offset="1" stop-color="#5c3d24"/></linearGradient>
-        <filter id="tkSh" x="-20%" y="-20%" width="150%" height="170%">
-          <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#25321f" flood-opacity=".35"/></filter>
-      </defs>
-      <rect width="900" height="380" fill="url(#tkSky)"/>
-      <circle cx="780" cy="70" r="34" fill="#fff6dd"/>
-      <circle cx="780" cy="70" r="86" fill="#fff6dd" opacity=".22"/>
-      <!-- 远处丘陵 -->
-      <path d="M0 268 C120 236 210 250 300 268 C400 288 470 260 560 264 C680 270 780 244 900 258 L900 380 L0 380 Z" fill="#8ca06a" opacity=".75"/>
-      <!-- 地面 -->
-      <path d="M0 292 C140 276 250 286 360 296 C480 306 600 284 720 290 C800 294 860 288 900 292 L900 380 L0 380 Z" fill="url(#tkGround)"/>
-      <!-- 土路 -->
-      <path d="M0 330 C160 318 300 336 460 330 C620 324 760 340 900 330 L900 344 C760 354 620 338 460 344 C300 350 160 332 0 344 Z" fill="#8a6b42" opacity=".7"/>
-      <!-- 麦田 -->
-      <g stroke="#d9b757" stroke-width="3" opacity=".85">
-        <path d="M360 300 v-22 M372 302 v-26 M384 300 v-20 M396 303 v-25 M408 301 v-21 M420 302 v-27"/>
-        <path d="M432 300 v-23 M444 302 v-19 M456 301 v-25 M468 303 v-21 M480 300 v-24"/>
-      </g>
-      <!-- 栅栏 -->
-      <g stroke="#7a5530" stroke-width="4">
-        <path d="M300 286 H 640 M300 300 H 640"/>
-        <path d="M310 278 v30 M360 278 v30 M410 278 v30 M460 278 v30 M510 278 v30 M560 278 v30 M610 278 v30"/>
-      </g>
-      <!-- 草垛 -->
-      <g>
-        <rect x="520" y="252" width="64" height="40" rx="14" fill="#c9a951"/>
-        <rect x="530" y="236" width="44" height="30" rx="12" fill="#d8b85e"/>
-        <path d="M524 262 h56 M524 276 h56" stroke="#a8873c" stroke-width="2" opacity=".7"/>
-      </g>
-      <!-- 木屋（右侧，正在被击穿） -->
-      <g>
-        <path d="M660 300 L660 236 L758 196 L860 236 L860 300 Z" fill="url(#tkRoof)" stroke="#3d2a1c" stroke-width="3"/>
-        <path d="M646 238 L758 186 L876 238 L860 246 L758 202 L660 246 Z" fill="#4a3222"/>
-        <g stroke="#6b4a2f" stroke-width="2" opacity=".6"><path d="M660 258 h200 M660 278 h200"/></g>
-        <rect x="690" y="250" width="34" height="30" fill="#3a2a1c"/>
-        <rect x="812" y="250" width="30" height="30" fill="#3a2a1c"/>
-        <!-- 被炮弹打出的洞 -->
-        <path d="M742 236 L770 230 L790 242 L800 260 L788 282 L764 288 L744 278 L736 258 Z" fill="#241a12"/>
-        <!-- 洞里的家具 -->
-        <rect x="750" y="262" width="26" height="14" rx="2" fill="#b07a45"/>
-        <rect x="754" y="276" width="4" height="12" fill="#7a5530"/><rect x="768" y="276" width="4" height="12" fill="#7a5530"/>
-        <!-- 飞出来的木板 -->
-        <g class="tankDebris" fill="#8a5f39" stroke="#5c3d24" stroke-width="1.5">
-          <rect x="812" y="210" width="30" height="8" rx="2" transform="rotate(24 812 210)"/>
-          <rect x="842" y="246" width="26" height="7" rx="2" transform="rotate(-32 842 246)"/>
-          <rect x="820" y="286" width="22" height="6" rx="2" transform="rotate(12 820 286)"/>
-          <rect x="776" y="196" width="18" height="6" rx="2" transform="rotate(-18 776 196)"/>
-        </g>
-      </g>
-      <!-- 坦克（朝右） -->
-      <g filter="url(#tkSh)">
-        <ellipse cx="250" cy="330" rx="190" ry="14" fill="#1b2418" opacity=".35"/>
-        <!-- 履带 -->
-        <rect x="118" y="286" width="280" height="42" rx="21" fill="#161c20"/>
-        <g fill="#2b343b"><circle cx="146" cy="307" r="15"/><circle cx="186" cy="307" r="15"/><circle cx="226" cy="307" r="15"/>
-          <circle cx="266" cy="307" r="15"/><circle cx="306" cy="307" r="15"/><circle cx="346" cy="307" r="15"/><circle cx="380" cy="307" r="15"/></g>
-        <g fill="#0f1418"><circle cx="146" cy="307" r="6"/><circle cx="186" cy="307" r="6"/><circle cx="226" cy="307" r="6"/>
-          <circle cx="266" cy="307" r="6"/><circle cx="306" cy="307" r="6"/><circle cx="346" cy="307" r="6"/><circle cx="380" cy="307" r="6"/></g>
-        <!-- 车体 -->
-        <path d="M124 288 L150 246 L372 246 L404 288 Z" fill="url(#tkBody)" stroke="#20301f" stroke-width="3"/>
-        <rect x="128" y="270" width="266" height="16" fill="#202e20" opacity=".8"/>
-        <!-- 炮塔 -->
-        <path d="M196 246 L212 214 L348 214 L370 246 Z" fill="#3c5a3c" stroke="#20301f" stroke-width="3"/>
-        <rect x="230" y="204" width="104" height="14" rx="7" fill="#2c3f2e"/>
-        <!-- 单管 125mm 主炮（抽烟装置 + 炮口制退器） -->
-        <rect x="352" y="224" width="196" height="11" rx="4" fill="#4b545e" stroke="#1c2228" stroke-width="1.5"/>
-        <rect x="438" y="221" width="26" height="17" rx="4" fill="#5d666f"/>
-        <rect x="536" y="218" width="24" height="23" rx="3" fill="#5d666f"/>
-        <!-- 同轴机枪 -->
-        <rect x="352" y="215" width="150" height="5" rx="2.5" fill="#2b343b"/>
-        <!-- 观察窗 -->
-        <rect x="228" y="216" width="26" height="14" rx="3" fill="#1b2520"/>
-        <rect x="231" y="219" width="20" height="6" rx="2" fill="#9fd0e8" opacity=".8"/>
-        <!-- 炮口焰 -->
-        <g class="tankFlash" fill="#ffd27a">
-          <path d="M562 229 L612 213 L598 231 L630 237 L598 243 L612 259 L562 243 Z"/>
-          <path d="M562 235 L594 229 L588 241 Z" fill="#fff3c4"/>
-        </g>
-        <!-- 曳光 -->
-        <path class="tankTracer" d="M614 236 L716 244" stroke="#ffe08a" stroke-width="4" stroke-linecap="round" opacity=".9"/>
-        <circle cx="720" cy="245" r="7" fill="#fff1b8"/>
-        <circle cx="720" cy="245" r="16" fill="#ffb347" opacity=".28"/>
-      </g>
-      <!-- 地面弹坑 -->
-      <ellipse cx="470" cy="322" rx="34" ry="10" fill="#3a2c1e"/>
-      <ellipse cx="470" cy="319" rx="22" ry="6" fill="#241a12"/>
-      <!-- 稻草人 -->
-      <g stroke="#5a4630" stroke-width="4"><path d="M600 300 v-40"/><path d="M584 272 h32"/></g>
-      <circle cx="600" cy="258" r="8" fill="#c9a951"/>
-      <path d="M592 258 h16" stroke="#5a4630" stroke-width="2"/>
-    </svg>
-  </div>
+        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="现代都市俯瞰图">
+          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
+          <rect width="1000" height="520" fill="url(#pGrid)"/>
+          <g fill="#FFFFFF" stroke="rgba(11,27,63,.24)" stroke-width="1.1">
+            <rect x="150" y="90" width="120" height="80"/><rect x="290" y="90" width="150" height="80"/>
+            <rect x="460" y="90" width="110" height="80"/><rect x="590" y="90" width="170" height="80"/><rect x="780" y="90" width="90" height="80"/>
+            <rect x="150" y="190" width="160" height="70"/><rect x="330" y="190" width="120" height="70"/>
+            <rect x="470" y="190" width="150" height="70"/>
+            <rect x="150" y="320" width="110" height="90"/><rect x="280" y="320" width="180" height="90"/>
+            <rect x="480" y="320" width="130" height="90"/><rect x="630" y="320" width="140" height="90"/><rect x="790" y="320" width="80" height="90"/>
+          </g>
+          <path d="M140 394 C300 360 350 300 470 262 C600 220 720 240 940 200" fill="none" stroke="#AECBF0" stroke-width="26"/>
+          <path d="M140 394 C300 360 350 300 470 262 C600 220 720 240 940 200" fill="none" stroke="rgba(11,27,63,.22)" stroke-width="1" stroke-dasharray="7 8"/>
+          <text x="482" y="86">MAIN AVE</text>
+          <rect x="640" y="190" width="120" height="70" fill="none" stroke="#FF6A1A" stroke-width="1.4" stroke-dasharray="4 4"/>
+          <text x="646" y="186">CENTRAL PARK</text>
+          <g fill="#FF6A1A"><circle cx="240" cy="380" r="4.5"/><circle cx="800" cy="120" r="4.5"/></g>
+          <g fill="none" stroke="#FF6A1A" stroke-width="1.4"><circle cx="240" cy="380" r="16"/><circle cx="800" cy="120" r="16"/></g>
+          <text x="262" y="370">SPAWN A</text><text x="822" y="116">SPAWN B</text><text x="176" y="424">CANAL</text>
+        </svg>
 
-  <div class="featGrid">
-    <div class="featCard glass liftable reveal"><h3><i></i>按装甲算穿深</h3>
-      <p>弹芯 <b>4.6 kg</b>、出膛 <b>1670 m/s</b>，穿深随存速衰减（780m 仍有 <b>403mm</b>）。<b>炮塔正面 380mm 最厚、车体 260mm</b>——正面硬啃会跳弹，绕到侧面才打得穿。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>着角放大装甲</h3>
-      <p>有效装甲 = 厚度 ÷ cos(着角)：斜着打，装甲会成倍变厚。着角超过 <b>72°</b> 直接跳弹。空气阻力与穿墙损耗按真实数值算——780m 只掉 8% 动能，<b>打穿一堵木墙照样能击穿装甲</b>。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>断带、熄火、殉爆</h3>
-      <p>打穿<b>履带（45mm）或发动机（75mm）</b>，车当场失去动力——只能停在原地当靶子；打穿<b>弹药箱（120mm）</b>直接殉爆，<b>22m 内的单位一起吃伤害</b>。</p></div>
-    <div class="featCard glass liftable reveal"><h3><i></i>车长观察窗</h3>
-      <p>按住<kbd>右键</kbd>进入观察窗：视野收窄到 <b>22°</b>，圆形分划、装填进度、车体温度齐全，<b>炮身在画面右上角</b>。</p></div>
-    <div class="featCard glass liftable reveal d1"><h3><i></i>会开洞的村落</h3>
-      <p><b>25 座木屋</b>集中在中场村落：穿甲弹打墙只开洞、打承重梁整栋塌、燃烧弹慢慢烧塌。塌了不是空地——<b>瓦砾堆仍是实心掩体</b>，炮弹打上去会被挡住。</p></div>
-    <div class="featCard glass liftable reveal d2"><h3><i></i>残骸与弹坑</h3>
-      <p>炮弹落地留下<b>真实下沉的弹坑</b>（半径 3.8m、深 1.15m）：开进去会陷、弹道会被坑沿挡。被击毁的坦克留在原地，<b>挡路也挡弹</b>。</p></div>
-  </div>
+        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="军事基地俯瞰图">
+          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
+          <rect width="1000" height="520" fill="url(#pGrid)"/>
+          <circle cx="500" cy="262" r="212" fill="#FFFFFF" stroke="rgba(11,27,63,.3)" stroke-width="1.6"/>
+          <circle cx="500" cy="262" r="176" fill="none" stroke="rgba(11,27,63,.16)" stroke-width="1" stroke-dasharray="6 8"/>
+          <rect x="306" y="238" width="388" height="48" fill="#DCE8F8" stroke="rgba(11,27,63,.24)" stroke-width="1.2"/>
+          <path d="M326 262H674" stroke="rgba(11,27,63,.3)" stroke-width="1.4" stroke-dasharray="18 14"/>
+          <g stroke="rgba(11,27,63,.3)" stroke-width="1.4">
+            <path d="M316 246h26M316 262h26M316 278h26M658 246h26M658 262h26M658 278h26"/>
+          </g>
+          <g fill="#FFFFFF" stroke="rgba(11,27,63,.22)" stroke-width="1.1">
+            <rect x="330" y="322" width="72" height="40"/><rect x="420" y="322" width="72" height="40"/><rect x="596" y="322" width="72" height="40"/>
+          </g>
+          <g transform="translate(700,150)">
+            <circle r="21" fill="none" stroke="rgba(11,27,63,.26)"/><path d="M0 0 L15 -15" stroke="rgba(11,27,63,.5)" stroke-width="1.5"/>
+            <circle r="3.2" fill="#FF6A1A"/>
+          </g>
+          <text x="728" y="146">RADAR</text>
+          <g fill="#FF6A1A">
+            <circle cx="300" cy="196" r="4.5"/><circle cx="700" cy="196" r="4.5"/><circle cx="500" cy="120" r="4.5"/>
+            <circle cx="372" cy="396" r="4.5"/><circle cx="628" cy="396" r="4.5"/><circle cx="300" cy="334" r="4.5"/><circle cx="700" cy="334" r="4.5"/>
+          </g>
+          <text x="150" y="474">7 × AA POSITION</text><text x="500" y="474" text-anchor="middle">RING FORTRESS R 212</text>
+        </svg>
 
-  <div class="ctrlGrid">
-    <div class="ctrlCard glass reveal">
-      <h3>🚜 坦克 · 驾驶</h3>
-      <div class="ctrlRow"><span>炮塔 / 炮口</span><span>鼠标移动</span></div>
-      <div class="ctrlRow"><span>前进 / 倒车</span><span><kbd>W</kbd> / <kbd>S</kbd></span></div>
-      <div class="ctrlRow"><span>车体转向</span><span><kbd>A</kbd> / <kbd>D</kbd></span></div>
-      <div class="ctrlRow"><span>观察窗</span><span><kbd>右键</kbd> 按住</span></div>
-      <div class="ctrlRow"><span>开火</span><span><kbd>左键</kbd></span></div>
-      <div class="ctrlRow"><span>极速</span><span>14 m/s ≈ 50 km/h</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d1">
-      <h3>🎯 坦克 · 弹药</h3>
-      <div class="ctrlRow"><span>一号 · 穿甲弹</span><span><kbd>1</kbd> · 装填 3.6s</span></div>
-      <div class="ctrlRow"><span>二号 · 燃烧弹</span><span><kbd>2</kbd> · 装填 5.2s</span></div>
-      <div class="ctrlRow"><span>弹药</span><span>弹夹 1 发 · 备弹无限</span></div>
-      <div class="ctrlRow"><span>穿甲有效距离</span><span>全图有效（780m 仅损 8%）</span></div>
-      <div class="ctrlRow"><span>部位装甲</span><span>炮塔 380 · 车体 260<br>弹药箱 120 · 发动机 75<br>履带 45</span></div>
-      <div class="ctrlRow"><span>受热影响</span><span>装填最多 +85%</span></div>
-      <div class="ctrlRow"><span>火焰伤害</span><span>0（只烤车）</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d2">
-      <h3>🌾 乡村 · 战术</h3>
-      <div class="ctrlRow"><span>残骸</span><span>被击毁的车留在原地挡路挡弹</span></div>
-      <div class="ctrlRow"><span>拆房</span><span>打承重梁 → 整栋塌</span></div>
-      <div class="ctrlRow"><span>穿墙</span><span>穿甲弹开洞，但打不穿坦克</span></div>
-      <div class="ctrlRow"><span>清障</span><span>栅栏 / 草垛可撞碎</span></div>
-      <div class="ctrlRow"><span>掩体</span><span>土丘 / 洼地 / 木屋 / 弹坑</span></div>
-      <div class="ctrlRow"><span>危险</span><span>贴脸对射 · 站在火里装填</span></div>
-      <div class="ctrlRow"><span>模式</span><span>歼灭五局三胜 / 死斗 1–100 杀</span></div>
+        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="海上钻井平台俯瞰图">
+          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
+          <rect width="1000" height="520" fill="url(#pGrid)"/>
+          <g stroke="rgba(11,27,63,.28)" stroke-width="3" stroke-linecap="round">
+            <path d="M300 160 L470 260"/><path d="M700 150 L530 260"/><path d="M300 390 L470 300"/><path d="M700 400 L530 300"/><path d="M470 260 L470 300"/>
+          </g>
+          <g fill="#FFFFFF" stroke="rgba(11,27,63,.3)" stroke-width="1.5">
+            <rect x="222" y="118" width="96" height="62"/><rect x="622" y="108" width="96" height="62"/>
+            <rect x="452" y="234" width="112" height="76"/><rect x="222" y="360" width="96" height="62"/><rect x="622" y="368" width="96" height="62"/>
+          </g>
+          <g stroke="rgba(11,27,63,.22)" stroke-width="1"><path d="M486 246 l22 -14 M508 232 v34 M486 300 l22 14"/></g>
+          <g fill="#FF6A1A"><circle cx="270" cy="149" r="4.5"/><circle cx="670" cy="139" r="4.5"/></g>
+          <g fill="none" stroke="#FF6A1A" stroke-width="1.4"><circle cx="270" cy="149" r="15"/><circle cx="670" cy="139" r="15"/></g>
+          <text x="292" y="140">SPAWN A</text><text x="692" y="130">SPAWN B</text>
+          <text x="500" y="206" text-anchor="middle">DECK ×5</text><text x="120" y="474">FALL = CRASH</text>
+        </svg>
+
+        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="乡村俯瞰图">
+          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
+          <rect width="1000" height="520" fill="url(#pGrid)"/>
+          <rect x="60" y="60" width="880" height="400" fill="#FFFFFF" stroke="rgba(11,27,63,.24)" stroke-width="1.4"/>
+          <g stroke="rgba(11,27,63,.18)" stroke-width="1" fill="#EAF2FF">
+            <rect x="86" y="86" width="200" height="130"/><rect x="86" y="238" width="200" height="196"/>
+            <rect x="712" y="86" width="202" height="130"/><rect x="712" y="238" width="202" height="196"/>
+          </g>
+          <path d="M60 300 C240 270 380 330 520 300 C660 270 820 320 940 296" fill="none" stroke="#DCE8F8" stroke-width="18"/>
+          <path d="M60 300 C240 270 380 330 520 300 C660 270 820 320 940 296" fill="none" stroke="rgba(11,27,63,.18)" stroke-width="1" stroke-dasharray="8 8"/>
+          <g fill="#FFFFFF" stroke="rgba(11,27,63,.4)" stroke-width="1.4">
+            <rect x="356" y="196" width="46" height="34"/><rect x="424" y="188" width="54" height="42"/>
+            <rect x="498" y="200" width="42" height="34"/><rect x="566" y="190" width="58" height="40"/>
+            <rect x="352" y="266" width="52" height="38"/><rect x="470" y="258" width="62" height="46"/>
+            <rect x="574" y="268" width="48" height="36"/><rect x="360" y="338" width="66" height="32"/>
+            <rect x="500" y="332" width="72" height="36"/><rect x="440" y="386" width="66" height="58"/><rect x="606" y="392" width="58" height="52"/>
+          </g>
+          <g fill="none" stroke="rgba(11,27,63,.22)" stroke-width="1">
+            <ellipse cx="196" cy="430" rx="54" ry="30"/><ellipse cx="196" cy="430" rx="30" ry="16"/><ellipse cx="836" cy="180" rx="46" ry="26"/>
+          </g>
+          <g fill="#FF6A1A"><circle cx="500" cy="106" r="4.5"/><circle cx="500" cy="466" r="4.5"/></g>
+          <g fill="none" stroke="#FF6A1A" stroke-width="1.4"><circle cx="500" cy="106" r="15"/><circle cx="500" cy="466" r="15"/></g>
+          <text x="518" y="100">SPAWN A</text><text x="518" y="486">SPAWN B</text>
+          <text x="704" y="196" text-anchor="end">25 × WOOD HOUSE</text><text x="120" y="474">HILL +5</text>
+        </svg>
+      </div>
+
+      <div class="map-side">
+        <div class="map-tabs" role="tablist" aria-label="地图选择">
+          <button class="map-tab" role="tab" aria-selected="true" data-map="0"><span class="n">01</span><span class="t">太平洋海岛</span><span class="e">Pacific</span></button>
+          <button class="map-tab" role="tab" aria-selected="false" data-map="1"><span class="n">02</span><span class="t">现代都市</span><span class="e">Metropolis</span></button>
+          <button class="map-tab" role="tab" aria-selected="false" data-map="2"><span class="n">03</span><span class="t">军事基地</span><span class="e">Military Base</span></button>
+          <button class="map-tab" role="tab" aria-selected="false" data-map="3"><span class="n">04</span><span class="t">海上钻井平台</span><span class="e">Offshore Rig</span></button>
+          <button class="map-tab" role="tab" aria-selected="false" data-map="4"><span class="n">05</span><span class="t">乡村</span><span class="e">Countryside</span></button>
+        </div>
+        <div class="map-facts" id="mapFacts">
+          <div class="f" style="--i:0"><h4>Terrain</h4><p>三座主岛，岛间是毫无遮拦的海面。</p></div>
+          <div class="f" style="--i:1"><h4>Cover</h4><p>中央主峰制高点，贴山飞行瞬间脱锁。</p></div>
+          <div class="f" style="--i:2"><h4>Risk</h4><p>撞山即毁，出界持续掉血。</p></div>
+          <div class="f" style="--i:3"><h4>Tactic</h4><p>被咬尾钻山沟，从山口另一侧等它。</p></div>
+        </div>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- ============ 06 五张地图（内联详解） ============ -->
-<section class="lsec" id="maps">
-  <div class="lsecHead reveal"><div class="lsecNo">— 06 · BATTLEFIELDS</div>
-    <h2 class="lsecTitle">五张作战地图</h2>
-    <div class="lsecDesc">海岛 / 都市 / 军事基地 / 海上钻井平台 / 乡村村落 · 建筑与山体都是真实掩体</div></div>
-
-  <div class="mapShow glass reveal">
-    <svg class="mapPanorama" viewBox="0 0 1200 420" role="img" aria-label="太平洋海岛全景">
-      <defs><linearGradient id="pSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#4da3e8"/><stop offset=".55" stop-color="#9fd0f2"/><stop offset="1" stop-color="#d9edfb"/></linearGradient>
-        <linearGradient id="pSea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#4aa2d8"/><stop offset="1" stop-color="#175d9a"/></linearGradient>
-        <radialGradient id="pSun" cx=".5" cy=".5" r=".5">
-          <stop offset="0" stop-color="#fff9e0"/><stop offset="1" stop-color="#fff9e0" stop-opacity="0"/></radialGradient></defs>
-      <rect width="1200" height="420" fill="url(#pSky)"/>
-      <circle cx="1020" cy="86" r="150" fill="url(#pSun)"/><circle cx="1020" cy="86" r="40" fill="#fffbe8"/>
-      <g class="cloud c2" fill="#fff" opacity=".85"><ellipse cx="240" cy="80" rx="130" ry="26"/><ellipse cx="330" cy="62" rx="80" ry="18"/></g>
-      <g class="jetG" transform="translate(560,90) scale(1.6) rotate(-6)">
-        <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z" fill="#123a75" stroke="#cfe8ff" stroke-width="1.4"/></g>
-      <path class="trail" d="M330 112 H 550" stroke="#fff" stroke-width="4" fill="none" opacity=".7"/>
-      <rect y="300" width="1200" height="120" fill="url(#pSea)"/>
-      <g stroke="#bfe6ff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".5">
-        <path d="M80 336 h90"/><path d="M300 366 h120"/><path d="M620 340 h80"/><path d="M900 372 h130"/></g>
-      <ellipse cx="260" cy="304" rx="150" ry="16" fill="#c9b98a"/>
-      <path d="M180 302 L250 190 L330 302 Z" fill="#6f7a6a"/><path d="M258 302 L330 214 L400 302 Z" fill="#5d6b5a"/>
-      <g fill="#3f7a4a"><path d="M170 298 l8 -14 l8 14 Z"/><path d="M380 300 l7 -12 l7 12 Z"/></g>
-      <ellipse cx="640" cy="306" rx="120" ry="13" fill="#c9b98a"/><path d="M580 304 L636 226 L700 304 Z" fill="#65725f"/>
-      <ellipse cx="1000" cy="308" rx="130" ry="14" fill="#c9b98a"/>
-      <path d="M930 306 L1000 236 L1066 306 Z" fill="#5d6b5a"/><path d="M1010 306 L1072 252 L1130 306 Z" fill="#6f7a6a"/>
-      <g fill="#3f7a4a"><path d="M920 302 l7 -12 l7 12 Z"/><path d="M1110 302 l7 -12 l7 12 Z"/></g>
-    </svg>
-    <div class="mapTitle"><b>太平洋海岛</b><em>PACIFIC ISLANDS</em></div>
-    <div class="mapFacts">
-      <div class="fact"><h4>地形</h4><p>三座主岛呈品字形，岛间是毫无遮拦的海面走廊。全图<b>没有一栋人造建筑</b>，掩体只有山、云与太阳。</p></div>
-      <div class="fact"><h4>掩体</h4><p>中央主峰是制高点，贴山飞行可瞬间脱离视线，绕到山后就是喘息窗口——但对手也在重新规划截击。</p></div>
-      <div class="fact"><h4>氛围</h4><p>正午晴空，阳光近乎垂直洒在海面，<b>波光反射天空色</b>；远处海平线与天空在薄雾中融为一体。</p></div>
-      <div class="fact"><h4>战术</h4><p>掠海进场用反光干扰追踪；被咬尾时钻山沟；注意<b>空域边界持续掉血</b>，撞山即毁。</p></div>
+<section class="sec" id="data">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-left" style="--i:0">03</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">弹道与网络，都能画成曲线</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Ballistics &amp; Netcode</div>
+      </div>
+      <p class="rv rv-right" style="--i:2">伤害按动能结算，所以飞得越快，同一发子弹越疼。</p>
     </div>
-  </div>
 
-  <div class="mapShow glass reveal">
-    <svg class="mapPanorama" viewBox="0 0 1200 420" role="img" aria-label="现代都市全景">
-      <defs><linearGradient id="cSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#3b76d6"/><stop offset=".6" stop-color="#8db9ec"/><stop offset="1" stop-color="#dcecf9"/></linearGradient>
-        <linearGradient id="cRiver" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#2e6a86"/><stop offset="1" stop-color="#1c4f70"/></linearGradient></defs>
-      <rect width="1200" height="420" fill="url(#cSky)"/>
-      <g class="cloud c1" fill="#fff" opacity=".7"><ellipse cx="220" cy="70" rx="120" ry="24"/><ellipse cx="310" cy="54" rx="70" ry="16"/></g>
-      <g fill="#9db4d6" opacity=".75">
-        <rect x="30" y="150" width="60" height="200"/><rect x="100" y="120" width="48" height="230"/>
-        <rect x="160" y="170" width="70" height="180"/><rect x="242" y="140" width="44" height="210"/>
-        <rect x="300" y="180" width="64" height="170"/><rect x="380" y="128" width="52" height="222"/></g>
-      <g fill="#3c5468">
-        <rect x="470" y="90" width="70" height="260"/><rect x="498" y="52" width="12" height="38"/>
-        <rect x="560" y="150" width="54" height="200"/><rect x="630" y="60" width="88" height="290"/>
-        <rect x="668" y="20" width="12" height="40"/><rect x="736" y="130" width="60" height="220"/></g>
-      <g fill="#9fd0f2" opacity=".35"><rect x="478" y="100" width="10" height="240"/><rect x="640" y="70" width="12" height="270"/></g>
-      <g fill="#ffe08a" opacity=".9">
-        <rect x="484" y="120" width="6" height="5"/><rect x="506" y="150" width="6" height="5"/>
-        <rect x="646" y="90" width="7" height="5"/><rect x="676" y="130" width="7" height="5"/>
-        <rect x="700" y="180" width="7" height="5"/><rect x="752" y="150" width="6" height="5"/></g>
-      <g fill="#2c4258">
-        <rect x="820" y="160" width="66" height="190"/><rect x="900" y="120" width="54" height="230"/>
-        <rect x="966" y="170" width="70" height="180"/><rect x="1050" y="140" width="52" height="210"/>
-        <rect x="1072" y="108" width="10" height="32"/></g>
-      <g fill="#4a6a38"><rect x="430" y="330" width="180" height="18" rx="6"/><rect x="470" y="316" width="100" height="14" rx="6"/></g>
-      <g fill="#5f8248"><circle cx="450" cy="332" r="7"/><circle cx="500" cy="336" r="6"/><circle cx="560" cy="332" r="7"/><circle cx="600" cy="336" r="6"/></g>
-      <rect y="352" width="1200" height="68" fill="url(#cRiver)"/>
-      <g stroke="#8ecff0" stroke-width="2.5" opacity=".45" fill="none">
-        <path d="M180 382 h90"/><path d="M460 396 h110"/><path d="M800 380 h100"/></g>
-      <g><rect x="120" y="322" width="420" height="8" fill="#4a5260"/><rect x="120" y="330" width="420" height="4" fill="#39424e"/>
-        <path d="M540 322 L660 300 L1140 300 L1140 308 L662 308 L540 330 Z" fill="#4a5260" opacity=".9"/>
-        <g stroke="#ffe08a" stroke-width="2" opacity=".8"><path d="M140 326 h24"/><path d="M300 326 h24"/><path d="M460 326 h24"/></g></g>
-      <g class="jetG" transform="translate(320,210) scale(1.5) rotate(-4)">
-        <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z" fill="#1d4ed8" stroke="#dbeefe" stroke-width="1.4"/></g>
-      <path class="trail" d="M120 232 H 316" stroke="#fff" stroke-width="4" fill="none" opacity=".65"/>
-    </svg>
-    <div class="mapTitle"><b>现代都市</b><em>METROPOLIS</em></div>
-    <div class="mapFacts">
-      <div class="fact"><h4>地形</h4><p>曼哈顿式环水都市：网格街区、退台天台、尖顶天线、玻璃幕墙。中央公园是钢筋森林里唯一的空隙。</p></div>
-      <div class="fact"><h4>掩体</h4><p><b>贴楼飞行即毁，子弹会被楼体挡住</b>。绕楼追逐时每一栋楼都是一次攻防转换，卡楼角急转是标准脱锁动作。</p></div>
-      <div class="fact"><h4>氛围</h4><p>玻璃幕墙反射天光成一片<b>流动的银蓝</b>，高架车灯连成光带，运河水面把楼影揉碎——最有生活气息的战场。</p></div>
-      <div class="fact"><h4>战术</h4><p>进楼前先想好脱离路线；<b>运河沿线是全图唯一长直走廊</b>；擦顶需慎防尖顶天线即毁。</p></div>
-    </div>
-  </div>
+    <div class="chartcard rv rv-up" style="--i:0">
+      <div class="chart-hd">
+        <div>
+          <h3>机炮随距离衰减</h3>
+          <div class="en">Speed · Energy · Damage over Range (m)</div>
+        </div>
+        <div class="legend"><i class="b">存速</i><i>动能</i><i class="c">伤害系数</i></div>
+      </div>
+      <div class="chart" id="chart">
+        <svg viewBox="0 0 900 300" role="img" aria-label="机炮存速、动能与伤害系数随距离衰减的曲线">
+          <defs>
+            <linearGradient id="areaF" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#FF6A1A" stop-opacity=".22"/><stop offset="1" stop-color="#FF6A1A" stop-opacity="0"/>
+            </linearGradient>
+            <clipPath id="areaClip"><rect id="areaRect" x="64" y="0" width="0" height="300"/></clipPath>
+          </defs>
+          <g class="gridline"><path d="M64 54H856"/><path d="M64 100H856"/><path d="M64 146H856"/><path d="M64 192H856"/></g>
+          <path class="axis" d="M64 238H856"/>
+          <path class="axis" d="M64 34V238"/>
+          <g class="axis-t">
+            <text x="56" y="58" text-anchor="end">100</text><text x="56" y="150" text-anchor="end">50</text>
+            <text x="56" y="242" text-anchor="end">0</text>
+            <text x="64" y="262" text-anchor="middle">0</text><text x="262" y="262" text-anchor="middle">200</text>
+            <text x="460" y="262" text-anchor="middle">400</text><text x="658" y="262" text-anchor="middle">600</text>
+            <text x="856" y="262" text-anchor="middle">800</text>
+          </g>
+          <text x="460" y="286" text-anchor="middle" class="axis-t">RANGE (M)</text>
+          <path d="M658 34V238" class="gridline-strong" stroke-dasharray="4 5"/>
+          <text x="666" y="48" class="axis-t">600 m</text>
 
-  <div class="mapShow glass reveal">
-    <svg class="mapPanorama" viewBox="0 0 1200 420" role="img" aria-label="军事基地全景">
-      <defs><linearGradient id="bSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#5aa8ee"/><stop offset=".6" stop-color="#a8cdf0"/><stop offset="1" stop-color="#e3f2fc"/></linearGradient>
-        <linearGradient id="bGround" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#57713f"/><stop offset="1" stop-color="#3d5230"/></linearGradient></defs>
-      <rect width="1200" height="420" fill="url(#bSky)"/>
-      <g class="cloud c2" fill="#fff" opacity=".8"><ellipse cx="260" cy="66" rx="120" ry="24"/><ellipse cx="350" cy="50" rx="70" ry="16"/></g>
-      <g class="jetG" transform="translate(150,96) scale(1.4) rotate(-6)">
-        <path d="M32 9 C34 16 35 21 36 26 L53 39 L53 44 L36 37 L36 46 L43 51 L43 55 L32 51.5 L21 55 L21 51 L28 46 L28 37 L11 44 L11 39 L28 26 C29 21 30 16 32 9 Z" fill="#123a75" stroke="#cfe8ff" stroke-width="1.4"/></g>
-      <path class="trail" d="M0 118 H 146" stroke="#fff" stroke-width="4" fill="none" opacity=".7"/>
-      <ellipse cx="600" cy="330" rx="560" ry="90" fill="url(#bGround)"/>
-      <ellipse cx="600" cy="316" rx="540" ry="66" fill="#617a48"/>
-      <rect x="250" y="272" width="500" height="52" fill="#3d3f43"/>
-      <g fill="#e8e8e0"><rect x="256" y="296" width="488" height="3"/></g>
-      <g stroke="#e8e8e0" stroke-width="3"><path d="M300 272 v52"/><path d="M420 272 v52"/><path d="M540 272 v52"/><path d="M660 272 v52"/></g>
-      <g fill="#e8e8e0"><path d="M254 298 l22 -12 l0 24 Z"/><path d="M746 298 l-22 -12 l0 24 Z"/></g>
-      <g><path d="M120 236 q0 -34 34 -34 q34 0 34 34 l0 26 l-68 0 Z" fill="#7d8577"/><rect x="120" y="258" width="68" height="6" fill="#5c6456"/>
-        <path d="M230 242 q0 -30 30 -30 q30 0 30 30 l0 20 l-60 0 Z" fill="#7d8577"/><rect x="230" y="258" width="60" height="6" fill="#5c6456"/></g>
-      <g><rect x="836" y="216" width="14" height="46" fill="#8a929e"/>
-        <rect x="824" y="192" width="38" height="26" rx="4" fill="#6d7683"/><rect x="828" y="197" width="30" height="8" rx="2" fill="#bfe3ff"/></g>
-      <g class="radarG"><rect x="1038" y="106" width="30" height="7" rx="3.5" fill="#cfe4ee"/></g>
-      <rect x="1048" y="112" width="10" height="34" fill="#8a929e"/><circle cx="1053" cy="110" r="4" fill="#ff6b5e"/>
-      <g><ellipse cx="920" cy="252" rx="46" ry="12" fill="#5a5142"/><rect x="896" y="240" width="48" height="14" rx="4" fill="#16281f"/>
-        <g transform="rotate(-24 928 240)"><rect x="912" y="228" width="4.5" height="22" rx="2" fill="#16281f"/><rect x="922" y="228" width="4.5" height="22" rx="2" fill="#16281f"/></g></g>
-      <g><ellipse cx="420" cy="238" rx="46" ry="12" fill="#5a5142"/><rect x="396" y="226" width="48" height="14" rx="4" fill="#16281f"/>
-        <g transform="rotate(-20 428 226)"><rect x="412" y="214" width="4.5" height="22" rx="2" fill="#16281f"/><rect x="422" y="214" width="4.5" height="22" rx="2" fill="#16281f"/></g></g>
-      <g fill="#9aa7b0"><circle cx="740" cy="250" r="17"/><circle cx="776" cy="250" r="17"/></g>
-      <g stroke="#5d6a74" stroke-width="2"><circle cx="740" cy="250" r="10"/><circle cx="776" cy="250" r="10"/></g>
-      <ellipse cx="600" cy="352" rx="580" ry="52" fill="none" stroke="#a8d8f2" stroke-width="4" opacity=".5"/>
-    </svg>
-    <div class="mapTitle"><b>军事基地</b><em>MILITARY BASE</em></div>
-    <div class="mapFacts">
-      <div class="fact"><h4>地形</h4><p>紧凑环形要塞小岛：真实标线跑道横贯全岛，机库、塔台、<b>旋转雷达</b>、油罐一应俱全，外圈是一望无际的海面。</p></div>
-      <div class="fact"><h4>防空车主场</h4><p>预设 <b>7 个炮位</b>：跑道两端、机库翼侧、雷达高地、油罐后坡。弹药箱 2 倍弱点让每个炮位都是双刃剑。</p></div>
-      <div class="fact"><h4>攻防</h4><p>飞机要<b>低空突防贴脸轰炸</b>：超低空掠入，躲进射界盲区投弹；而撞上防空车是同归于尽——拼的是心理。</p></div>
-      <div class="fact"><h4>战术</h4><p>飞机进岛前先观察炮口指向；防空车被点掉弹药箱前要<b>主动换位</b>；跑道中段毫无遮拦，留给敢拼的人。</p></div>
-    </div>
-  </div>
-
-  <div class="mapShow glass reveal">
-    <svg class="mapPanorama" viewBox="0 0 1200 420" role="img" aria-label="乡村全景">
-      <defs><linearGradient id="fSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#6fa9d8"/><stop offset=".6" stop-color="#cfe4e6"/><stop offset="1" stop-color="#f4e6c2"/></linearGradient>
-        <linearGradient id="fGround" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#8fa25c"/><stop offset="1" stop-color="#4f6536"/></linearGradient></defs>
-      <rect width="1200" height="420" fill="url(#fSky)"/>
-      <circle cx="1010" cy="70" r="40" fill="#fff6dd"/><circle cx="1010" cy="70" r="96" fill="#fff6dd" opacity=".2"/>
-      <g class="cloud c1" fill="#fff" opacity=".8"><ellipse cx="260" cy="76" rx="130" ry="24"/><ellipse cx="350" cy="60" rx="76" ry="16"/></g>
-      <g class="cloud c2" fill="#fff" opacity=".55"><ellipse cx="780" cy="110" rx="110" ry="18"/></g>
-      <!-- 远山 -->
-      <path d="M0 250 C140 210 260 232 380 246 C520 264 620 226 740 238 C880 252 1000 220 1200 240 L1200 420 L0 420 Z" fill="#a4b47c" opacity=".7"/>
-      <!-- 地面 -->
-      <path d="M0 292 C160 274 300 292 440 300 C600 310 740 282 900 292 C1020 300 1120 286 1200 292 L1200 420 L0 420 Z" fill="url(#fGround)"/>
-      <!-- 土路 -->
-      <path d="M0 350 C200 336 360 356 560 348 C760 340 980 360 1200 346 L1200 364 C980 378 760 358 560 366 C360 374 200 352 0 368 Z" fill="#8a6b42" opacity=".75"/>
-      <!-- 麦田 -->
-      <g stroke="#d9b757" stroke-width="3" opacity=".9">
-        <path d="M60 330 v-30 M76 332 v-36 M92 330 v-28 M108 334 v-34 M124 331 v-30 M140 333 v-37 M156 330 v-30 M172 334 v-32"/>
-        <path d="M188 330 v-26 M204 332 v-34 M220 331 v-28 M236 333 v-32 M252 330 v-27 M268 332 v-35"/>
-      </g>
-      <!-- 木屋 -->
-      <g>
-        <path d="M640 292 L640 222 L746 178 L858 222 L858 292 Z" fill="#7a4e2e" stroke="#3d2a1c" stroke-width="3"/>
-        <path d="M624 224 L746 166 L874 224 L858 234 L746 184 L640 234 Z" fill="#4a3222"/>
-        <rect x="676" y="238" width="36" height="34" fill="#2b1d12"/>
-        <rect x="800" y="238" width="34" height="34" fill="#2b1d12"/>
-        <path d="M746 236 L772 230 L790 242 L798 262 L786 282 L762 286 L744 274 Z" fill="#241a12" opacity=".85"/>
-        <rect x="752" y="262" width="24" height="12" fill="#b07a45"/>
-      </g>
-      <!-- 草垛 -->
-      <g><rect x="520" y="266" width="52" height="32" rx="12" fill="#c9a951"/><rect x="528" y="252" width="36" height="24" rx="10" fill="#d8b85e"/></g>
-      <g><rect x="900" y="272" width="46" height="28" rx="11" fill="#c9a951"/><rect x="908" y="260" width="30" height="20" rx="9" fill="#d8b85e"/></g>
-      <!-- 栅栏 -->
-      <g stroke="#7a5530" stroke-width="4">
-        <path d="M300 300 H 620 M300 314 H 620"/>
-        <path d="M310 292 v30 M360 292 v30 M410 292 v30 M460 292 v30 M510 292 v30 M560 292 v30 M610 292 v30"/>
-      </g>
-      <!-- 坦克 -->
-      <g transform="translate(300,250) scale(.62)">
-        <rect x="0" y="52" width="280" height="42" rx="21" fill="#161c20"/>
-        <g fill="#2b343b"><circle cx="34" cy="74" r="15"/><circle cx="74" cy="74" r="15"/><circle cx="114" cy="74" r="15"/><circle cx="154" cy="74" r="15"/><circle cx="194" cy="74" r="15"/><circle cx="234" cy="74" r="15"/></g>
-        <path d="M6 54 L32 12 L254 12 L286 54 Z" fill="#3c5a3c" stroke="#20301f" stroke-width="4"/>
-        <path d="M78 12 L94 -20 L232 -20 L254 12 Z" fill="#3c5a3c" stroke="#20301f" stroke-width="4"/>
-        <rect x="234" y="-16" width="196" height="8" rx="3" fill="#4b545e"/>
-        <rect x="234" y="-4" width="196" height="8" rx="3" fill="#4b545e"/>
-        <rect x="112" y="-18" width="26" height="14" rx="3" fill="#1b2520"/><rect x="115" y="-15" width="20" height="6" rx="2" fill="#9fd0e8" opacity=".8"/>
-      </g>
-      <!-- 稻草人 -->
-      <g stroke="#5a4630" stroke-width="4"><path d="M560 300 v-44"/><path d="M544 270 h32"/></g>
-      <circle cx="560" cy="254" r="9" fill="#c9a951"/><path d="M552 254 h16" stroke="#5a4630" stroke-width="2"/>
-      <!-- 风车 -->
-      <g transform="translate(170,196)"><path d="M-14 96 L-8 0 L8 0 L14 96 Z" fill="#b98b57"/><path d="M-16 0 L0 -18 L16 0 Z" fill="#4a3222"/>
-        <g stroke="#c9a951" stroke-width="5" stroke-linecap="round"><path d="M0 -10 L0 -64"/><path d="M0 -10 L48 18"/><path d="M0 -10 L0 44"/><path d="M0 -10 L-48 18"/></g></g>
-    </svg>
-    <div class="mapTitle"><b>乡村</b><em>COUNTRYSIDE</em></div>
-    <div class="mapFacts">
-      <div class="fact"><h4>地形</h4><p>缓坡 + 局部土丘 + 一片洼地。大尺度起伏只有 <b>±1.2m</b>，平射弹道能打穿大半张图；真正挡弹的是那几座 <b>5m 级土丘</b>，绕开就能打。</p></div>
-      <div class="fact"><h4>可破坏掩体</h4><p>木屋、草垛、木栅栏都能被<b>撞击与炮击</b>拆掉。木屋打墙只开洞、打承重梁整栋塌、燃烧弹慢慢烧塌；掉下来的木板<b>一块不少地留在地上</b>。</p></div>
-      <div class="fact"><h4>氛围</h4><p>午后麦田：金色麦浪、草垛、稻草人、木栅栏与远处转动的风车。安静得只剩履带声和炮声。</p></div>
-      <div class="fact"><h4>战术</h4><p>先用燃烧弹把对面<b>烤热</b>（装填变慢），再绕到侧面打承重梁；炮弹坑是现成的掩体，但开进去会陷下去、退不出来。</p></div>
-    </div>
-  </div>
-
-  <div class="mapShow glass reveal">
-    <svg class="mapPanorama" viewBox="0 0 1200 420" role="img" aria-label="海上钻井平台全景">
-      <defs><linearGradient id="oSky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#3f86c8"/><stop offset=".58" stop-color="#a9d2ea"/><stop offset="1" stop-color="#e6f2f8"/></linearGradient>
-        <linearGradient id="oSea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#2f7fae"/><stop offset="1" stop-color="#123f6b"/></linearGradient></defs>
-      <rect width="1200" height="420" fill="url(#oSky)"/>
-      <circle cx="1010" cy="66" r="38" fill="#fff6dd"/><circle cx="1010" cy="66" r="92" fill="#fff6dd" opacity=".18"/>
-      <g class="cloud c1" fill="#fff" opacity=".7"><ellipse cx="240" cy="80" rx="120" ry="20"/><ellipse cx="320" cy="64" rx="70" ry="14"/></g>
-      <!-- 海面 -->
-      <rect y="250" width="1200" height="170" fill="url(#oSea)"/>
-      <g stroke="#bfe3f5" stroke-width="3" opacity=".35">
-        <path d="M0 292 C120 284 220 300 340 292 C470 284 560 302 700 294 C840 286 940 302 1060 292 C1120 288 1160 296 1200 292"/>
-        <path d="M0 342 C140 334 240 350 380 342 C520 334 620 352 760 344 C900 336 1000 352 1200 342"/>
-      </g>
-      <!-- 平台主体 -->
-      <g>
-        <rect x="420" y="262" width="360" height="20" rx="4" fill="#5a6168"/>
-        <rect x="446" y="212" width="308" height="54" rx="6" fill="#7d848c" stroke="#3a4046" stroke-width="3"/>
-        <rect x="470" y="182" width="120" height="34" rx="4" fill="#6a7178" stroke="#3a4046" stroke-width="3"/>
-        <rect x="612" y="168" width="104" height="48" rx="4" fill="#8a5a3c" stroke="#4a3222" stroke-width="3"/>
-        <rect x="640" y="120" width="10" height="50" fill="#4a5259"/><rect x="678" y="120" width="10" height="50" fill="#4a5259"/>
-        <rect x="628" y="106" width="72" height="16" rx="3" fill="#9aa1a8"/>
-        <path d="M664 106 L664 62 L676 62 L676 106 Z" fill="#b0563a"/>
-        <path d="M712 212 L712 300 M760 212 L760 300 M484 212 L484 300" stroke="#4a5259" stroke-width="8"/>
-        <rect x="446" y="296" width="308" height="10" fill="#3f464c"/>
-        <g fill="#c9a951"><rect x="500" y="188" width="26" height="20" rx="3"/><rect x="534" y="192" width="22" height="16" rx="3"/></g>
-      </g>
-    </svg>
-    <div class="mapTitle"><b>海上钻井平台</b><em>OFFSHORE RIG</em></div>
-    <div class="mapFacts">
-      <div class="fact"><h4>地形</h4><p>多座钢制平台架在海上，甲板之间只有<b>窄栈桥</b>相连。掉进海里就是坠毁，低空缠斗时几乎没有容错。</p></div>
-      <div class="fact"><h4>玩法</h4><p><b>直升机对决</b>专用：双方都是 MH-6，围绕平台做低空绕飞；楼板与井架会挡住机枪弹道，也会挡住你的视线。</p></div>
-      <div class="fact"><h4>战术</h4><p>贴着甲板高度绕圈，用平台本体卡住对方射界；想打交叉火力就占住对角两座平台，别在栈桥上停留。</p></div>
+          <path id="pDmg" class="line" stroke="#2E84E6" stroke-width="2.2" d=""/>
+          <path id="pSpd" class="line" stroke="#0B1B3F" stroke-width="2.2" d=""/>
+          <path id="pArea" d="" fill="url(#areaF)" clip-path="url(#areaClip)"/>
+          <path id="pEne" class="line" stroke="#FF6A1A" stroke-width="2.8" d=""/>
+          <g id="caret" class="caret"><path d="M0 34V238" stroke="#FF6A1A" stroke-width="1.4" stroke-dasharray="3 4"/></g>
+          <g id="pts"></g>
+        </svg>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- ============ 06 游戏指南 ============ -->
-<section class="lsec" id="guide">
-  <div class="lsecHead reveal"><div class="lsecNo">— 07 · GAME GUIDE</div>
-    <h2 class="lsecTitle">游戏指南</h2>
-    <div class="lsecDesc">五种玩法的操控、伤害与引信、语音与掉线规则，一页看完再上机</div></div>
+<section class="sec" id="guide">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-right" style="--i:0">04</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">按键与装甲厚度</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Field Manual · Inputs &amp; Armor</div>
+      </div>
+      <p class="rv rv-left" style="--i:2">弹夹、换弹、部位装甲，全部按游戏内实际数值。</p>
+    </div>
 
-  <div class="ctrlGrid">
-    <div class="ctrlCard glass reveal">
-      <h3>✈ 飞机 · 空战对决</h3>
-      <div class="ctrlRow"><span>视角</span><span>鼠标移动（机头限速追随）</span></div>
-      <div class="ctrlRow"><span>机炮</span><span><kbd>左键</kbd> · 初速 880 m/s · 100/∞ · 换弹 5s</span></div>
-      <div class="ctrlRow"><span>瞄准放大</span><span><kbd>右键</kbd> 按住</span></div>
-      <div class="ctrlRow"><span>油门</span><span><kbd>W</kbd> 加速 · <kbd>S</kbd> 减速</span></div>
-      <div class="ctrlRow"><span>切换武器</span><span><kbd>1</kbd> 机炮（100/∞） · <kbd>2</kbd> 机载火箭炮（2/0）</span></div>
-      <div class="ctrlRow"><span>暂停</span><span><kbd>Esc</kbd> · 点击画面继续</span></div>
-      <div class="ctrlRow"><span>语音 / 静音</span><span><kbd>T</kbd> 开麦 · <kbd>Y</kbd> 收听 · <kbd>M</kbd></span></div>
-      <div class="ctrlRow"><span>观战</span><span><kbd>左键</kbd> 切目标 · 滚轮缩放</span></div>
+    <div class="tabs rv rv-left" style="--i:0" role="tablist" aria-label="载具操作表">
+      <button class="tab" role="tab" aria-selected="true" data-v="air">飞机</button>
+      <button class="tab" role="tab" aria-selected="false" data-v="heli">直升机</button>
+      <button class="tab" role="tab" aria-selected="false" data-v="aavs">防空车</button>
+      <button class="tab" role="tab" aria-selected="false" data-v="tank">坦克</button>
     </div>
-    <div class="ctrlCard glass reveal d1">
-      <h3>🚁 直升机 · MH-6 小鸟</h3>
-      <div class="ctrlRow"><span>视角</span><span>鼠标移动（机头缓慢追随）</span></div>
-      <div class="ctrlRow"><span>机枪</span><span><kbd>左键</kbd> · 机腹炮塔 · 100/∞ · 换弹 5s</span></div>
-      <div class="ctrlRow"><span>机头枪镜</span><span><kbd>右键</kbd> 按住</span></div>
-      <div class="ctrlRow"><span>前进 / 后退</span><span><kbd>W</kbd> / <kbd>S</kbd>（松开悬停）</span></div>
-      <div class="ctrlRow"><span>横移 / 升降</span><span><kbd>A</kbd><kbd>D</kbd> / <kbd>Q</kbd><kbd>E</kbd></span></div>
-      <div class="ctrlRow"><span>航空炸弹</span><span><kbd>2</kbd> 切换 · 2/0 · <kbd>左键</kbd> 投一枚</span></div>
-      <div class="ctrlRow"><span>双管霰弹（对决）</span><span><kbd>2</kbd> 切换 · 6/∞ · 换弹 5s · 只能平射</span></div>
-      <div class="ctrlRow"><span>投弹视角</span><span>自动俯视 + 20m / 40m 落点环</span></div>
-      <div class="ctrlRow"><span>炸弹引信</span><span>落地落海即爆 · 空中打不爆</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d2">
-      <h3>🛡 防空车 · 地面拦截</h3>
-      <div class="ctrlRow"><span>炮塔</span><span>鼠标控制旋转 / 俯仰</span></div>
-      <div class="ctrlRow"><span>高射机枪</span><span><kbd>左键</kbd> · 300/∞ · 换弹 5s</span></div>
-      <div class="ctrlRow"><span>火箭炮</span><span><kbd>2</kbd> 切换 · 2/0</span></div>
-      <div class="ctrlRow"><span>挪车 / 转向</span><span><kbd>W</kbd><kbd>S</kbd> / <kbd>A</kbd><kbd>D</kbd></span></div>
-      <div class="ctrlRow"><span>车体血量</span><span>150</span></div>
-      <div class="ctrlRow"><span>命中反馈</span><span>弹药箱 / 炮塔 / 车体（只报部位）</span></div>
-      <div class="ctrlRow"><span>火箭近炸</span><span>对敌 10m 内一击致命</span></div>
-      <div class="ctrlRow"><span>打法</span><span>占炮位 · 卡射界 · 主动换位</span></div>
-      <div class="ctrlRow"><span>危险动作</span><span>被飞机撞上＝同归于尽</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d2">
-      <h3>🚜 坦克 · 主炮</h3>
-      <div class="ctrlRow"><span>炮塔 / 炮口</span><span>鼠标移动</span></div>
-      <div class="ctrlRow"><span>前进 / 倒车</span><span><kbd>W</kbd> / <kbd>S</kbd></span></div>
-      <div class="ctrlRow"><span>车体转向</span><span><kbd>A</kbd> / <kbd>D</kbd></span></div>
-      <div class="ctrlRow"><span>开火 / 观察窗</span><span><kbd>左键</kbd> / <kbd>右键</kbd></span></div>
-      <div class="ctrlRow"><span>1 号 · 穿甲弹</span><span>1/∞ · 装填 3.6s</span></div>
-      <div class="ctrlRow"><span>2 号 · 燃烧弹</span><span>1/∞ · 装填 5.2s</span></div>
-      <div class="ctrlRow"><span>命中部位</span><span>炮塔 / 车体 / 履带 / 发动机 / 弹药箱</span></div>
-      <div class="ctrlRow"><span>部位装甲</span><span>炮塔 380 · 车体 260<br>弹药箱 120 · 发动机 75<br>履带 45</span></div>
-      <div class="ctrlRow"><span>车体装甲</span><span>100 点 · 击穿约 3 发击毁</span></div>
-      <div class="ctrlRow"><span>断带 / 熄火</span><span>打穿履带或发动机 → 本回合不能移动</span></div>
-      <div class="ctrlRow"><span>殉爆</span><span>打穿弹药箱 → 整车炸毁 + 22m 范围伤害</span></div>
-    </div>
-    <div class="ctrlCard glass reveal">
-      <h3>🖥 平台与设备</h3>
-      <div class="ctrlRow"><span>运行方式</span><span>浏览器打开即玩，<b>无需下载、免安装</b></span></div>
-      <div class="ctrlRow"><span>桌面</span><span>Chrome / Edge / Firefox / Safari 新版</span></div>
-      <div class="ctrlRow"><span>手机 · 平板</span><span>需外接<b>鼠标 + 键盘</b>（或蓝牙键鼠）</span></div>
-      <div class="ctrlRow"><span>触屏</span><span>不提供触屏操控，菜单可点按</span></div>
-      <div class="ctrlRow"><span>网络</span><span>单人练习可离线；联机需双方互连</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d1">
-      <h3>⚔ 伤害与弱点</h3>
-      <div class="ctrlRow"><span>撞击</span><span>撞海 / 撞地 / 撞楼即毁</span></div>
-      <div class="ctrlRow"><span>飞机相撞</span><span>不分敌我，同归于尽</span></div>
-      <div class="ctrlRow"><span>命中反馈</span><span>命中与被命中都会报部位<br>（驾驶舱 / 发动机 / 机翼 / 车体…）</span></div>
-      <div class="ctrlRow"><span>伤害口径</span><span>穿深 vs 部位装甲，打穿后按部位结构累计</span></div>
-      <div class="ctrlRow"><span>高爆子弹</span><span>防空车突袭 · 飞机 80/0，命中与落点带范围伤</span></div>
-      <div class="ctrlRow"><span>出界 / 超高</span><span>警告后持续掉血</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d2">
-      <h3>💥 引信与爆炸</h3>
-      <div class="ctrlRow"><span>火箭 · 对敌</span><span>10m 近炸，一击致命</span></div>
-      <div class="ctrlRow"><span>火箭 · 对队友</span><span>没有近炸，必须实碰</span></div>
-      <div class="ctrlRow"><span>航空炸弹</span><span>没有近炸 · 20m 致死 / 40m 波及</span></div>
-      <div class="ctrlRow"><span>空中拦截</span><span>没有：子弹打不爆火箭与炸弹</span></div>
-      <div class="ctrlRow"><span>连锁引爆</span><span>没有：弹药只由发射者起爆</span></div>
-      <div class="ctrlRow"><span>误伤播报</span><span>自炸＝误伤自己 · 炸队友＝误杀</span></div>
-    </div>
-    <div class="ctrlCard glass reveal">
-      <h3>🎯 弹道物理</h3>
-      <div class="ctrlRow"><span>初速</span><span>枪口 880 m/s + 载具完整速度</span></div>
-      <div class="ctrlRow"><span>速度叠加</span><span>前进下射、后退前射、侧飞爬升同一套公式</span></div>
-      <div class="ctrlRow"><span>速度衰减</span><span>真实空气阻力，600m 剩 81%</span></div>
-      <div class="ctrlRow"><span>下坠</span><span>真实重力 9.8，600m 掉约 2.3m</span></div>
-      <div class="ctrlRow"><span>伤害衰减</span><span>按动能（速度平方），600m 剩 65%</span></div>
-      <div class="ctrlRow"><span>三种角度</span><span>向上爬高减速 · 水平下坠最大 · 向下加速</span></div>
-      <div class="ctrlRow"><span>飞机</span><span>速度沿机头，合初速 975 m/s</span></div>
-      <div class="ctrlRow"><span>火箭推进</span><span>从零点火 1s 加速到 300 m/s，随后维持</span></div>
-      <div class="ctrlRow"><span>火箭燃料</span><span>约 2.2 秒 · 尾焰只在燃烧时可见</span></div>
-      <div class="ctrlRow"><span>燃料耗尽</span><span>二次阻力缓慢减速 + 重力下坠</span></div>
-    </div>
-    <div class="ctrlCard glass reveal">
-      <h3>🔊 声音会迟到</h3>
-      <div class="ctrlRow"><span>声速</span><span>343 m/s，一圈圈向外扩散</span></div>
-      <div class="ctrlRow"><span>距离感</span><span>1km 外的爆炸约 3 秒后才听到</span></div>
-      <div class="ctrlRow"><span>多普勒</span><span>迎面更早更尖 · 背离更晚更闷</span></div>
-      <div class="ctrlRow"><span>擦身而过</span><span>子弹 / 火箭掠过有破空声</span></div>
-      <div class="ctrlRow"><span>可闻上限</span><span>枪声 900m · 爆炸 4km</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d1">
-      <h3>🌐 联机与掉线</h3>
-      <div class="ctrlRow"><span>建房</span><span>6 位房间码，或邀请码 / 应答码</span></div>
-      <div class="ctrlRow"><span>规模</span><span>1v1 / 3v3 / 5v5</span></div>
-      <div class="ctrlRow"><span>流程</span><span>房主选图 → 分阵营 → 自动开局</span></div>
-      <div class="ctrlRow"><span>对局模式</span><span>歼灭（五局三胜）/ 死斗（先到目标击杀，1–100 可调）</span></div>
-      <div class="ctrlRow"><span>死斗规则</span><span>无限复活 · 无无敌时间 · 被击杀时短暂跟随击杀者</span></div>
-      <div class="ctrlRow"><span>分阵营</span><span>房主拖拽分配，45 秒超时重来</span></div>
-      <div class="ctrlRow"><span>胜负</span><span>五局三胜</span></div>
-      <div class="ctrlRow"><span>掉线</span><span>某队全员掉线＝该队判负</span></div>
-      <div class="ctrlRow"><span>房主中途掉线</span><span>比赛提前结束，判房主方负</span></div>
-      <div class="ctrlRow"><span>结算后房主掉线</span><span>战绩保留，只禁用「再来一局」</span></div>
-    </div>
-    <div class="ctrlCard glass reveal d2">
-      <h3>🎤 语音与识别</h3>
-      <div class="ctrlRow"><span>开麦 / 收音</span><span><kbd>T</kbd> / <kbd>Y</kbd>（接通房间后可用）</span></div>
-      <div class="ctrlRow"><span>路由</span><span>非房主 → 房主 → 其他人，听不到自己</span></div>
-      <div class="ctrlRow"><span>耳机</span><span>外放会把游戏音效漏给队友</span></div>
-      <div class="ctrlRow"><span>敌我识别</span><span>队友蓝 · 敌人红，屏幕内外都跟</span></div>
-      <div class="ctrlRow"><span>击杀数</span><span>右上角，由房主权威统计</span></div>
-      <div class="ctrlRow"><span>观战</span><span>队友还在战斗时自动进入</span></div>
+
+    <div class="rv rv-up" style="--i:1">
+      <div class="specset on" data-v="air">
+        <div class="spec-card">
+          <h4><i></i>飞行与视角</h4><div class="sub">Flight</div>
+          <dl class="rows">
+            <div class="row"><dt>视角</dt><dd>鼠标移动，机头限速追随</dd></div>
+            <div class="row"><dt>放大</dt><dd>按住 <kbd>右键</kbd></dd></div>
+            <div class="row"><dt>油门</dt><dd><kbd>W</kbd> 加速 · <kbd>S</kbd> 减速</dd></div>
+            <div class="row"><dt>暂停</dt><dd><kbd>Esc</kbd></dd></div>
+          </dl>
+        </div>
+        <div class="spec-card">
+          <h4><i></i>武器与弹夹</h4><div class="sub">Weapons</div>
+          <dl class="rows">
+            <div class="row"><dt>机炮</dt><dd><kbd>左键</kbd> · <b>880 m/s</b> · <span class="num">100 / ∞</span></dd></div>
+            <div class="row"><dt>换弹</dt><dd>打空自动 <b>5 秒</b></dd></div>
+            <div class="row"><dt>切换</dt><dd><kbd>1</kbd> 机炮 · <kbd>2</kbd> 火箭炮</dd></div>
+            <div class="row"><dt>火箭</dt><dd><span class="num">2 / 0</span> · 对敌 10m 近炸，对队友须实碰</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specset" data-v="heli">
+        <div class="spec-card">
+          <h4><i></i>飞行与视角</h4><div class="sub">Flight</div>
+          <dl class="rows">
+            <div class="row"><dt>视角</dt><dd>鼠标移动，机头缓慢追随</dd></div>
+            <div class="row"><dt>枪镜</dt><dd>按住 <kbd>右键</kbd></dd></div>
+            <div class="row"><dt>前后</dt><dd><kbd>W</kbd> / <kbd>S</kbd>，松开即悬停</dd></div>
+            <div class="row"><dt>横移升降</dt><dd><kbd>A</kbd><kbd>D</kbd> / <kbd>Q</kbd><kbd>E</kbd></dd></div>
+          </dl>
+        </div>
+        <div class="spec-card">
+          <h4><i></i>武器与投弹</h4><div class="sub">Weapons</div>
+          <dl class="rows">
+            <div class="row"><dt>机枪</dt><dd><kbd>左键</kbd> · <span class="num">100 / ∞</span></dd></div>
+            <div class="row"><dt>炸弹</dt><dd><kbd>2</kbd> 切换 · <span class="num">2 / 0</span></dd></div>
+            <div class="row"><dt>落点环</dt><dd>20m 致死 / 40m 波及</dd></div>
+            <div class="row"><dt>霰弹</dt><dd><kbd>2</kbd> · <span class="num">6 / ∞</span> · 只能平射</dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specset" data-v="aavs">
+        <div class="spec-card">
+          <h4><i></i>车体与炮塔</h4><div class="sub">Chassis</div>
+          <dl class="rows">
+            <div class="row"><dt>炮塔</dt><dd>鼠标控制旋转 / 俯仰</dd></div>
+            <div class="row"><dt>挪车</dt><dd><kbd>W</kbd><kbd>S</kbd> / <kbd>A</kbd><kbd>D</kbd></dd></div>
+            <div class="row"><dt>车体血量</dt><dd><span class="num">150</span> 点</dd></div>
+            <div class="row"><dt>炮位</dt><dd>预设 <b>7 个</b></dd></div>
+          </dl>
+        </div>
+        <div class="spec-card">
+          <h4><i></i>武器与弱点</h4><div class="sub">Weapons</div>
+          <dl class="rows">
+            <div class="row"><dt>高射机枪</dt><dd><kbd>左键</kbd> · <span class="num">300 / ∞</span></dd></div>
+            <div class="row"><dt>射速</dt><dd><b>18 发/s</b></dd></div>
+            <div class="row"><dt>弹药箱</dt><dd><b>2× 弱点</b>，殉爆波及 16m</dd></div>
+            <div class="row"><dt>火箭炮</dt><dd><kbd>2</kbd> · <span class="num">2 / 0</span></dd></div>
+          </dl>
+        </div>
+      </div>
+
+      <div class="specset" data-v="tank">
+        <div class="spec-card">
+          <h4><i></i>驾驶与观察</h4><div class="sub">Driving</div>
+          <dl class="rows">
+            <div class="row"><dt>炮塔</dt><dd>鼠标移动，炮口同向</dd></div>
+            <div class="row"><dt>前后</dt><dd><kbd>W</kbd> / <kbd>S</kbd></dd></div>
+            <div class="row"><dt>转向</dt><dd><kbd>A</kbd> / <kbd>D</kbd></dd></div>
+            <div class="row"><dt>观察窗</dt><dd>按住 <kbd>右键</kbd> · 22°</dd></div>
+          </dl>
+        </div>
+        <div class="spec-card">
+          <h4><i></i>弹药与装甲</h4><div class="sub">Firepower</div>
+          <dl class="rows">
+            <div class="row"><dt>穿甲弹</dt><dd><kbd>1</kbd> · 装填 <b>3.6s</b> · 780m 仍 403mm</dd></div>
+            <div class="row"><dt>燃烧弹</dt><dd><kbd>2</kbd> · 装填 <b>5.2s</b></dd></div>
+            <div class="row"><dt>装甲</dt><dd>炮塔 <b>380</b> · 车体 <b>260</b> · 弹药箱 <b>120</b></dd></div>
+            <div class="row"><dt>跳弹</dt><dd>着角 &gt; <b>72°</b></dd></div>
+          </dl>
+        </div>
+      </div>
     </div>
   </div>
 </section>
 
-<!-- ============ 05 无服务器联机（浅色玻璃） ============ -->
-<section class="lsec" id="net">
-  <div class="lsecHead reveal"><div class="lsecNo">— 08 · NO SERVER, NO LAG AUTHORITY</div>
-    <h2 class="lsecTitle">创新式无服务器联机</h2>
-    <div class="lsecDesc">WebRTC 点对点直连 · 房主浏览器担任权威服务器 · 市售网游手感</div></div>
-  <div class="netGrid">
-    <div class="netCard old glass liftable reveal">
-      <h3>传统网游</h3><div class="ncSub">CLIENT → GAME SERVER → CLIENT</div>
-      <svg viewBox="0 0 320 168">
-        <rect x="128" y="16" width="64" height="40" rx="8" fill="#aebdd2"/>
-        <rect x="140" y="26" width="40" height="6" rx="3" fill="#8895a8"/><rect x="140" y="38" width="28" height="6" rx="3" fill="#8895a8"/>
-        <g class="nline" fill="none" stroke-width="2">
-          <path d="M130 64 C110 98 80 110 52 122"/><path d="M160 64 L160 122"/><path d="M190 64 C210 98 240 110 268 122"/></g>
-        <g fill="#93a2b8"><circle cx="48" cy="132" r="13"/><circle cx="160" cy="132" r="13"/><circle cx="272" cy="132" r="13"/></g></svg>
-      <p>每一发子弹都要绕远程服务器一圈：租机器、看机房脸色、高峰期卡顿，停服即死。</p>
+<section class="sec" id="tech">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-left" style="--i:0">05</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">联机是怎么做出来的</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Devlog · Netcode Under the Hood</div>
+      </div>
+      <p class="rv rv-right" style="--i:2">五篇技术长文：WebRTC 数据通道 → 房主权威 → 预判回溯 → 子弹判定 → 弱网生存。</p>
     </div>
-    <div class="netCard new glass liftable reveal d1">
-      <h3>苍穹对决</h3><div class="ncSub">PLAYER ↔ PLAYER · HOST AUTHORITY</div>
-      <svg viewBox="0 0 320 168">
-        <g class="nline" fill="none" stroke-width="2.4">
-          <path d="M160 88 L64 32"/><path d="M160 88 L256 32"/><path d="M160 88 L36 94"/>
-          <path d="M160 88 L284 94"/><path d="M160 88 L92 146"/><path d="M160 88 L236 146"/></g>
-        <g class="nnode"><circle cx="160" cy="88" r="17" fill="#38bdf8"/><circle cx="160" cy="88" r="8" fill="#eaf6ff"/></g>
-        <g fill="#1d4ed8"><circle cx="64" cy="32" r="9"/><circle cx="256" cy="32" r="9"/><circle cx="36" cy="94" r="9"/>
-          <circle cx="284" cy="94" r="9"/><circle cx="92" cy="146" r="9"/><circle cx="236" cy="146" r="9"/></g></svg>
-      <p>玩家直连、20Hz 权威快照、本地预判即时反馈、掉线秒级判罚——零服务器成本。</p>
+
+    <div class="arts">
+      <a class="art rv rv-right" style="--i:0" href="/articles/p2p/">
+        <span class="n">01</span><h3>零服务器联机 <span>WebRTC</span></h3>
+        <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
+      </a>
+      <a class="art rv rv-right" style="--i:1" href="/articles/host-world/">
+        <span class="n">02</span><h3>房主小世界 <span>Architecture</span></h3>
+        <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
+      </a>
+      <a class="art rv rv-right" style="--i:2" href="/articles/prediction/">
+        <span class="n">03</span><h3>本地预判与权威回溯 <span>Netcode</span></h3>
+        <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
+      </a>
+      <a class="art rv rv-right" style="--i:3" href="/articles/ballistics/">
+        <span class="n">04</span><h3>一颗子弹的一生 <span>Hitbox</span></h3>
+        <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
+      </a>
+      <a class="art rv rv-right" style="--i:4" href="/articles/netcode/">
+        <span class="n">05</span><h3>弱网生存手册 <span>Resilience</span></h3>
+        <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
+      </a>
     </div>
-  </div>
-  <div class="stepRow">
-    <div class="stepCard glass reveal"><div class="sn">STEP 01</div><h4>房主生成房间码</h4>
-      <p>选好 1v1 / 3v3 / 5v5，点「生成房间码」拿到一个 <b>6 位数字</b>，发给好友。</p></div>
-    <div class="stepCard glass reveal d1"><div class="sn">STEP 02</div><h4>好友输码入房</h4>
-      <p>好友输入 6 位码即自动完成握手；公共信令不可用时，退回<b>邀请码 / 应答码</b>手动交换（流程照常）。</p></div>
-    <div class="stepCard glass reveal d2"><div class="sn">STEP 03</div><h4>人齐自动开局</h4>
-      <p>全员到齐 → 房主选图 → 拖拽分阵营 → 自动开局，全程不需要服务器跑游戏逻辑。</p></div>
-  </div>
-  <div class="netBadges reveal">
-    <div class="netBadge"><b>0</b> 元服务器开销</div><div class="netBadge"><b>20Hz</b> 权威状态同步</div>
-    <div class="netBadge"><b>P2P</b> 数据通道直连</div><div class="netBadge"><b>1v1/3v3/5v5</b> 全支持</div>
   </div>
 </section>
 
-<!-- ============ 09 技术专栏 ============ -->
-<section class="lsec" id="tech">
-  <div class="lsecHead reveal"><div class="lsecNo">— 09 · UNDER THE HOOD</div>
-    <h2 class="lsecTitle">联机是怎么实现的？</h2>
-    <div class="lsecDesc">五篇文章讲透网络通讯 · 第二篇附可交互架构演示图</div></div>
-  <div class="artRow">
-    <a class="artCard glass liftable reveal" href="/articles/p2p/">
-      <div class="mcBody"><div class="artNo">文章 · 一</div>
-        <div class="mcName">零服务器联机<span class="artTag">WebRTC</span></div>
-        <div class="mcDesc">WebRTC 数据通道、6 位房间码与手动信令、双通道设计。</div>
-        <span class="artRead">阅读全文 →</span></div></a>
-    <a class="artCard glass liftable reveal d1" href="/articles/host-world/">
-      <div class="mcBody"><div class="artNo">文章 · 二</div>
-        <div class="mcName">房主小世界<span class="artTag">架构</span></div>
-        <div class="mcDesc">星型拓扑、房主权威、20Hz 快照、掉线判罚，附架构演示图。</div>
-        <span class="artRead">阅读全文 →</span></div></a>
-    <a class="artCard glass liftable reveal d2" href="/articles/prediction/">
-      <div class="mcBody"><div class="artNo">文章 · 三</div>
-        <div class="mcName">预判与回溯<span class="artTag">网络同步</span></div>
-        <div class="mcDesc">本地预判即时反馈、权威对账回滚、延迟补偿。</div>
-        <span class="artRead">阅读全文 →</span></div></a>
-    <a class="artCard glass liftable reveal" href="/articles/ballistics/">
-      <div class="mcBody"><div class="artNo">文章 · 四</div>
-        <div class="mcName">一颗子弹的一生<span class="artTag">命中判定</span></div>
-        <div class="mcDesc">真实弹道、四个判定球、350/400ms 新鲜度检查与坦克穿甲弹的动能模型。</div>
-        <span class="artRead">阅读全文 →</span></div></a>
-    <a class="artCard glass liftable reveal d1" href="/articles/netcode/">
-      <div class="mcBody"><div class="artNo">文章 · 五</div>
-        <div class="mcName">弱网生存手册<span class="artTag">网络韧性</span></div>
-        <div class="mcDesc">抖动与丢包、双通道、幂等去重、掉线判罚与开局 150ms 门槛。</div>
-        <span class="artRead">阅读全文 →</span></div></a>
+<div class="cta">
+  <div class="wrap">
+    <div class="cta-card rv rv-zoom">
+      <div class="bg" aria-hidden="true">
+        <svg viewBox="0 0 1400 420" preserveAspectRatio="xMidYMid slice">
+          <g fill="none" stroke="#fff" stroke-width="1">
+            <path d="M0 210H1400M350 0V420M700 0V420M1050 0V420"/>
+            <circle cx="1050" cy="210" r="150" stroke-dasharray="2 10"/><circle cx="1050" cy="210" r="270" stroke-dasharray="2 14"/>
+          </g>
+          <g transform="translate(1050,210) scale(5.4) rotate(-20) translate(-32,-32)">
+            <use href="#i-jet" width="64" height="64" fill="#fff" stroke="none"/>
+          </g>
+        </svg>
+      </div>
+      <div class="cta-in">
+        <div>
+          <div class="eyebrow"><span class="bar"></span><span>Ready · No Install</span></div>
+          <h2 style="margin-top:14px">打开浏览器<br><em>就能起飞</em></h2>
+        </div>
+        <div class="cta-actions">
+          <a class="btn btn-orange js-enter" href="/play/">进入战场
+            <svg viewBox="0 0 16 16" fill="none"><use href="#i-arrow"/></svg>
+          </a>
+        </div>
+      </div>
+    </div>
   </div>
-</section>
-
-<div class="statBand">
-  <div class="statCell glass reveal"><b data-count="5">0</b><span>作战地图</span></div>
-  <div class="statCell glass reveal d1"><b data-count="5">0</b><span>玩法模式</span></div>
-  <div class="statCell glass reveal d2"><b data-count="5" data-suffix="v5">0</b><span>最大团战规模</span></div>
-  <div class="statCell glass reveal d3"><b data-count="100" data-suffix="%">0</b><span>免费 &amp; 无广告弹窗</span></div>
 </div>
-<footer class="lfoot">
-  <div><b>SKY DUEL</b> · 苍穹对决 — 纯前端 3D 空战网页游戏</div>
-  <div>Three.js 本地渲染 · WebRTC 点对点联机 · <a href="/LICENSE" style="color:#2563eb;text-decoration:none">MIT 开源协议</a>（可自由修改 / 分发 / 商用）</div>
+
+<footer class="foot">
+  <div class="wrap">
+    <div class="foot-in">
+      <p>Sky Duel · 苍穹对决 — 纯前端 3D 空战</p>
+      <p><a href="/LICENSE">MIT License</a> · <a href="mailto:411739056@qq.com">Contact</a></p>
+    </div>
+  </div>
 </footer>
 
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-bd" data-close></div>
+  <div class="sheet-panel" role="document">
+    <div class="sheet-bar">
+      <div class="eyebrow"><span class="idx" id="sheetNo">01</span><span class="bar"></span><span id="sheetEn">Dogfight</span></div>
+      <button class="sheet-close" type="button" aria-label="关闭" data-close>
+        <svg viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.9"/></svg>
+      </button>
+    </div>
+    <div class="sheet-grid">
+      <div class="sheet-main">
+        <h3 class="st" style="--i:0" id="sheetTitle">空战对决</h3>
+        <p class="role st" style="--i:1" id="sheetRole">飞机 vs 飞机 · 1v1 / 3v3 / 5v5</p>
+        <ol class="sheet-list" id="sheetList"></ol>
+        <dl class="sheet-specs st" style="--i:3" id="sheetSpecs"></dl>
+        <div class="sheet-cta st" style="--i:4">
+          <a class="btn js-enter" href="/play/">用这台载具开一局
+            <svg viewBox="0 0 16 16" fill="none"><use href="#i-arrow"/></svg>
+          </a>
+        </div>
+      </div>
+      <div>
+        <div class="art-slot" id="sheetArt">
+          <div id="veh3d" style="position:absolute;inset:0"></div>
+          <div class="v3d-hint"><span>拖拽旋转 · 滚轮缩放</span></div>
+        </div>
+        <div class="sheet-map"><span>Recommended</span><b id="sheetMap">太平洋海岛</b></div>
+      </div>
+    </div>
+  </div>
 </div>
-<script type="module" src="./js/landing.js?v=1480"></script>
+
+<div class="curtain" id="curtain" aria-hidden="true">
+  <div class="curtain-in"><b>进入战场</b><i></i></div>
+</div>
+
+<script type="module" src="./js/landing.js?v=1485"></script>
 </body>
 </html>

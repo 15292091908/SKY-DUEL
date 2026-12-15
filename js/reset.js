@@ -13,19 +13,19 @@ import {
   mapLobbyTimerId, pickTimer, setHostPeerId, setIAmHost, setMode, setMyTeam, setMySlot,
   setKillCount, setSbRows, setPickPhase, setMyPickSide, setPickDealPending, setPickTimer,
   setMapLobbyTimerId, setLobbyPickedMap, setAimYaw, setAimPitch, setZoom, setFireT, setMyName,
-} from './state.js?v=1607';
-import { modeDef } from './mode.js?v=1607';
-import { clearUnits } from './units.js?v=1607';
-import { resetState } from './match.js?v=1607';
-import { rockets, bullets, resetKillLedger } from './combat.js?v=1607';
-import { resetNetState } from './netev.js?v=1607';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
-import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1607';
-import { hideAllPanels } from './lobby.js?v=1607';
-import { showMenuScene } from './scene3d.js?v=1607';
-import { stopMicSend } from './voice.js?v=1607';
-import { hideLiveStats } from './live.js?v=1607';   // F 实时战绩（v3.22）
-import { hidePlaneScope } from './plane.js?v=1607';    // 飞机机炮瞄准镜（v3.32.6）
-import { hideAAGunScope } from './aagun.js?v=1607';   // 防空车高炮指挥镜（v3.32.6）
+} from './state.js?v=1609';
+import { modeDef } from './mode.js?v=1609';
+import { clearUnits } from './units.js?v=1609';
+import { resetState } from './match.js?v=1609';
+import { rockets, bullets, resetKillLedger } from './combat.js?v=1609';
+import { resetNetState } from './netev.js?v=1609';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
+import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1609';
+import { hideAllPanels } from './lobby.js?v=1609';
+import { showMenuScene } from './scene3d.js?v=1609';
+import { stopMicSend } from './voice.js?v=1609';
+import { hideLiveStats } from './live.js?v=1609';   // F 实时战绩（v3.22）
+import { hidePlaneScope } from './plane.js?v=1609';    // 飞机机炮瞄准镜（v3.32.6）
+import { hideAAGunScope } from './aagun.js?v=1609';   // 防空车高炮指挥镜（v3.32.6）
 
 /* 回到主菜单。opts.silent = 不弹提示（调用方自己已经提示过） */
 export function backToMenu(opts) {
@@ -33,7 +33,7 @@ export function backToMenu(opts) {
 
   // 1) 输入/视角：先松手，避免松开鼠标时还在开火
   setFireT(0); setAimYaw(0); setAimPitch(0); setZoom(false);
-  try { document.body.classList.remove('spectating', 'aimScope'); } catch (e) {}   // v3.46：观战/开镜的 HUD 收起状态不能带进大厅
+  try { document.body.classList.remove('spectating', 'aimScope', 'bombView'); } catch (e) {}   // v3.46：观战/开镜/投弹的 HUD 收起状态不能带进大厅
   if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) {} }
   try { stopMicSend(); } catch (e) { /* 语音未初始化 */ }
 
@@ -112,6 +112,7 @@ export function backToMenu(opts) {
     const hcu2 = $('heliCamUi'); if (hcu2) hcu2.classList.remove('on', 'bomb', 'shot');
     const hs2 = $('heliScope'); if (hs2) hs2.classList.remove('on');
     const ts2 = $('tankScope'); if (ts2) ts2.classList.remove('on', 'hot');
+    document.body.classList.remove('bombView');
   }
 
   if (!o.silent) { /* 提示由调用方负责，避免重复 toast */ }

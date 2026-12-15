@@ -1,27 +1,27 @@
 // js/sdp.js — 联机连接层（v3.4.1 从 main.js 抽出）
 // 手动 SDP 交换（邀请码/应答码逐个连接）+ 信令房间码（并行，失败回退手动）+ 延迟门槛（80ms 踢出）+ beginMatch 开局。
-import { modeField, modeMeta } from './mode.js?v=1607';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
-import { backToMenu } from './reset.js?v=1607';           // 软重置（返回菜单不刷新）
+import { modeField, modeMeta } from './mode.js?v=1609';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
+import { backToMenu } from './reset.js?v=1609';           // 软重置（返回菜单不刷新）
 import {
   STATE, roster, nets, mode, gamemode, iAmHost, myPeerId, myTeam, netSize, pingProbe,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostNameHint,
   hostNameHint, myName, mapLobbyTimerId, pickTimer, setPickTimer, setPickPhase, setMyPickSide, setPickDealPending, setKillCount,
-} from './state.js?v=1607';
-import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1607';
-import { Net, cleanName } from './net.js?v=1607';
+} from './state.js?v=1609';
+import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1609';
+import { Net, cleanName } from './net.js?v=1609';
 import {
   signalProbe, signalShutdown, signalCreate, makeRoomCode, signalHostPoll, signalHostOffer,
   signalBeaconRefresh, signalJoin, signalJoinPoll, signalJoinAnswer, signalJoinDone,
-} from './signal.js?v=1607';
-import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast } from './netev.js?v=1607';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1607';
-import { checkRoundEnd, resetKillLedger } from './combat.js?v=1607';
-import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1607';
-import { audio } from './core.js?v=1607';
-import { clearMenuProps } from './scene3d.js?v=1607';
-import { buildAllUnits } from './units.js?v=1607';
+} from './signal.js?v=1609';
+import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast } from './netev.js?v=1609';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1609';
+import { checkRoundEnd, resetKillLedger } from './combat.js?v=1609';
+import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1609';
+import { audio } from './core.js?v=1609';
+import { clearMenuProps } from './scene3d.js?v=1609';
+import { buildAllUnits } from './units.js?v=1609';
 // main.js（循环依赖：仅运行时函数调用）
-import { nextRound, lockPointer } from './match.js?v=1607';
+import { nextRound, lockPointer } from './match.js?v=1609';
 
 /* ================= 联机：手动 SDP 交换（mesh 多人） ================= */
 // 主机：选规模 → 逐个为每个好友生成邀请码并连接
@@ -504,8 +504,10 @@ export function beginMatch() {
   /* 准星兜底（v3.31.1）：上一局可能在开镜 / 投弹视角里退出，内联 display:none 留着。
      每场开局统一打开一次；要隐藏的模式会在自己的首帧 update 里再关掉。 */
   setReticleVisible(true);
+  /* v3.55：上一局的 HUD 收起类（开镜 / 投弹视角 / 观战）不能带进新一场（重赛时特别容易残留） */
+  try { document.body.classList.remove('aimScope', 'bombView', 'spectating'); } catch (e) {}
   /* v3.25：安卓触屏控件已移除，这里不再需要显示触屏 UI / 语音按钮 */
-  STATE.myScore = 0; STATE.foeScore = 0; STATE.s0 = 0; STATE.s1 = 0; STATE.roundNum = 0; STATE.matchEnded = false;
+  STATE.myScore = 0; STATE.foeScore = 0; STATE.s0 = 0; STATE.s1 = 0; STATE.roundNum = 0; STATE.matchEnded = false; STATE.matchDraw = false;
   setKillCount(0); resetKillLedger();
   if (mode !== 'practice') buildAllUnits();
   // 规则对齐（v3.15）：加入方最初那次 team 报文若丢了 mt/kt，这里再补一遍（team 与 round 都在事件通道上，顺序可靠）

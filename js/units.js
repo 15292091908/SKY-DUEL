@@ -5,12 +5,12 @@ import {
   planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world,
   me, meAAGun, meIsAAGun,
   setMyPlane, setMe, setMyAAGun, setMeAAGun, setBot, setMyTeam, setMySlot, setMeIsAAGun,
-} from './state.js?v=1607';
-import { AAGUN_HP, SPAWN_Z } from './config.js?v=1607';
-import { modeField } from './mode.js?v=1607';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
-import { scene } from './core.js?v=1607';
-import { buildPlane, makeFighter } from './plane.js?v=1607';
-import { buildAAGun, makeAAGun } from './aagun.js?v=1607';
+} from './state.js?v=1609';
+import { AAGUN_HP, SPAWN_Z } from './config.js?v=1609';
+import { modeField } from './mode.js?v=1609';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
+import { scene } from './core.js?v=1609';
+import { buildPlane, makeFighter } from './plane.js?v=1609';
+import { buildAAGun, makeAAGun } from './aagun.js?v=1609';
 
 export function spawnPos(team, slot, teamSize) {
   const x = (slot - (teamSize - 1) / 2) * 140;
@@ -49,15 +49,60 @@ function enemyGroundPositions(team) {
   for (const id in aaguns) if (aaguns[id].alive && aaguns[id].team !== team) out.push(aaguns[id].aagun.group.position);
   return out;
 }
-function pickFarthest(cands, team) {
-  const foes = enemyGroundPositions(team);
+/* 同队存活单位位置（v3.55）：死斗多人同时复活时不能选到同一个点。
+   旧版 safeAAGunSpawn 的候选表与 slot 无关、也不看队友位置 —— 同一队几辆防空车
+   同时复活时每个人都挑中"离敌人最远"的同一个炮位，车体直接重叠穿模。
+   ground=true 只看地面载具（aaguns），false 只看空中单位（planes）；本地玩家实体
+   不在字典里，要按当前阵营单独补进去。 */
+function allyPositions(team, ground) {
+  const out = [];
+  if (myTeam === team) {
+    if (ground) { if (meIsAAGun && myAAGun && meAAGun && meAAGun.alive) out.push(myAAGun.group.position); }
+    else if (!meIsAAGun && myPlane && me && me.alive) out.push(myPlane.group.position);
+  }
+  if (ground) {
+    for (const id in aaguns) if (aaguns[id].alive && aaguns[id].team === team) out.push(aaguns[id].aagun.group.position);
+  } else {
+    for (const id in planes) if (planes[id].alive && planes[id].team === team) out.push(planes[id].plane.group.position);
+  }
+  return out;
+}
+/* 与存活队友的最小间距（米）：地面车体半长 2.65×2≈5.3m，留足余量；空中相撞判定 7m */
+const SPAWN_CLEAR = { ground: 14, air: 26 };
+function distTo(c, list, horiz) {
+  let d = Infinity;
+  for (const f of list) {
+    const dd = horiz ? Math.hypot(c.x - f.x, c.z - f.z) : c.distanceTo(f);
+    if (dd < d) d = dd;
+  }
+  return d;
+}
+function pickFarthestFrom(cands, foes) {
   let best = cands[0], bestD = -Infinity;
   for (const c of cands) {
-    let d = Infinity;
-    for (const f of foes) d = Math.min(d, Math.hypot(c.x - f.x, c.z - f.z));
+    const d = distTo(c, foes, true);   // 与旧版一致：离敌人按水平距离算
     if (d > bestD) { bestD = d; best = c; }
   }
   return best;
+}
+function pickFarthest(cands, team, ground) {
+  const foes = enemyGroundPositions(team);
+  const mates = allyPositions(team, !!ground);
+  if (mates.length) {
+    const clr = ground ? SPAWN_CLEAR.ground : SPAWN_CLEAR.air;
+    // 先排除被存活队友占住（或贴得太近）的候选点
+    const free = cands.filter((c) => distTo(c, mates, !!ground) > clr);
+    if (free.length) return pickFarthestFrom(free, foes);
+    // 极端情况（候选点全被队友占着）：先保证离队友最远，再比离敌人，避免完全重叠
+    let best = cands[0], bestM = -Infinity, bestE = -Infinity;
+    for (const c of cands) {
+      const m = distTo(c, mates, !!ground);
+      const e = distTo(c, foes, true);
+      if (m > bestM + 1e-6 || (Math.abs(m - bestM) <= 1e-6 && e > bestE)) { best = c; bestM = m; bestE = e; }
+    }
+    return best;
+  }
+  return pickFarthestFrom(cands, foes);
 }
 // 空中单位（飞机 / 直升机）：在己方空域前后各拉开一档 + 左右错开，尽量远离所有敌人
 export function safeSpawnPos(team, slot, teamSize) {
@@ -70,9 +115,9 @@ export function safeSpawnPos(team, slot, teamSize) {
       cands.push(new THREE.Vector3(x, sp.airY, baseZ * f));
     }
   }
-  return pickFarthest(cands, team);
+  return pickFarthest(cands, team, false);
 }
-// 地面单位（防空车）：在预设炮位里挑离敌机最远的那个
+// 地面单位（防空车）：在预设炮位里挑离敌机最远、且没被存活队友占住的炮位
 export function safeAAGunSpawn(team, slot, aaSpawns) {
   let list = (aaSpawns && aaSpawns.length) ? aaSpawns : [{ x: 0, z: 0 }];
   /* 点位带 team 的地图（坦克对决）：先按队伍过滤，死斗重生不会落到对面出生区 */
@@ -81,7 +126,7 @@ export function safeAAGunSpawn(team, slot, aaSpawns) {
     if (f.length) list = f;
   }
   const cands = list.map((s) => new THREE.Vector3(s.x, (world && world.groundY) ? world.groundY(s.x, s.z) : 0, s.z));
-  return pickFarthest(cands, team);
+  return pickFarthest(cands, team, true);
 }
 
 export function clearUnits() {

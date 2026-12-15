@@ -1,7 +1,7 @@
 // js/config.js — 《苍穹对决》全局可调参数（v3.3 从 main.js 抽出）
 // 所有游戏性数值集中在此：改数值不必翻主文件。导出后各模块按需 import。
 
-export const GAME_VERSION = 'v3.54.4';
+export const GAME_VERSION = 'v3.56.0';
 export const MODE_SIZE = { 'net': 2 };
 export const SPAWN_Z = 900;
 export const AAGUN_HP = 150;
@@ -117,6 +117,13 @@ export const DM_KILL_TARGET = 20;       // 默认击杀目标（房主可在建�
 export const DM_KILL_TARGET_MIN = 1;    // 击杀目标下限（房主面板 / cfg 报文都会夹紧）
 export const DM_KILL_TARGET_MAX = 100;  // 击杀目标上限（避免手滑填 9999 打不完）
 export const DM_KILLCAM_HARD_MS = 6000; // 击杀镜头兜底：重生报文丢失时不至于一直黑在死亡视角
+/* v3.56：死斗平局 —— 某队先达到目标击杀后，不立刻判胜，而是再等这段时间（毫秒）：
+   窗口内对方也达到目标（互射同归于尽 / 撞机 / 同一瞬间双方都打满）→ 平局；
+   窗口结束仍只有先达标的那一队 → 判其获胜。窗口期间不冻结战场，联机对方在途的致命命中仍能结算。 */
+export const DM_DRAW_WINDOW_MS = 300;
+/* v3.55：终局定格时长（毫秒）。死斗最后一个人头落地后不立刻弹结算面板 ——
+   先冻住战场并亮「最终胜利 / 惜败」横幅，与歼灭最后一回合 settleRound → 3.2s → 结算同一节奏。 */
+export const MATCH_END_HOLD_MS = 3200;
 export const MAX_AIM = 0.55;       // 视角最大偏移量（弧度，~31°）
 export const TURN_RATE = 2.4;      // 飞机追赶视角的最大转弯速率（rad/s）
 export const PITCH_RATE = 1.8;     // 俯仰追赶速率

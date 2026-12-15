@@ -14,8 +14,8 @@
 //   · 相机跟"视角"而不是"炮塔"→ 机体追赶时画面不再被拽回（修复一抽一抽）
 //   · 所有角度差都做 ±π 归一 → 不会绕远路 / 下一回合原地狂转
 import * as THREE from 'three';
-import { ensureScopeSkin } from './hud.js?v=1607';   // 开镜外框皮肤（四台载具共用，v3.32.6）
-import { Batch, tf, loft, wing, zCyl, rodGeo, ball, paintMat } from './modelkit.js?v=1607';
+import { ensureScopeSkin } from './hud.js?v=1609';   // 开镜外框皮肤（四台载具共用，v3.32.6）
+import { Batch, tf, loft, wing, zCyl, rodGeo, ball, paintMat } from './modelkit.js?v=1609';
 
 export const HELI = {
   speedMax: 108, speedBack: -40,
@@ -735,6 +735,10 @@ export function ensureCamUi() {
  * @param {object} extra { spd, weapon, ammo, res, reload } —— 枪镜读数
  */
 export function setCamUi(kind, alt, extra) {
+  /* v3.55：投弹视角（bomb）给 body 挂 bombView —— hud.js 的皮肤 CSS 据此收起
+     常规 HUD（自机面板 / 武器条 / 战术地图 / 按键提示 / 准星），只留投弹框与落点环。
+     其它 kind（null / gun / shot）一律摘掉，避免类残留到普通视角或下一个模式。 */
+  if (typeof document !== 'undefined') document.body.classList.toggle('bombView', kind === 'bomb');
   if (!kind) {
     if (camUi && camUi.dataset.kind) { camUi.classList.remove('on'); camUi.dataset.kind = ''; }
     if (heliScopeEl && heliScopeEl.classList.contains('on')) heliScopeEl.classList.remove('on');

@@ -7,22 +7,22 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1610';
+import { scene, camera, effects, audio } from '../../core.js?v=1611';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
   planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
-} from '../../state.js?v=1610';
+} from '../../state.js?v=1611';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1610';
-import { showPart, setReticleVisible } from '../../hud.js?v=1610';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1610';
-import { HeliDuelBot } from './ai.js?v=1610';
-import { partDamageHeli2 } from '../../damage.js?v=1610';   // 全游戏部位倍率表（v3.32.9 合表）
-import { RIGS } from './maps/oilrig.js?v=1610';
-import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1610';   // v3.44 练习编成零件
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1610';
+} from '../../combat.js?v=1611';
+import { showPart, setReticleVisible } from '../../hud.js?v=1611';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1611';
+import { HeliDuelBot } from './ai.js?v=1611';
+import { partDamageHeli2 } from '../../damage.js?v=1611';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1611';
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1611';   // v3.44 练习编成零件
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1611';
 
 // ── 本模式参数 ──
 export const DUEL = {
@@ -154,6 +154,26 @@ function fireMachineGun(f, ctx) {
    和坦克的炮击事件同一套通道（带 eid 去重、有限流保护）。 */
 let drumEidN = 0;
 const drumSeen = new Set();
+/* v3.58：双管霰弹左右各一具吊舱、各一个弹巢 —— 换弹时左右两侧的弹巢都要抛下来。
+   返回左右两具吊舱口的世界坐标（buildHeli 的 shotPods 顺序：0=左、1=右）。 */
+function shotPodOrigins(plane, fallback) {
+  const out = [];
+  if (plane && plane.shotPods && plane.shotPods.length >= 2) {
+    plane.group.updateMatrixWorld(true);
+    for (let i = 0; i < 2; i++) out.push(plane.shotPods[i].getWorldPosition(new THREE.Vector3()));
+  }
+  if (!out.length) {
+    const o = fallback ? fallback.clone() : new THREE.Vector3();
+    const a = o.clone(), b = o.clone();
+    a.x -= 0.7; b.x += 0.7;
+    out.push(a, b);
+  }
+  return out;
+}
+function dropDrumsBothSides(plane, dir, fallback) {
+  const os = shotPodOrigins(plane, fallback);
+  for (let i = 0; i < os.length; i++) dropDrum(os[i], dir);
+}
 function dropDrum(origin, dir) {
   effects.casing(origin, dir, 'drum', null);
   if (mode === 'practice') return;
@@ -223,8 +243,9 @@ function fireShotgun(f, ctx) {
   if (ctx.audio) ctx.audio.shoot();
   effects.muzzle(origin, 1.1);
   effects.shake(DUEL.shotRecoil);
-  /* v3.45：弹巢里的最后一颗打出去 → 把整个弹巢抛下来（霰弹没有单颗弹壳） */
-  if (magAmmo <= 1) dropDrum(origin, _sDir);
+  /* v3.45：弹巢里的最后一颗打出去 → 把整个弹巢抛下来（霰弹没有单颗弹壳）
+     v3.58：左右两侧吊舱的弹巢一起抛（旧版只抛了最后一发射击的那一侧 = 永远右边） */
+  if (magAmmo <= 1) dropDrumsBothSides(f.plane, _sDir, origin);
   updateWeaponHud();
 }
 
@@ -271,7 +292,7 @@ export function botFire(botEnt, id, dist) {
     b.owner = botEnt.id || 'bot';   // v3.44：多台 AI 的霰弹各自归因
     b.casing = 2;                   // v3.45：霰弹不抛单颗弹壳
   }
-  if (_lastShell) dropDrum(origin, _bSgFwd);
+  if (_lastShell) dropDrumsBothSides(pl, _bSgFwd, origin);   // v3.58：左右两个弹巢一起抛
   effects.muzzle(origin, 1.1);
   audio.shoot();
   return { origin: origin.clone(), dir: _bSgFwd.clone() };

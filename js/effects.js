@@ -19,19 +19,20 @@ const _splashSpoutGeo = new THREE.CylinderGeometry(0.55, 0.16, 1.0, 12, 1, true)
      · tank_heat 坦克燃烧弹的大弹壳（铜红）
      · drum      直升机对决的霰弹弹巢 —— 6 发打空后整个抛下来（霰弹本身不抛单壳）
    物理只做三件事：初速（侧向 + 向上 + 载具速度的 55%）、重力、落地即停。
-   落地/落海后 1 秒消失（用户口径）。刻意**不做**建筑碰撞检测 —— 弹壳直径只有 5cm，
-   落在屋顶或墙后本来就看不出区别，而每帧对上百枚弹壳做世界碰撞是纯浪费。
+   v3.58：落地后保留 1 秒再消失（不再"飞 1.2s 离开镜头就截断"）；落海会溅小水花并下沉；
+   还会被自己或别人飞机的尾流 / 直升机旋翼下洗气流吹走（纯本地风场，effects.casingWinds）。
+   刻意**不做**建筑碰撞检测 —— 弹壳直径只有 5cm，落在屋顶或墙后本来就看不出区别。
    池子按种类预建，满了就丢新的（最坏情况是"这一发看不到弹壳"，不会掉帧）。 */
 /* port = 抛壳窗相对**炮口**的偏移（沿弹道方向取负 = 向后，side = 右，up = 上）。
    v3.49：以前所有弹壳都从炮口（pos 就是枪口/炮口）生成，等于"子弹和弹壳同一个孔往外冒"。
    现在按载具给出抛壳窗：机枪/机炮 = 枪机侧面（退后 0.55m、右侧 0.4m）；
    坦克 = 炮塔尾舱（退后 1.35m、右侧 0.55m）；霰弹巢 = 机炮下方直接掉。 */
 const CASING_KINDS = {
-  mg:        { r: 0.052, h: 0.24, color: 0xc9a441, metalness: 0.78, roughness: 0.40, v: 3.4, up: 2.7, spin: 15, cap: 64, port: { back: 1.15, side: 0.34, up: -0.04 } },
-  he:        { r: 0.052, h: 0.24, color: 0xd4532a, metalness: 0.55, roughness: 0.50, v: 3.4, up: 2.7, spin: 15, cap: 32, port: { back: 1.15, side: 0.34, up: -0.04 } },
-  tank_ap:   { r: 0.095, h: 0.44, color: 0xd9b451, metalness: 0.72, roughness: 0.44, v: 4.2, up: 3.3, spin: 9,  cap: 18, port: { back: 2.90, side: 0.55, up: 0.05 } },
-  tank_heat: { r: 0.095, h: 0.44, color: 0xb04a22, metalness: 0.48, roughness: 0.55, v: 4.2, up: 3.3, spin: 9,  cap: 18, port: { back: 2.90, side: 0.55, up: 0.05 } },
-  drum:      { r: 0.155, h: 0.30, color: 0x8f959b, metalness: 0.85, roughness: 0.34, v: 1.7, up: 1.1, spin: 7,  cap: 6,  port: { back: 0.30, side: 0.0, up: -0.30 } },
+  mg:        { r: 0.052, h: 0.24, color: 0xc9a441, metalness: 0.78, roughness: 0.40, v: 3.4, up: 2.7, spin: 15, cap: 96, port: { back: 1.15, side: 0.34, up: -0.04 } },
+  he:        { r: 0.052, h: 0.24, color: 0xd4532a, metalness: 0.55, roughness: 0.50, v: 3.4, up: 2.7, spin: 15, cap: 56, port: { back: 1.15, side: 0.34, up: -0.04 } },
+  tank_ap:   { r: 0.095, h: 0.44, color: 0xd9b451, metalness: 0.72, roughness: 0.44, v: 4.2, up: 3.3, spin: 9,  cap: 24, port: { back: 2.90, side: 0.55, up: 0.05 } },
+  tank_heat: { r: 0.095, h: 0.44, color: 0xb04a22, metalness: 0.48, roughness: 0.55, v: 4.2, up: 3.3, spin: 9,  cap: 24, port: { back: 2.90, side: 0.55, up: 0.05 } },
+  drum:      { r: 0.155, h: 0.30, color: 0x8f959b, metalness: 0.85, roughness: 0.34, v: 1.7, up: 1.1, spin: 7,  cap: 12, port: { back: 0.30, side: 0.0, up: -0.30 } },
 };
 const CASING_CULL_SQ = 110 * 110;   // 110m 外的弹壳是亚像素，直接不生成（也避免池子被远处占满）
 const CASING_LAND_LIFE = 1.0;       // 落地/落海后存活秒数（用户指定 1s）
@@ -59,6 +60,10 @@ export class Effects {
     this.scene = scene;
     this.camera = camera || null;      // 抛壳的距离剔除要用相机位置（core.js 传入）
     this.groundFn = null;              // 地形高度（loop.js 在换图时注入；没有地形时按海平面 0）
+    this.waterAt = null;               // v3.58：水面判定（loop.js 换图时注入）—— 弹壳落水要溅水花并下沉
+    this.waterYAt = null;              // 水面高度
+    this.casingWinds = [];             // v3.58：纯本地弹壳风场（飞机尾流 / 直升机旋翼下洗气流）
+    this.casingWindN = 0;
     this._groundWorld = undefined;
     this.bursts = [];   // 粒子组
     this.sprites = [];  // 冲击波 / 枪口闪光
@@ -189,9 +194,15 @@ export class Effects {
     const K = CASING_KINDS[kind] || CASING_KINDS.mg;
     if (this.camera && this.camera.position.distanceToSquared(pos) > CASING_CULL_SQ) return;
     const s = this._casingPool(kind in CASING_KINDS ? kind : 'mg');
-    let c = null;
-    for (let i = 0; i < s.list.length; i++) if (!s.list[i].active) { c = s.list[i]; break; }
-    if (!c) return;   // 池满：这一发不抛（比掉帧好）
+    let c = null, oldest = null, oldestT = -1;
+    for (let i = 0; i < s.list.length; i++) {
+      const q = s.list[i];
+      if (!q.active) { c = q; break; }
+      if (q.t > oldestT) { oldestT = q.t; oldest = q; }
+    }
+    /* v3.58：池满时回收最老的一枚（不再丢新弹壳）—— 弹壳现在会一路飞到落地/落水 */
+    if (!c) c = oldest || s.list[0];
+    if (!c) return;
 
     /* 右侧 = dir × up。近乎垂直发射时叉积退化 → 退回世界 X 轴，保证弹壳仍朝侧面飞 */
     _csRight.copy(dir).cross(_csUp);
@@ -218,6 +229,7 @@ export class Effects {
 
     c.spin.set((Math.random() - 0.5) * K.spin, (Math.random() - 0.5) * K.spin, (Math.random() - 0.5) * K.spin);
     c.landed = false; c.landT = 0; c.t = 0; c.active = true;
+    c.inWater = false; c.inWaterT = 0; c.waterY = 0;
 
     /* 弹巢是"整块掉下去"：初速小、不怎么转，落地时平躺更自然 */
     if (kind === 'drum') { c.vel.multiplyScalar(0.55); c.spin.multiplyScalar(0.35); }
@@ -229,6 +241,8 @@ export class Effects {
   }
 
   _updateCasings(dt) {
+    const winds = this.casingWinds;
+    const windN = this.casingWindN | 0;
     for (const kind in this._casings) {
       const list = this._casings[kind].list;
       for (let i = 0; i < list.length; i++) {
@@ -236,6 +250,59 @@ export class Effects {
         if (!c.active) continue;
         c.t += dt;
         const m = c.mesh;
+
+        /* ---- v3.58 弹壳风场（纯本地）：自己 / 别人的飞机尾流与直升机旋翼下洗气流 ----
+           飞机：沿机尾方向的吹洗气流（从机头吹向机尾 + 略向下），半径内的弹壳被吹着走；
+           直升机：旋翼下方圆柱形下洗气流（向下 + 贴地向外扩散），能把地面上的弹壳吹起来。 */
+        if (windN > 0 && !c.inWater) {
+          const px = m.position.x, py = m.position.y, pz = m.position.z;
+          let wx = 0, wy = 0, wz = 0;
+          for (let w = 0; w < windN; w++) {
+            const s = winds[w];
+            if (s.type === 1) {   // 直升机旋翼下洗
+              const dx = px - s.x, dz = pz - s.z;
+              const hd = Math.hypot(dx, dz);
+              if (hd >= s.r || py > s.y + 5 || py < s.y - 56) continue;
+              const f = 1 - hd / s.r;
+              const k = s.power * (0.3 + 0.7 * f);
+              if (hd > 0.05) { wx += (dx / hd) * k * 0.55; wz += (dz / hd) * k * 0.55; }
+              wy -= k * 0.9;
+            } else {              // 固定翼：机尾吹洗气流
+              const dx = px - s.x, dy = py - s.y, dz = pz - s.z;
+              const d2 = dx * dx + dy * dy + dz * dz;
+              if (d2 >= s.r * s.r) continue;
+              const f = 1 - Math.sqrt(d2) / s.r;
+              const k = s.power * f * f;
+              wx += s.dx * k; wy += s.dy * k; wz += s.dz * k;
+            }
+          }
+          const wm = Math.hypot(wx, wy, wz);
+          if (wm > 0.05) {
+            if (c.landed) {
+              if (wm > 14) {   // 停在地面的弹壳被强风（低空掠过 / 旋翼下洗）吹起来
+                c.landed = false; c.landT = 0;
+                c.vel.set(wx * 0.22, Math.max(1.2, Math.abs(wy) * 0.12 + 1.2), wz * 0.22);
+                c.spin.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
+              }
+            } else {
+              c.vel.x += wx * dt; c.vel.y += wy * dt; c.vel.z += wz * dt;
+            }
+          }
+        }
+
+        /* ---- v3.58 落水：不再浮在水面 —— 溅小水花 + 水阻下沉，短暂沉没后消失 ---- */
+        if (c.inWater) {
+          c.inWaterT += dt;
+          c.vel.x *= Math.exp(-6 * dt); c.vel.z *= Math.exp(-6 * dt);
+          c.vel.y += (-1.0 - c.vel.y) * Math.min(1, dt * 4);
+          m.position.addScaledVector(c.vel, dt);
+          m.rotation.x += c.spin.x * dt * 0.25;
+          m.rotation.y += c.spin.y * dt * 0.25;
+          m.rotation.z += c.spin.z * dt * 0.25;
+          if (c.inWaterT > 1.1 || m.position.y < c.waterY - 1.3) { c.active = false; m.visible = false; }
+          continue;
+        }
+
         if (!c.landed) {
           c.vel.y -= 9.8 * dt;
           c.vel.multiplyScalar(Math.max(0, 1 - 0.25 * dt));
@@ -243,22 +310,31 @@ export class Effects {
           m.rotation.x += c.spin.x * dt;
           m.rotation.y += c.spin.y * dt;
           m.rotation.z += c.spin.z * dt;
-          const g = this._groundAt(m.position.x, m.position.z);
+          const x = m.position.x, z = m.position.z;
+          const water = !!(this.waterAt && this.waterAt(x, z));
+          const g = water ? (this.waterYAt ? this.waterYAt(x, z) : 0) : this._groundAt(x, z);
           if (m.position.y - c.half <= g) {
-            m.position.y = g + c.half;
-            /* 一次很小的回弹（0.28 的垂直恢复 + 强烈水平摩擦）后立刻停住 ——
-               完全硬停看起来像"弹壳冻住了"，弹两下才有重量感 */
-            c.vel.y = -c.vel.y * 0.28;
-            c.vel.x *= 0.3; c.vel.z *= 0.3;
-            c.spin.multiplyScalar(0.25);
-            if (c.vel.y < 0.6) { c.vel.y = 0; c.landed = true; c.vel.set(0, 0, 0); c.spin.set(0, 0, 0); }
+            if (water) {
+              m.position.y = g + 0.02;
+              this.waterSplash(new THREE.Vector3(x, g + 0.06, z), 'small');
+              c.inWater = true; c.inWaterT = 0; c.waterY = g;
+              c.vel.multiplyScalar(0.12);
+              c.vel.y = -0.7 - Math.random() * 0.5;
+              c.spin.multiplyScalar(0.3);
+            } else {
+              m.position.y = g + c.half;
+              /* 一次很小的回弹（0.28 的垂直恢复 + 强烈水平摩擦）后立刻停住 ——
+                 完全硬停看起来像"弹壳冻住了"，弹两下才有重量感 */
+              /* v3.58：高空落下的弹壳不再大幅弹起（封顶 3.2 m/s ≈ 半米）—— 落地后很快静止，1s 后消失 */
+              c.vel.y = Math.min(-c.vel.y * 0.28, 3.2);
+              c.vel.x *= 0.3; c.vel.z *= 0.3;
+              c.spin.multiplyScalar(0.25);
+              if (c.vel.y < 0.6) { c.vel.y = 0; c.landed = true; c.vel.set(0, 0, 0); c.spin.set(0, 0, 0); }
+            }
           }
-          if (c.t > 6) { c.landed = true; c.landT = 0; }   // 兜底：掉进深坑/异常地形时 6s 后强制收
-          /* 高空抛壳（飞机 280m 高度）要落 7 秒多 —— 人早就飞走了，弹壳只是天上的一个亚像素点。
-             飞出去 1.2s 且离开镜头 40m 就直接收掉，把池子留给身边真正看得见的那几枚。 */
-          if (!c.landed && c.t > 1.2 && this.camera && this.camera.position.distanceToSquared(m.position) > 1600) {
-            c.active = false; m.visible = false; continue;
-          }
+          /* v3.58：删除旧版「飞 1.2s 离镜头 40m 就消失」「6s 强制算落地」的截断 ——
+             用户要求弹壳一直存在到落地/落水：落地后保留 1 秒（CASING_LAND_LIFE）再消失，落水则沉没后消失。 */
+          if (c.t > 40) { c.active = false; m.visible = false; }   // 极端异常兜底
         } else {
           c.landT += dt;
           if (c.landT >= CASING_LAND_LIFE) { c.active = false; m.visible = false; }

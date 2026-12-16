@@ -6,10 +6,10 @@
    ========================================================================== */
 
 import * as THREE from 'three';
-import { buildPlane } from './plane.js?v=1610';
-import { buildHeli, buildBomb } from './heli.js?v=1610';
-import { buildAAGun } from './aagun.js?v=1610';
-import { buildTank } from './tank.js?v=1610';
+import { buildPlane } from './plane.js?v=1611';
+import { buildHeli, buildBomb } from './heli.js?v=1611';
+import { buildAAGun } from './aagun.js?v=1611';
+import { buildTank } from './tank.js?v=1611';
 
 /* 两个直升机模式共用 MH-6 机体，但挂载不同：
    · 直升机突袭 / 轰炸型 = 外挂长凳 + 左右挂架各一枚航空炸弹（与 makeHeli 默认挂弹同位置）

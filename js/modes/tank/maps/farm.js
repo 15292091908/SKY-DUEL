@@ -8,7 +8,7 @@
 //       不做淡出、不做删除（质量守恒）。
 // 其它：草垛（可撞散）、木栅栏（可撞断）、麦田（冲击后倒伏）、稻草人、树、土路。
 import * as THREE from 'three';
-import { setupSun, makeDetailTexture, prng } from '../../../world/common.js?v=1609';
+import { setupSun, makeDetailTexture, prng } from '../../../world/common.js?v=1610';
 
 /* ================= 地形 ================= */
 export const FARM_SIZE = 900;
@@ -1241,6 +1241,8 @@ export const MAP = {
     { x: 70, z: -345, team: 1 }, { x: 140, z: -330, team: 1 },
   ],
   groundY: farmGroundY,
+  isWater: () => false,
+  waterY: 0,
   build(root, colliders, dynamic, ctx) {
     buildFarm(root, colliders, dynamic, ctx.sunDir, ctx.quality);
   },

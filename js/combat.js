@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1609';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1610';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,8 +9,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1609';
-import { playerMagSelect, magReset } from './magazine.js?v=1609';
+} from './state.js?v=1610';
+import { playerMagSelect, magReset } from './magazine.js?v=1610';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,18 +18,19 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX, MATCH_END_HOLD_MS, DM_DRAW_WINDOW_MS,
-} from './config.js?v=1609';
-import { effects, audio, scene } from './core.js?v=1609';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1609';
-import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1609';
-import { forwardOf } from './plane.js?v=1609';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1609';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1609';
-import { showKillcam, clearKillcam } from './killcam.js?v=1609';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1609';
-import { nextRound } from './match.js?v=1609';
+} from './config.js?v=1610';
+import { effects, audio, scene } from './core.js?v=1610';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1610';
+import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1610';
+import { forwardOf } from './plane.js?v=1610';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1610';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1610';
+import { showKillcam, clearKillcam } from './killcam.js?v=1610';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1610';
+import { nextRound } from './match.js?v=1610';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1610';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1609';
+import { deathPos, setFiring } from './loop.js?v=1610';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -872,28 +873,50 @@ export function syncScoreFromWorld() {
   STATE.foeScore = (myTeam === 0 ? STATE.s1 : STATE.s0);
   updateScore();
 }
+/* v3.57：死斗与歼灭统一终局流程 ——
+   一旦整场分出胜负（歼灭某队先到 3 胜 / 死斗先到击杀目标或平局），都立刻走 matchOver：
+     · 冻结战场 + 亮「最终胜利 / 惜败 / 平局」横幅 MATCH_END_HOLD_MS（3.2s）
+     · 到点再弹结算面板（战绩表 / 下载 / 重赛）
+   歼灭的非决胜回合仍然亮「回合胜利/失败」横幅 3s 后开下一回合（与终局区分开）。
+   这样两种规则在游戏结束时的状态迁移、横幅、定格时长、结算时机完全一致。 */
+let roundAdvanceTimer = null;
+export function clearRoundAdvance() {
+  if (roundAdvanceTimer) { clearTimeout(roundAdvanceTimer); roundAdvanceTimer = null; }
+}
 export function settleRound(winner) {
   if (STATE.roundOver) return;
-  // 双保险：联机的"回合结算"只有房主有裁决权 —— 末端那个 3.2s 计时器有两支
-  // （到 3 胜 → matchOver 结束整场；否则 → nextRound 开下一回合），任一支被非房主执行
+  // 双保险：联机的"回合结算"只有房主有裁决权 —— 任一支被非房主执行
   // 都会让本端局号脱离房主的标尺（历史 bug：手机端局号超前 → 飞机永久冻结）。
   if (mode !== 'practice' && !iAmHost) { STATE.roundOver = true; setFiring(false); return; }
   STATE.roundOver = true; setFiring(false); STATE.teamElimTimer = 0;
+  clearRoundAdvance();
   let winTeam = -1;
-  if (winner === 'me') { winTeam = myTeam; banner('回合胜利', '#7CFC98', 3); audio.roundWin(); }
-  else if (winner === 'foe') { winTeam = 1 - myTeam; banner('回合失败', '#ff7a6b', 3); audio.roundLose(); }
-  else { banner('双方同归于尽', '#ffe08a', 3); subBanner('平局 · 双方均不计分', 3); }
+  if (winner === 'me') winTeam = myTeam;
+  else if (winner === 'foe') winTeam = 1 - myTeam;
   if (winTeam === 0) STATE.s0++;
   else if (winTeam === 1) STATE.s1++;
   syncScoreFromWorld();
+  const decided = STATE.s0 >= WIN_ROUNDS || STATE.s1 >= WIN_ROUNDS;
+  if (decided) {
+    /* 决胜回合：不再先亮回合横幅 —— 直接进入与死斗相同的终局定格 → 结算面板流程。
+       rEnd 带 final:1，非房主据此跳过回合横幅（紧接着的 matchEnd 会亮最终横幅）。 */
+    if (mode !== 'practice' && iAmHost) {
+      netBroadcast({ t: 'rEnd', rn: STATE.roundNum, s0: STATE.s0, s1: STATE.s1, w: winTeam, final: 1 });
+    }
+    matchOver(winTeam === myTeam, false);
+    return;
+  }
+  if (winner === 'me') { banner('回合胜利', '#7CFC98', 3); audio.roundWin(); }
+  else if (winner === 'foe') { banner('回合失败', '#ff7a6b', 3); audio.roundLose(); }
+  else { banner('双方同归于尽', '#ffe08a', 3); subBanner('平局 · 双方均不计分', 3); }
   // 房主小世界：房主权威推送回合结果（w=胜方队伍，-1 平局；非房主据此显示回合横幅/音效）
-  if (mode !== 'practice' && iAmHost) netBroadcast({ t: 'rEnd', rn: STATE.roundNum, s0: STATE.s0, s1: STATE.s1, w: winTeam });
-  // 3.2s 只用于「同一场内的回合衔接」：到 3 胜 → 结束整场（弹结算面板等玩家点「再来一局」，绝不自动开新场）；
-  // 未分胜负 → 下一回合。非房主不执行本段，只跟随房主的 round / matchEnd 推送。
-  setTimeout(() => {
+  if (mode !== 'practice' && iAmHost) netBroadcast({ t: 'rEnd', rn: STATE.roundNum, s0: STATE.s0, s1: STATE.s1, w: winTeam, final: 0 });
+  // 3.2s 回合衔接：未分胜负 → 下一回合。非房主不执行本段，只跟随房主的 round 推送。
+  roundAdvanceTimer = setTimeout(() => {
+    roundAdvanceTimer = null;
     if (mode !== 'practice' && !iAmHost) return;
-    if (STATE.s0 >= WIN_ROUNDS || STATE.s1 >= WIN_ROUNDS) matchOver(STATE.myScore > STATE.foeScore);
-    else nextRound();
+    if (STATE.matchEnded) return;
+    nextRound();
   }, 3200);
 }
 
@@ -926,8 +949,16 @@ export function selfDestruct() {
      晚一步取就会把「被谁击落」变成「坠毁」（人头与播报双丢）。 */
   const _by = lastDmgFrom || null;
   const _killer = dmKillerId();   // 同上：也要在 deathBlast 之前取（它会改写 lastDmgFrom）
-  effects.explosion(deathPos, 1.4); audio.explosionAt(deathPos);
-  deathBlast([deathPos.x, deathPos.y, deathPos.z], myPeerId);   // v3.32：阵亡爆炸波及周围
+  /* v3.57：低空落水 = 不爆炸、整机入水下沉；正常击毁/撞地 = 爆炸 + 解体残骸 */
+  const _waterEntry = isWaterEntryAt(deathPos);
+  if (!_waterEntry) {
+    effects.explosion(deathPos, 1.4); audio.explosionAt(deathPos);
+    deathBlast([deathPos.x, deathPos.y, deathPos.z], myPeerId);   // v3.32：阵亡爆炸波及周围
+  }
+  onAircraftDeath(myPeerId, {
+    model: myPlane, group: myPlane.group, pos: deathPos, quat: myPlane.group.quaternion,
+    vel: aircraftVelocity(me, myPlane), waterEntry: _waterEntry,
+  });
   // 练习模式：我被击落/坠毁也播报（无台账，纯本地）。lastDmgFrom === 我 = 自炸 → 播报「我 误伤 我」（sk 标记）
   if (mode === 'practice') {
     const sk = _by === myPeerId;
@@ -963,6 +994,9 @@ export function selfDestructAAGun() {
   const _killer = dmKillerId();
   effects.explosion(deathPos, 1.6); audio.explosionAt(deathPos);
   deathBlast([deathPos.x, deathPos.y, deathPos.z], myPeerId);   // v3.32：阵亡爆炸波及周围
+  onGroundDeath(myPeerId, {
+    group: myAAGun.group, pos: myAAGun.group.position, isTank: !!modeField('groundBoth', false),
+  });
   myAAGun.group.visible = false;
   if (mode === 'practice') {
     const sk = _by === myPeerId;
@@ -986,8 +1020,16 @@ export function peerDie(id) {
     pl.alive = false;
     const p = pl.plane.group.position;
     const by = lastDmgFrom || null;   // ★ 先取归因（deathBlast 会临时改写 lastDmgFrom）
-    effects.explosion(p, 1.4); audio.explosionAt(p);
-    deathBlast([p.x, p.y, p.z], id);   // v3.32：阵亡爆炸波及周围
+    /* v3.57：低空落水不爆炸（整机入水下沉）；正常被击毁 = 爆炸 + 解体残骸 */
+    const waterEntry = isWaterEntryAt(p, pl);
+    if (!waterEntry) {
+      effects.explosion(p, 1.4); audio.explosionAt(p);
+      deathBlast([p.x, p.y, p.z], id);   // v3.32：阵亡爆炸波及周围
+    }
+    onAircraftDeath(id, {
+      model: pl.plane, group: pl.plane.group, pos: p, quat: pl.plane.group.quaternion,
+      vel: aircraftVelocity(pl, pl.plane), waterEntry, ent: pl,
+    });
     pl.plane.group.visible = false;
     // 回合结束检查：房主权威 + 人机模式（practice 下 iAmHost=false，漏了会"击杀 bot 不判胜利"）
     if (iAmHost || mode === 'practice') {
@@ -1002,6 +1044,9 @@ export function peerDie(id) {
     const by = lastDmgFrom || null;   // ★ 先取归因（deathBlast 会临时改写 lastDmgFrom）
     effects.explosion(p, 1.6); audio.explosionAt(p);
     deathBlast([p.x, p.y + 1.5, p.z], id);   // v3.32：阵亡爆炸波及周围
+    onGroundDeath(id, {
+      group: ag.aagun.group, pos: p, isTank: !!modeField('groundBoth', false),
+    });
     ag.aagun.group.visible = false;
     if (iAmHost || mode === 'practice') { recordAuthKill(by, id); setLastDmgFrom(null); checkRoundEnd(); scheduleRespawn(id); }
   }
@@ -1041,6 +1086,7 @@ export function startKillcam(killer) {
   let weapon = '';
   if (!killer) weapon = '坠毁 / 出界';
   else if (fresh && hit.part === '撞击') weapon = '撞击';
+  else if (fresh && hit.part === '残骸') weapon = '残骸';
   const team = killer ? teamOf(killer) : null;
   const label = modeField('sideLabel', null) || ((t) => (t === 1 ? '蓝队' : '红队'));
   showKillcam({
@@ -1267,6 +1313,7 @@ export function presentHit(d) {
     if (isAmmoBlow) { effects.explosion(pos, 4.2); audio.explosionAt(pos); effects.shake(0.9); dmgFlashEl.style.opacity = 1; }
     else if (isRocket) { effects.explosion(pos, 2.4); audio.explosionAt(pos); effects.shake(0.7); dmgFlashEl.style.opacity = 1; }
     else if (part === '撞击') { effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.6); dmgFlashEl.style.opacity = 0.9; }
+    else if (part === '残骸') { effects.sparks(pos, 0xffcf6b); audio.damageTaken(); effects.shake(0.55); dmgFlashEl.style.opacity = 0.9; }
     else if (isSplash) { effects.explosion(pos, 0.7); effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.4); dmgFlashEl.style.opacity = 0.9; }
     else { effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.4); dmgFlashEl.style.opacity = 0.9; }
     /* v3.30：空中载具不再有特殊死亡；只有坦克的履带/发动机/炮塔瘫痪会带 dis。 */
@@ -1277,6 +1324,8 @@ export function presentHit(d) {
       if (t) showPart(t);
     } else if (part === '撞击') {
       showPart('被撞击');
+    } else if (part === '残骸') {
+      showPart('被残骸砸中');
     } else if (isRocket || isAmmoBlow || part === '溅射' || part === '爆炸' || part === '殉爆') {
       showPart('受到爆炸伤害');
     } else {
@@ -1312,8 +1361,24 @@ export function presentHit(d) {
     if (isMe) { if (meIsAAGun) selfDestructAAGun(); else selfDestruct(); }   // 内部上报 died（房主侧幂等）
     else {
       const pl = planes[d.v], ag = aaguns[d.v];
-      if (pl && pl.alive) { pl.alive = false; effects.explosion(pl.plane.group.position, 1.4); audio.explosionAt(pl.plane.group.position); pl.plane.group.visible = false; }
-      if (ag && ag.alive) { ag.alive = false; effects.explosion(ag.aagun.group.position, 1.6); audio.explosionAt(ag.aagun.group.position); ag.aagun.group.visible = false; }
+      if (pl && pl.alive) {
+        pl.alive = false;
+        const p = pl.plane.group.position;
+        const waterEntry = isWaterEntryAt(p, pl);
+        if (!waterEntry) { effects.explosion(p, 1.4); audio.explosionAt(p); }
+        onAircraftDeath(d.v, {
+          model: pl.plane, group: pl.plane.group, pos: p, quat: pl.plane.group.quaternion,
+          vel: aircraftVelocity(pl, pl.plane), waterEntry, ent: pl,
+        });
+        pl.plane.group.visible = false;
+      }
+      if (ag && ag.alive) {
+        ag.alive = false;
+        const p = ag.aagun.group.position;
+        effects.explosion(p, 1.6); audio.explosionAt(p);
+        onGroundDeath(d.v, { group: ag.aagun.group, pos: p, isTank: !!modeField('groundBoth', false) });
+        ag.aagun.group.visible = false;
+      }
     }
   }
   killBulletFx(d.s, d.fid);   // 该发子弹已消耗：所有端移除对应弹道特效
@@ -1683,10 +1748,11 @@ export function clearMatchEndHold() {
 export function matchOver(iWon, isDraw) {
   if (STATE.matchEnded) return;   // 已结算（含终局定格中 / 掉线判负）不再重复结算
   clearDmDrawTimer();              // 任何结算入口都取消等待中的死斗平局观察窗
+  clearRoundAdvance();             // 歼灭：取消未执行的下一回合计时器
+  clearRespawnTimers();            // 终局定格期间不再重生
   const draw = !!isDraw;
   STATE.matchEnded = true;
   STATE.matchDraw = draw;
-  const isDm = STATE.matchType === 'dm';
   // 房主小世界：房主权威推送胜利判定，非房主端由 matchEnd 消息应用
   if (mode !== 'practice' && iAmHost) {
     netBroadcast({ t: 'matchEnd', win: !!iWon, s0: STATE.s0, s1: STATE.s1, draw: draw ? 1 : 0 });
@@ -1697,11 +1763,12 @@ export function matchOver(iWon, isDraw) {
        结算面板显示 击杀 / 阵亡 / 净击杀，并支持「下载战绩」 */
     setSbRows(buildPracticeScoreRows());
   }
-  applyMatchEnd(iWon, isDm ? MATCH_END_HOLD_MS : 0, draw);
+  /* v3.57：死斗 / 歼灭统一 —— 任何整场结束都先定格 3.2s 亮最终横幅，再到点弹结算面板 */
+  applyMatchEnd(iWon, MATCH_END_HOLD_MS, draw);
 }
-/* 非房主端应用房主权威的胜利判定。
-   holdMs > 0 = 先定格（只冻结战场 + 亮横幅，不弹面板），到点再递归调用自己完成结算面板；
-   歼灭最后一回合已经由 roundOver 定格过 3.2s，传 0 立即弹面板；死斗传 MATCH_END_HOLD_MS。
+/* 应用整场结束（房主本地 / 非房主收到 matchEnd / 重赛）。
+   v3.57：歼灭与死斗统一走同一套 —— 先定格（只冻结战场 + 亮「最终胜利/惜败/平局」横幅，不弹面板）
+   MATCH_END_HOLD_MS，到点再递归调用自己完成结算面板。
    isDraw = 死斗双方同时达标 → 标题/横幅「平局」（黄），不按胜负着色。 */
 export function applyMatchEnd(iWon, holdMs, isDraw) {
   STATE.matchEnded = true;
@@ -1711,8 +1778,7 @@ export function applyMatchEnd(iWon, holdMs, isDraw) {
   const titleText = draw ? '平局' : (iWon ? '最终胜利' : '惜败');
   const titleColor = draw ? '#ffe08a' : (iWon ? '#7CFC98' : '#ff7a6b');
   if (hold > 0) {
-    /* 定格阶段：死斗本来没有 roundOver —— 借它冻住玩家操控 / 弹道命中 / 碰撞；
-       matchEnded 已经停掉 AI 开火与重生调度（dmActive 为 false）。 */
+    /* 定格阶段：冻住玩家操控 / 弹道命中 / 碰撞；matchEnded 已经停掉 AI 开火与重生调度。 */
     STATE.roundOver = true;
     setFiring(false);
     clearKillcam();   // 被最后一发带走的玩家：定格期间不要留"重生倒计时"卡片压着

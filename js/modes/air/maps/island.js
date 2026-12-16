@@ -9,9 +9,11 @@
 //     原版建对象时消耗的随机数 → 与 v3.45 逐个一致；之后才 new 任何 three 对象，
 //     所以后面加多少装饰都不会再挪动碰撞体（见 buildIsland 与 world/common.js 的说明）。
 import * as THREE from 'three';
-import { rand, setupSun, makeOcean, makePalmBatch, makeRockGeo, makeDetailTexture, prng, burn } from '../../../world/common.js?v=1609';
+import { rand, setupSun, makeOcean, makePalmBatch, makeRockGeo, makeDetailTexture, prng, burn } from '../../../world/common.js?v=1610';
 
 const SPAWNS = [{ x: 0, z: 850 }, { x: 0, z: -850 }];
+/* v3.57：本局生成出来的岛屿参数（水面 / 地表高度判定用；不参与随机序列，不影响确定性） */
+const ISLES_INFO = [];
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /* 不吃随机序列的伪噪声（sin 叠加）—— 地形起伏用 */
@@ -116,6 +118,7 @@ function buildIsland(root, colliders, dynamic, sunDir, quality) {
      布局算完后，后面无论再加多少装饰（海面、材质、棕榈……）都不会再挪动碰撞体。 */
   burn(44);          // 原版循环前的消耗：半球光 4 + setupSun 12 + 海面网格 12 + 四个材质 16（实测，与阴影开关无关）
   const isles = [];
+  ISLES_INFO.length = 0;
   for (let i = 0; i < 16; i++) {
     const ang = Math.random() * Math.PI * 2;
     const r = rand(220, 1450);
@@ -126,7 +129,7 @@ function buildIsland(root, colliders, dynamic, sunDir, quality) {
     burn(4);         // new THREE.Group()
     const baseR = rand(28, 90) * farK;
     burn(8);         // CylinderGeometry + Mesh
-    const isle = { i, ix, iz, baseR, peaks: [], trees: [] };
+    const isle = { i, ix, iz, baseR, peaks: [], trees: [], s: i * 2.37 + 1.1 };
     colliders.push({ s: 0, v: new THREE.Vector3(ix, 4, iz), r: baseR * 0.95 });
     const nPeaks = 1 + Math.floor(Math.random() * 3);
     for (let p = 0; p < nPeaks; p++) {
@@ -150,6 +153,7 @@ function buildIsland(root, colliders, dynamic, sunDir, quality) {
       isle.trees.push({ tx: Math.cos(ta) * tr, tz: Math.sin(ta) * tr, s1, s2, s3, s4, rot });
     }
     isles.push(isle);
+    ISLES_INFO.push(isle);
   }
 
   /* ---- 布局已定，下面开始随便 new ---- */
@@ -229,6 +233,28 @@ function buildIsland(root, colliders, dynamic, sunDir, quality) {
   palms.build(root);
 }
 
+/* v3.57：水面判定 / 地表高度（供子弹 / 火箭 / 飞机残骸的水花与落地使用） */
+function islandWaterAt(x, z) {
+  for (let i = 0; i < ISLES_INFO.length; i++) {
+    const is = ISLES_INFO[i];
+    const dx = x - is.ix, dz = z - is.iz;
+    if (dx * dx + dz * dz > is.baseR * is.baseR * 1.15) continue;
+    if (isleH(dx, dz, is.baseR, is.peaks, is.s) > 0.15) return false;
+  }
+  return true;
+}
+function islandGroundAt(x, z) {
+  let best = 0;
+  for (let i = 0; i < ISLES_INFO.length; i++) {
+    const is = ISLES_INFO[i];
+    const dx = x - is.ix, dz = z - is.iz;
+    if (dx * dx + dz * dz > is.baseR * is.baseR * 1.8) continue;
+    const h = isleH(dx, dz, is.baseR, is.peaks, is.s);
+    if (h > best) best = h;
+  }
+  return best;
+}
+
 export const MAP = {
   id: 'island',
   name: '太平洋海岛',
@@ -242,6 +268,9 @@ export const MAP = {
   fog: [0xa9cbe4, 1500, 5200],
   bounds: { warn: 1700, hurt: 2100, ceiling: 780 },
   aaSpawns: null,   // 防空车点位：仅基地图有
+  isWater: islandWaterAt,
+  waterY: 0,
+  groundAt: islandGroundAt,
   build(root, colliders, dynamic, ctx) {
     buildIsland(root, colliders, dynamic, ctx.sunDir, ctx.quality);
   }

@@ -1,6 +1,6 @@
 // js/modes/air/maps/city.js — 现代都市地图（曼哈顿风格：密集楼群 + 河流 + 高架 + 郊区带 + 公园）
 import * as THREE from 'three';
-import { rand, nearSpawn, setupSun, makeBuildingTexture, makeRoadTexture, makeTreeFactory, makeOcean, makeGroundTexture } from '../../../world/common.js?v=1609';
+import { rand, nearSpawn, setupSun, makeBuildingTexture, makeRoadTexture, makeTreeFactory, makeOcean, makeGroundTexture } from '../../../world/common.js?v=1610';
 
 // 地铁"M"标牌贴图：蓝底白 M
 function makeMetroSign() {
@@ -450,6 +450,9 @@ export const MAP = {
   fog: [0xb2cde2, 1300, 4600],
   bounds: { warn: 1700, hurt: 2100, ceiling: 780 },
   aaSpawns: null,
+  /* v3.57 水面判定：城岛半径 2050，岛外是海（y=-1.5）；城内 z=600±28 是穿城运河（水面 y=0.12） */
+  isWater: (x, z) => Math.hypot(x, z) > 2050 || Math.abs(z - 600) < 28,
+  waterY: (x, z) => (Math.hypot(x, z) <= 2050 && Math.abs(z - 600) < 28) ? 0.12 : -1.5,
   build(root, colliders, dynamic, ctx) {
     buildCity(root, colliders, dynamic, ctx.glowTex, ctx.sunDir, ctx.quality);
   }

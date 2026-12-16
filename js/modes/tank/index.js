@@ -10,25 +10,26 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1609';
+import { scene, camera, effects, audio } from '../../core.js?v=1610';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1609';
+} from '../../state.js?v=1610';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1609';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1609';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1609';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1609';
-import { TankBot } from './ai.js?v=1609';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1609';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1609';   // 全游戏部位倍率表
+} from '../../combat.js?v=1610';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1610';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1610';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1610';
+import { TankBot } from './ai.js?v=1610';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1610';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1610';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1609';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1609';
+} from './maps/farm.js?v=1610';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1610';
+import { wreckNear, wreckCount } from '../../wreck.js?v=1610';   // v3.57：残骸系统已全局化
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -205,107 +206,6 @@ function propById(id) {
 const _pt = new THREE.Vector3();
 
 /* =====================================================================
-   坦克残骸
-   ---------------------------------------------------------------------
-   车被打爆以后不再"直接消失"，而是原地留一具烧毁的车壳：
-     · 视觉：整车 clone → 材质压暗到炭黑、炮塔歪掉、炮管下垂、上方持续冒烟
-     · 碰撞：world.colliders 里放一个车体大小的 s=1 盒 —— 撞上去就停（撞不动）
-     · 挡弹：不走 __prop，所以引擎的 segSolidT 会把它当实心障碍，炮弹打上去就炸
-   存活到回合结束（歼灭）/ 整场结束（死斗）；死斗里每次重生再死会再留一具，
-   最多同时 12 具，超出删最旧的。
-   ===================================================================== */
-const WRECKS = [];
-const WRECK_MAX = 12;
-const wrecked = new Set();
-const BURNT = [
-  new THREE.MeshStandardMaterial({ color: 0x1c1a17, metalness: 0.24, roughness: 0.90 }),
-  new THREE.MeshStandardMaterial({ color: 0x2c2823, metalness: 0.32, roughness: 0.84 }),
-  new THREE.MeshStandardMaterial({ color: 0x100f0d, metalness: 0.12, roughness: 0.96 }),
-];
-const _smokeGeo = new THREE.SphereGeometry(1.15, 7, 5);
-
-function spawnWreck(id, model) {
-  const src = model.group;
-  src.visible = false;               // 残骸替代原车（peerDie 也会隐藏，双保险）
-  const g = src.clone(true);
-  g.position.copy(src.position);
-  g.rotation.copy(src.rotation);
-  g.visible = true;
-  let k = 0;
-  g.traverse((o) => {
-    if (!o.isMesh) return;
-    o.material = BURNT[k++ % 3];
-    o.castShadow = true; o.receiveShadow = true;
-  });
-  // 炮塔歪掉 / 炮管下垂：一眼能看出是废车而不是待命的车
-  const tu = g.getObjectByName('turret');
-  if (tu) { tu.rotation.y += (Math.random() - 0.5) * 1.5; tu.rotation.z = 0.05 + Math.random() * 0.06; }
-  const gu = g.getObjectByName('guns');
-  if (gu) gu.rotation.x = -0.10 - Math.random() * 0.08;
-  scene.add(g);
-
-  const smoke = new THREE.Mesh(_smokeGeo, new THREE.MeshBasicMaterial({
-    color: 0x24272b, transparent: true, opacity: 0.34, depthWrite: false,
-  }));
-  smoke.position.set(src.position.x, src.position.y + 3.6, src.position.z);
-  scene.add(smoke);
-
-  // 车体大小的实心盒：撞不动（法线由 collideTerrain 的 s=1 分支给出）
-  const col = {
-    s: 1, x: src.position.x, z: src.position.z,
-    hx: 2.15, hz: 3.35, h: src.position.y + 3.05, __wreck: id,
-  };
-  if (world && world.colliders) world.colliders.push(col);
-
-  WRECKS.push({ id, g, col, smoke, t: Math.random() * 4 });
-  if (WRECKS.length > WRECK_MAX) {
-    const w = WRECKS.shift();
-    if (w.g.parent) w.g.parent.remove(w.g);
-    if (w.smoke.parent) w.smoke.parent.remove(w.smoke);
-    if (world && world.colliders) { const i = world.colliders.indexOf(w.col); if (i >= 0) world.colliders.splice(i, 1); }
-  }
-}
-
-function updateWrecks(dt) {
-  for (let i = 0; i < WRECKS.length; i++) {
-    const w = WRECKS[i];
-    w.t += dt;
-    const ph = w.t % 5.5;
-    w.smoke.position.y = w.col.h - 3.05 + 3.4 + ph * 1.5;
-    w.smoke.scale.setScalar(0.8 + ph * 0.28);
-    w.smoke.material.opacity = Math.max(0, 0.36 - ph * 0.062);
-    w.smoke.position.x = w.g.position.x + Math.sin(w.t * 0.6) * 0.7;
-    w.smoke.position.z = w.g.position.z + Math.cos(w.t * 0.5) * 0.7;
-  }
-}
-
-/* 每帧比对 alive 状态：死了但还没留残骸 → 留一具 */
-function checkWrecks() {
-  if (meAAGun && myAAGun) {
-    if (meAAGun.alive) wrecked.delete(myPeerId);
-    else if (!wrecked.has(myPeerId)) { wrecked.add(myPeerId); spawnWreck(myPeerId, myAAGun); }
-  }
-  for (const id in aaguns) {
-    const ag = aaguns[id];
-    if (!ag || !ag.aagun) continue;
-    if (ag.alive) { wrecked.delete(id); continue; }
-    if (wrecked.has(id)) continue;
-    wrecked.add(id);
-    spawnWreck(id, ag.aagun);
-  }
-}
-
-function clearWrecks() {
-  for (const w of WRECKS) {
-    if (w.g.parent) w.g.parent.remove(w.g);
-    if (w.smoke.parent) w.smoke.parent.remove(w.smoke);
-    if (world && world.colliders) { const i = world.colliders.indexOf(w.col); if (i >= 0) world.colliders.splice(i, 1); }
-  }
-  WRECKS.length = 0;
-  wrecked.clear();
-}
-
-/* =====================================================================
    死斗重生点（v3.32.1）
    ---------------------------------------------------------------------
    旧版每次都选「离敌人最远」的那一个出生点 → 实际上每队永远回同一个坑。
@@ -331,7 +231,7 @@ function freeGroundSpawn(cur, team) {
   };
   cands.sort((a, b) => foeDist(b) - foeDist(a));   // 离敌人远的优先（与原策略一致）
   const free = (p) => {
-    for (const w of WRECKS) if (Math.hypot(w.g.position.x - p.x, w.g.position.z - p.z) < 10) return false;
+    if (wreckNear(p.x, p.z, 10)) return false;   // v3.57：全局残骸（坦克 / 防空车烧黑残骸）
     for (const id in aaguns) {
       const ag = aaguns[id];
       if (!ag || !ag.alive || !ag.aagun) continue;
@@ -1175,9 +1075,7 @@ export function tickTank(dt) {
   }
 
   tickFarm(dt);
-  checkWrecks();
-  updateWrecks(dt);
-  updateShells(dt);
+  updateShells(dt);   // v3.57：残骸更新已移到全局 wreck.js（loop 每帧调用）
   updateTankFires(dt);
 
   // 弹托
@@ -1397,7 +1295,7 @@ function updateScopeUi() {
    ===================================================================== */
 export function debugState() {
   return {
-    wrecks: WRECKS.length,
+    wrecks: wreckCount(),
     shells: SHELLS.length,
     shell0: SHELLS[0] ? { x: +SHELLS[0].pos.x.toFixed(2), y: +SHELLS[0].pos.y.toFixed(2), z: +SHELLS[0].pos.z.toFixed(2), d: +SHELLS[0].dist.toFixed(1), pierced: SHELLS[0].pierced } : null,
     tankReload: meAAGun ? +(+meAAGun.tankReload || 0).toFixed(2) : null,
@@ -1517,7 +1415,6 @@ export function menuCleanup() {
    ===================================================================== */
 export function roundReset() {
   clearShells();
-  clearWrecks();
   resetFarm();
   clearTankFires();
   /* 清"失去动力"：新回合（含死斗重生）所有车必须能动 */
@@ -1546,7 +1443,6 @@ function restoreHudDom() {
 
 export function sessionEnd() {
   clearShells();
-  clearWrecks();
   resetFarm();
   clearTankFires();
   setScopeViewmodelVisible(false);

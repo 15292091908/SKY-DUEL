@@ -8,7 +8,7 @@
    6. 进入战场：斜切幕转场
    ========================================================================== */
 
-import { mountViewer, currentStage } from './vehicle3d.js?v=3';
+import { mountViewer, currentStage } from './vehicle3d.js?v=4';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const NS = 'http://www.w3.org/2000/svg';

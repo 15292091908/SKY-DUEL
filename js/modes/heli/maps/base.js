@@ -1,7 +1,7 @@
 // js/modes/heli/maps/base.js —— 直升机模式的独立副本（与 aavs/maps/base.js 同源；改地形时两处一起改） — 军事基地小岛（防空车玩法地图，紧凑型）
 import * as THREE from 'three';
-import { rand, setupSun, makeOcean, makeGroundTexture, worldUV, prng, withSeed, hashStr, burn } from '../../../world/common.js?v=1609';
-import { mergeGeos } from '../../../modelkit.js?v=1609';
+import { rand, setupSun, makeOcean, makeGroundTexture, worldUV, prng, withSeed, hashStr, burn } from '../../../world/common.js?v=1610';
+import { mergeGeos } from '../../../modelkit.js?v=1610';
 
 // 真实机场跑道贴图：边线/中线虚线/跑道号码/接地带标线/瞄准点/橡胶痕迹
 function makeRunwayTexture() {
@@ -581,6 +581,9 @@ export const MAP = {
   fog: [0xa9c6dc, 700, 3000],
   bounds: { warn: 780, hurt: 980, ceiling: 620 },
   aaSpawns: AAGUN_SPAWNS,
+  /* v3.57 水面判定：基地图陆地是半径 420 的圆，圆外是海（海面网格 y=-1.2） */
+  isWater: (x, z) => Math.hypot(x, z) > 420,
+  waterY: -1.2,
   build(root, colliders, dynamic, ctx) {
     buildBase(root, colliders, dynamic, ctx.sunDir, ctx.quality);
   }

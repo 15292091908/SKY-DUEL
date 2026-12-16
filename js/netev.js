@@ -2,31 +2,33 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1609';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1610';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
   lastEventSeq, lastUpdSeq, lastSyncSeq, pickSelections, pickPhase, pickRound, pickDealPending,
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
-  setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger,
-} from './state.js?v=1609';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1609';
-import { cleanName } from './net.js?v=1609';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1609';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1609';
+  setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger, world,
+} from './state.js?v=1610';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1610';
+import { cleanName } from './net.js?v=1610';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1610';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1610';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, teamAliveCount, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit, clearMatchEndHold, clearDmDrawTimer,
-} from './combat.js?v=1609';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1609';
-import { ledgerOf } from './combat.js?v=1609';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1609';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1609';
-import { clearKillcam } from './killcam.js?v=1609';
-import { renderScoreboard } from './scores.js?v=1609';
-import { rebuildWorld } from './scene3d.js?v=1609';
+  clearRoundAdvance,
+} from './combat.js?v=1610';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1610';
+import { ledgerOf } from './combat.js?v=1610';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1610';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1610';
+import { clearKillcam } from './killcam.js?v=1610';
+import { renderScoreboard } from './scores.js?v=1610';
+import { rebuildWorld } from './scene3d.js?v=1610';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1610';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -48,10 +50,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1609';
-import { nextRound, applyRematch } from './match.js?v=1609';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1609';
-import { backToMenu } from './reset.js?v=1609';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1610';
+import { nextRound, applyRematch } from './match.js?v=1610';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1610';
+import { backToMenu } from './reset.js?v=1610';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -94,8 +96,12 @@ export function onPeerState(peerId, d) {
       //   绕过了 recordAuthKill —— 等对方的 'died' 到达时，peerDie 因 alive 已是 false 直接 return，
       //   于是这条死亡不进台账（阵亡少算）、也不广播「X 坠毁」。
       if (pl.alive && !STATE.roundOver && d.p[1] <= 0.9) {
+        /* v3.57：判断是不是落水（房主端 pl.plane.group 是插值后的位置，可能还悬在水面上方，
+           所以用上报的权威位置 d.p 预判，让残骸/水花走「整机入水下沉」而不是空中爆炸） */
+        pl.__waterEntry = !!(world && typeof world.isWaterAt === 'function' && world.isWaterAt(d.p[0], d.p[2]));
         setLastDmgFrom(null);   // 环境死亡：无击杀者
         peerDie(rid);
+        pl.__waterEntry = false;
         setLastDmgFrom(null);
       }
       return;
@@ -136,11 +142,26 @@ export function onPeerState(peerId, d) {
         if (meIsAAGun) {
           if (meAAGun) {
             meAAGun.hp = it.hp;
-            if (!it.al && meAAGun.alive && !STATE.roundOver) { meAAGun.alive = false; deathPos.copy(myAAGun.group.position); deathPos.y += 2; effects.explosion(deathPos, 1.6); audio.explosionAt(deathPos); myAAGun.group.visible = false; }
+            if (!it.al && meAAGun.alive && !STATE.roundOver) {
+              meAAGun.alive = false; deathPos.copy(myAAGun.group.position); deathPos.y += 2;
+              effects.explosion(deathPos, 1.6); audio.explosionAt(deathPos);
+              onGroundDeath(myPeerId, { group: myAAGun.group, pos: myAAGun.group.position, isTank: !!modeField('groundBoth', false) });
+              myAAGun.group.visible = false;
+            }
           }
         } else if (me) {
           me.hp = it.hp;
-          if (!it.al && me.alive && !STATE.roundOver) { me.alive = false; deathPos.copy(myPlane.group.position); effects.explosion(deathPos, 1.4); audio.explosionAt(deathPos); myPlane.group.visible = false; }
+          if (!it.al && me.alive && !STATE.roundOver) {
+            me.alive = false;
+            if (Array.isArray(it.p)) deathPos.fromArray(it.p); else deathPos.copy(myPlane.group.position);
+            const _we = isWaterEntryAt(deathPos, me);
+            if (!_we) { effects.explosion(deathPos, 1.4); audio.explosionAt(deathPos); }
+            onAircraftDeath(myPeerId, {
+              model: myPlane, group: myPlane.group, pos: deathPos, quat: myPlane.group.quaternion,
+              vel: aircraftVelocity(me, myPlane), waterEntry: _we, ent: me,
+            });
+            myPlane.group.visible = false;
+          }
         }
       } else {
         const pl = planes[it.id];
@@ -149,7 +170,18 @@ export function onPeerState(peerId, d) {
           pl.tPos.fromArray(it.p);
           if (it.q) pl.tQuat.set(it.q[0], it.q[1], it.q[2], it.q[3]);
           pl.hp = it.hp;   // v3.0：权威血量直接覆盖（无预判挂账）
-          if (!it.al && pl.alive && !STATE.roundOver) { pl.alive = false; effects.explosion(pl.plane.group.position, 1.4); audio.explosionAt(pl.plane.group.position); pl.plane.group.visible = false; }
+          if (!it.al && pl.alive && !STATE.roundOver) {
+            pl.alive = false;
+            /* 用刚收到的权威快照位置/朝向（本地 group 可能还在插值滞后，低空落水会误判） */
+            const p = Array.isArray(it.p) ? new THREE.Vector3().fromArray(it.p) : pl.plane.group.position.clone();
+            const _we = isWaterEntryAt(p, pl);
+            if (!_we) { effects.explosion(p, 1.4); audio.explosionAt(p); }
+            onAircraftDeath(it.id, {
+              model: pl.plane, group: pl.plane.group, pos: p, quat: pl.tQuat.clone(),
+              vel: aircraftVelocity(pl, pl.plane), waterEntry: _we, ent: pl,
+            });
+            pl.plane.group.visible = false;
+          }
           continue;
         }
         const ag = aaguns[it.id];
@@ -159,7 +191,13 @@ export function onPeerState(peerId, d) {
           if (typeof it.ty === 'number') { ag.tTurretYaw = it.ty; ag.tTurretPitch = it.tp || 0; }
           if (typeof it.by === 'number') ag.tBodyYaw = it.by;
           ag.hp = it.hp;   // v3.0：同上
-          if (!it.al && ag.alive && !STATE.roundOver) { ag.alive = false; effects.explosion(ag.aagun.group.position, 1.6); audio.explosionAt(ag.aagun.group.position); ag.aagun.group.visible = false; }
+          if (!it.al && ag.alive && !STATE.roundOver) {
+            ag.alive = false;
+            const p = ag.aagun.group.position;
+            effects.explosion(p, 1.6); audio.explosionAt(p);
+            onGroundDeath(it.id, { group: ag.aagun.group, pos: p, isTank: !!modeField('groundBoth', false) });
+            ag.aagun.group.visible = false;
+          }
         }
       }
     }
@@ -518,11 +556,14 @@ export function onPeerEvent(peerId, d) {
         if (d.s0 !== undefined) { STATE.s0 = d.s0; STATE.s1 = d.s1; }
         syncScoreFromWorld();
         // 回合结果提示：此前仅房主有横幅/音效，非房主静默无反馈（视觉缺口）
+        // v3.57：决胜回合（final=1）不亮回合横幅 —— 紧随其后的 matchEnd 统一亮「最终胜利/惜败」并定格
         if (d.w !== undefined && lastREndShown !== d.rn) {
           lastREndShown = d.rn;
-          if (d.w === -1) { banner('双方同归于尽', '#ffe08a', 3); subBanner('平局 · 双方均不计分', 3); }
-          else if (d.w === myTeam) { banner('回合胜利', '#7CFC98', 3); audio.roundWin(); }
-          else { banner('回合失败', '#ff7a6b', 3); audio.roundLose(); }
+          if (!d.final) {
+            if (d.w === -1) { banner('双方同归于尽', '#ffe08a', 3); subBanner('平局 · 双方均不计分', 3); }
+            else if (d.w === myTeam) { banner('回合胜利', '#7CFC98', 3); audio.roundWin(); }
+            else { banner('回合失败', '#ff7a6b', 3); audio.roundLose(); }
+          }
         }
       }
       break;
@@ -539,9 +580,8 @@ export function onPeerEvent(peerId, d) {
       } else {
         iWon = !d.win;
       }
-      // v3.55：死斗终局与房主同节奏 —— 先定格 MATCH_END_HOLD_MS，到点再弹结算面板
-      // v3.56：房主推来 draw=1（死斗双方同时达标）→ 平局
-      applyMatchEnd(iWon, STATE.matchType === 'dm' ? MATCH_END_HOLD_MS : 0, !!d.draw);
+      // v3.57：歼灭 / 死斗统一终局节奏 —— 先定格 MATCH_END_HOLD_MS 亮最终横幅，到点再弹结算面板
+      applyMatchEnd(iWon, MATCH_END_HOLD_MS, !!d.draw);
       break;
     }
     case 'round': {
@@ -927,6 +967,7 @@ export function onPeerClose(peerId) {
       STATE.matchEnded = true; STATE.roundOver = true; setFiring(false);
       clearMatchEndHold();   // v3.55：若正处在死斗终局定格，撤掉待弹出的结算定时器（改由本分支直接出面板）
       clearDmDrawTimer();    // v3.56：死斗平局观察窗同样取消
+      clearRoundAdvance();   // v3.57：取消歼灭未执行的下一回合定时器
       STATE.matchDraw = false;
       matchTitle.textContent = iWon ? '最终胜利' : '惜败';
       matchTitle.style.color = iWon ? '#7CFC98' : '#ff7a6b';
@@ -1026,6 +1067,7 @@ export function endMatchIfFoesGone() {
   STATE.matchEnded = true; STATE.roundOver = true; setFiring(false);
   clearMatchEndHold();   // v3.55：取消可能还在走的死斗终局定格定时器
   clearDmDrawTimer();    // v3.56：取消死斗平局观察窗
+  clearRoundAdvance();   // v3.57：取消歼灭未执行的下一回合定时器
   STATE.matchDraw = false;
   STATE.teamElimTimer = 0;
   matchTitle.textContent = '最终胜利';

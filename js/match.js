@@ -2,30 +2,31 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1609';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1610';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
   setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows, botNames, setAiDifficulty,
   setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-} from './state.js?v=1609';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1609';
-import { scene, canvas } from './core.js?v=1609';
-import { buildPlane, makeFighter } from './plane.js?v=1609';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1609';
-import { Bot, AAGunBot } from './ai.js?v=1609';
-import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1609';
-import { resetBotSeq } from './practice-units.js?v=1609';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1609';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1609';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1609';
-import { clearRespawnTimers, clearMatchEndHold, clearDmDrawTimer } from './combat.js?v=1609';   // 死斗：回大厅/重赛时清掉待执行的重生/终局定格/平局观察窗定时器
-import { clearKillcam } from './killcam.js?v=1609';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1609';
-import { netBroadcast } from './netev.js?v=1609';
-import { beginMatch } from './sdp.js?v=1609';
-import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1609';
+} from './state.js?v=1610';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1610';
+import { scene, canvas } from './core.js?v=1610';
+import { buildPlane, makeFighter } from './plane.js?v=1610';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1610';
+import { Bot, AAGunBot } from './ai.js?v=1610';
+import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1610';
+import { resetBotSeq } from './practice-units.js?v=1610';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1610';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1610';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1610';
+import { clearRespawnTimers, clearMatchEndHold, clearDmDrawTimer, clearRoundAdvance } from './combat.js?v=1610';   // 回大厅/重赛时清掉待执行的重生/终局定格/平局观察窗/回合推进定时器
+import { clearWrecks } from './wreck.js?v=1610';   // v3.57：统一残骸系统（回合/整场重置时清空）
+import { clearKillcam } from './killcam.js?v=1610';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1610';
+import { netBroadcast } from './netev.js?v=1610';
+import { beginMatch } from './sdp.js?v=1610';
+import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1610';
 
 export function resetState() {
   STATE.started = false;
@@ -51,6 +52,8 @@ export function resetState() {
   clearRespawnTimers();
   clearMatchEndHold();
   clearDmDrawTimer();
+  clearRoundAdvance();
+  clearWrecks();
 }
 
 // 练习模式（人机对决）：v3.44 支持 1v1 / 3v3 / 5v5 与 AI 难度（低/中/高）
@@ -78,6 +81,10 @@ export function startPractice(gm, side, map, size, diff, rule, killTarget) {
     : DM_KILL_TARGET;
   clearKillcam();
   clearRespawnTimers();
+  clearMatchEndHold();
+  clearDmDrawTimer();
+  clearRoundAdvance();
+  clearWrecks();
   setMySlot(0);
   for (const k in botNames) delete botNames[k];   // v3.44：人机显示名按本局重新登记
   resetBotSeq();                                  // 人机 id 从 'bot' 重新发号
@@ -122,6 +129,7 @@ export function nextRound(targetRn) {
   if (STATE.matchEnded) return;   // 比赛已结束（如房主掉线）不再开新回合
   if (!STATE.started) return;     // 尚未开局（beginMatch 前）：sync 兜底/乱序消息不得提前重置（me/myPlane 为空会空引用崩溃）
   clearKillFeed();                // 新回合一并清掉上一轮的击杀播报
+  clearWrecks();                  // v3.57：新回合清掉上一回合的残骸（死斗重生不走 nextRound，残骸留到整场结束）
   // 局号：房主本地自增；非房主由 'round' 消息 / sync 兜底指定（幂等：rn 不超前则被调用方过滤）
   STATE.roundNum = (targetRn !== undefined) ? targetRn : STATE.roundNum + 1;
   STATE.roundOver = false;
@@ -246,7 +254,8 @@ export function applyRematch() {
   }
   STATE.matchEnded = false; STATE.matchDraw = false; STATE.myScore = 0; STATE.foeScore = 0; STATE.s0 = 0; STATE.s1 = 0; STATE.roundNum = 0;
   setKillCount(0); resetKillLedger();
-  clearKillcam(); clearRespawnTimers(); clearMatchEndHold(); clearDmDrawTimer();   // 死斗：重赛要把击杀镜头/待重生/终局定格/平局窗口定时器全部清干净
+  clearKillcam(); clearRespawnTimers(); clearMatchEndHold(); clearDmDrawTimer(); clearRoundAdvance();   // 死斗：重赛要把击杀镜头/待重生/终局定格/平局窗口定时器全部清干净
+  clearWrecks();
   setSbRows([]);
   $('sbWrap').classList.add('hidden');
   $('btnSbTxt').classList.add('hidden');

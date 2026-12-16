@@ -5,12 +5,13 @@ import {
   planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world,
   me, meAAGun, meIsAAGun,
   setMyPlane, setMe, setMyAAGun, setMeAAGun, setBot, setMyTeam, setMySlot, setMeIsAAGun,
-} from './state.js?v=1609';
-import { AAGUN_HP, SPAWN_Z } from './config.js?v=1609';
-import { modeField } from './mode.js?v=1609';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
-import { scene } from './core.js?v=1609';
-import { buildPlane, makeFighter } from './plane.js?v=1609';
-import { buildAAGun, makeAAGun } from './aagun.js?v=1609';
+} from './state.js?v=1610';
+import { AAGUN_HP, SPAWN_Z } from './config.js?v=1610';
+import { modeField } from './mode.js?v=1610';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
+import { scene } from './core.js?v=1610';
+import { buildPlane, makeFighter } from './plane.js?v=1610';
+import { buildAAGun, makeAAGun } from './aagun.js?v=1610';
+import { clearWrecks, wreckNear } from './wreck.js?v=1610';   // v3.57：统一残骸（清理 / 重生避让）
 
 export function spawnPos(team, slot, teamSize) {
   const x = (slot - (teamSize - 1) / 2) * 140;
@@ -126,10 +127,13 @@ export function safeAAGunSpawn(team, slot, aaSpawns) {
     if (f.length) list = f;
   }
   const cands = list.map((s) => new THREE.Vector3(s.x, (world && world.groundY) ? world.groundY(s.x, s.z) : 0, s.z));
-  return pickFarthest(cands, team, true);
+  /* v3.57：残骸现在全模式都有实心盒 —— 优先避开残骸 9m 内，全被占才退回原候选 */
+  const clear = cands.filter((c) => !wreckNear(c.x, c.z, 9));
+  return pickFarthest(clear.length ? clear : cands, team, true);
 }
 
 export function clearUnits() {
+  clearWrecks();   // v3.57：残骸与实体一起清（换局 / 回菜单 / 换图）
   if (myPlane) { scene.remove(myPlane.group); setMyPlane(null); setMe(null); }
   if (myAAGun) { scene.remove(myAAGun.group); setMyAAGun(null); setMeAAGun(null); }
   for (const id in planes) scene.remove(planes[id].plane.group);

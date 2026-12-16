@@ -4,7 +4,7 @@
 // 该模式包的 maps.js 会调用 registerMap(MAP) 把地图登记进来；本文件只保留共用世界基础设施
 // （天空 / 太阳 / 边界 / createWorld），不再硬编码任何玩法与地图。
 import * as THREE from 'three';
-import { WORLD, setupSky, makeCloudTexture, withSeed, hashStr } from './common.js?v=1609';
+import { WORLD, setupSky, makeCloudTexture, withSeed, hashStr } from './common.js?v=1610';
 
 export { WORLD };   // 全局单例：边界/高度上限随地图切换被覆写
 
@@ -59,6 +59,23 @@ function buildWorld(scene, map, renderer, quality) {
     /* 地形高度（可选）：乡村图这种有起伏的地面，地面载具的 y / 弹着点 / 弹坑都要读它。
        没有这个函数的地图（海岛、城市、海上平台）一律按 y=0 处理 —— 旧行为不变。 */
     groundY: typeof map.groundY === 'function' ? map.groundY : null,
+    /* v3.57：水面判定（子弹 / 火箭 / 飞机 / 残骸入水水花）与地表高度。
+       map.isWater(x,z) 由每张地图按自己的陆地轮廓给出；waterY 允许为数字或 (x,z)=>y。 */
+    isWaterAt(x, z) {
+      if (typeof map.isWater !== 'function') return false;
+      return !!map.isWater(x, z);
+    },
+    waterYAt(x, z) {
+      const w = map.waterY;
+      if (typeof w === 'function') return w(x, z);
+      return typeof w === 'number' ? w : 0;
+    },
+    /* 地表高度（不含建筑；残骸落地用）：优先 map.groundY，其次 map.groundAt，默认 0 */
+    groundAt(x, z) {
+      if (typeof map.groundY === 'function') return map.groundY(x, z);
+      if (typeof map.groundAt === 'function') return map.groundAt(x, z);
+      return 0;
+    },
     map,   // 当前地图元数据（id/name/desc，供 UI 与战绩导出读取）
     update(dt, t) {
       // 天空云层缓慢漂移 + 海面波浪推进（ShaderMaterial 的时间 uniform）

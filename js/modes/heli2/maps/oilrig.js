@@ -7,8 +7,8 @@
 //
 // 破坏与火焰的游戏逻辑在模式包 index.js 里；本文件只负责「建模型 + 登记 RIGS」。
 import * as THREE from 'three';
-import { rand, setupSun, makeOcean, makeGroundTexture } from '../../../world/common.js?v=1609';
-import { Batch, tf, stdMat } from '../../../modelkit.js?v=1609';
+import { rand, setupSun, makeOcean, makeGroundTexture } from '../../../world/common.js?v=1610';
+import { Batch, tf, stdMat } from '../../../modelkit.js?v=1610';
 
 /* 平台状态表：模式包直接引用这个数组（同一个模块实例，双方共享引用）。
    build() 会清空并重新填充 —— 换图/重开一局都从干净状态开始。 */
@@ -414,6 +414,9 @@ export const MAP = {
   fog: [0xb4d0e2, 1600, 5600],
   bounds: { warn: 1350, hurt: 1550, ceiling: 720 },
   aaSpawns: null,
+  /* v3.57：平台之外全是海（平台甲板由碰撞体挡住，不会走到水面判定） */
+  isWater: () => true,
+  waterY: 0,
   build(root, colliders, dynamic, ctx) {
     buildOilRig(root, colliders, dynamic, ctx.sunDir, ctx.quality);
   }

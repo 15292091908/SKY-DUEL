@@ -6,6 +6,11 @@ const SHAKE_DEG = 0.9;
 const _shE = new THREE.Euler(0, 0, 0, 'YXZ');
 const _shQ = new THREE.Quaternion();
 
+/* ================= 水花几何（v3.57，全实例共用一份） ================= */
+const _splashRingGeo = new THREE.RingGeometry(0.62, 1.0, 28);
+_splashRingGeo.rotateX(-Math.PI / 2);
+const _splashSpoutGeo = new THREE.CylinderGeometry(0.55, 0.16, 1.0, 12, 1, true);
+
 /* ================= 抛壳（v3.45）=================
    所有载具的机枪/炮弹打完都会抛一枚弹壳出去：
      · mg        飞机 / 防空车 / 直升机共用的机枪弹壳（黄铜）
@@ -57,6 +62,9 @@ export class Effects {
     this._groundWorld = undefined;
     this.bursts = [];   // 粒子组
     this.sprites = [];  // 冲击波 / 枪口闪光
+    this.splashes = []; // 水花环 / 水柱（v3.57）
+    this.lastSplash = null;   // 最近一次水花（调试 / 自动化测试）
+    this.splashCount = 0;
     this._casings = Object.create(null);   // 抛壳池（按种类懒建）
     this.shakeAmp = 0;
     this.shakeT = 0;              // 震屏相位（只由 applyShake 累加，见 methods）
@@ -99,7 +107,7 @@ export class Effects {
   _spawnParticles(pos, opts) {
     const {
       count = 40, color = 0xffaa33, size = 2.2, speed = 26,
-      life = 1.2, gravity = 9, drag = 1.2, additive = true
+      life = 1.2, gravity = 9, drag = 1.2, additive = true, up = 0
     } = opts;
     const geo = new THREE.BufferGeometry();
     const positions = new Float32Array(count * 3);
@@ -109,7 +117,7 @@ export class Effects {
       const ph = Math.acos(2 * Math.random() - 1);
       const sp = speed * (0.35 + Math.random() * 0.85);
       vel[i * 3]     = Math.sin(ph) * Math.cos(th) * sp;
-      vel[i * 3 + 1] = Math.cos(ph) * sp;
+      vel[i * 3 + 1] = Math.cos(ph) * sp + up * sp;
       vel[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * sp;
     }
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -271,7 +279,81 @@ export class Effects {
     this.shake(0.55);
   }
 
+  /* ================= 水花（v3.57） =================
+     pos 必须是水面上的点（y 已由调用方按地图水位设好）
+     size: 'small'（子弹） / 'medium'（火箭弹、炸弹） / 'large'（飞机、残骸） */
+  waterSplash(pos, size) {
+    const kind = (size === 'medium' || size === 'large') ? size : 'small';
+    const C = kind === 'small'
+      ? { p: 10, psz: 0.42, psp: 6.5, plife: 0.45, r0: 0.28, r1: 1.7, rlife: 0.5, spout: 0, col: 0xe8f6ff }
+      : kind === 'medium'
+        ? { p: 26, psz: 0.85, psp: 14, plife: 0.85, r0: 0.5, r1: 4.4, rlife: 0.95, spout: 4.6, col: 0xe4f4ff }
+        : { p: 72, psz: 1.65, psp: 27, plife: 1.45, r0: 0.9, r1: 12.5, rlife: 1.5, spout: 11.5, col: 0xecf8ff };
+    const x = pos.x, y = pos.y, z = pos.z;
+    /* 水珠：向上偏置的球形喷溅（additive=false → 白色水花在亮天空下不发白） */
+    this._spawnParticles(new THREE.Vector3(x, y + 0.15, z), {
+      count: C.p, color: C.col, size: C.psz, speed: C.psp, life: C.plife,
+      gravity: 15, drag: 1.05, additive: false, up: 0.55,
+    });
+    if (kind !== 'small') {
+      this._spawnParticles(new THREE.Vector3(x, y + 0.3, z), {
+        count: kind === 'large' ? 26 : 10, color: 0xffffff, size: C.psz * 1.5, speed: C.psp * 0.45,
+        life: C.plife * 1.25, gravity: 3.5, drag: 1.4, additive: false, up: 0.8,
+      });
+    }
+    /* 扩散水环 */
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: C.col, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(_splashRingGeo, ringMat);
+    ring.position.set(x, y + 0.05, z);
+    ring.scale.set(C.r0, 1, C.r0);
+    this.scene.add(ring);
+    /* 水柱（中 / 大） */
+    let spout = null, spoutMat = null;
+    if (C.spout > 0) {
+      spoutMat = new THREE.MeshBasicMaterial({
+        color: 0xf5fbff, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide,
+      });
+      spout = new THREE.Mesh(_splashSpoutGeo, spoutMat);
+      spout.position.set(x, y, z);
+      spout.scale.set(C.spout * 0.2, 0.1, C.spout * 0.2);
+      this.scene.add(spout);
+    }
+    this.splashes.push({ ring, ringMat, spout, spoutMat, baseY: y, t: 0, max: C.rlife, r0: C.r0, r1: C.r1, h: C.spout, op: 0.62 });
+    while (this.splashes.length > 44) this._dropSplash(0);
+    this.splashCount++;
+    this.lastSplash = { size: kind, x, y, z, t: typeof performance !== 'undefined' ? performance.now() : 0 };
+  }
+
+  _dropSplash(i) {
+    const sp = this.splashes[i];
+    if (!sp) return;
+    this.scene.remove(sp.ring);
+    sp.ringMat.dispose();
+    if (sp.spout) { this.scene.remove(sp.spout); sp.spoutMat.dispose(); }
+    this.splashes.splice(i, 1);
+  }
+
   update(dt) {
+    // 水花环 / 水柱
+    for (let i = this.splashes.length - 1; i >= 0; i--) {
+      const sp = this.splashes[i];
+      sp.t += dt;
+      const k = Math.min(1, sp.t / sp.max);
+      const r = sp.r0 + (sp.r1 - sp.r0) * Math.sqrt(k);
+      sp.ring.scale.set(r, 1, r);
+      sp.ringMat.opacity = sp.op * (1 - k) * (1 - k * 0.25);
+      if (sp.spout) {
+        const sk = Math.min(1, sp.t / (sp.max * 0.55));
+        const h = sp.h * (0.28 + 0.72 * Math.sqrt(sk)) * (1 - k * k * k);
+        const rr = sp.h * 0.2 * (0.45 + 0.55 * sk);
+        sp.spout.scale.set(rr, Math.max(0.05, h), rr);
+        sp.spout.position.y = sp.baseY + Math.max(0.05, h) * 0.5;
+        sp.spoutMat.opacity = 0.62 * Math.pow(1 - k, 1.4);
+      }
+      if (sp.t >= sp.max) this._dropSplash(i);
+    }
     // 粒子
     for (let i = this.bursts.length - 1; i >= 0; i--) {
       const b = this.bursts[i];

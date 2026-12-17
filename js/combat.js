@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1611';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1612';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,8 +9,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1611';
-import { playerMagSelect, magReset } from './magazine.js?v=1611';
+} from './state.js?v=1612';
+import { playerMagSelect, magReset } from './magazine.js?v=1612';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,19 +18,19 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX, MATCH_END_HOLD_MS, DM_DRAW_WINDOW_MS,
-} from './config.js?v=1611';
-import { effects, audio, scene } from './core.js?v=1611';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1611';
-import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1611';
-import { forwardOf } from './plane.js?v=1611';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1611';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1611';
-import { showKillcam, clearKillcam } from './killcam.js?v=1611';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1611';
-import { nextRound } from './match.js?v=1611';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1611';
+} from './config.js?v=1612';
+import { effects, audio, scene } from './core.js?v=1612';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1612';
+import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1612';
+import { forwardOf } from './plane.js?v=1612';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1612';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1612';
+import { showKillcam, clearKillcam } from './killcam.js?v=1612';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1612';
+import { nextRound } from './match.js?v=1612';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1612';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1611';
+import { deathPos, setFiring } from './loop.js?v=1612';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -47,12 +47,15 @@ for (let i = 0; i < 480; i++) {
 }
 export const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
-/* 子弹的伤害系数（v3.17 / v3.32.4）：按命中瞬间的**绝对弹速**与枪口初速之比的平方（动能 ∝ v²）。
-   ★ 分母是这门武器自己的枪口初速（b.v0），不含载机速度 —— 所以载机越快，弹越猛：
-     悬停 880 → 1.00×、飞机巡航 975 → 1.23×、飞机满速 1050 → 1.51×（贴脸）。
-   远距离仍按阻力掉速衰减（悬停 600m 剩 65%，巡航 600m 约 80%，但绝对值更高）。
-   这个值由**射手端**算好，通过 hitRep 的 df 字段交给房主复算（房主没有这颗子弹的弹道，
-   不传就只能按满伤害结算；夹紧在 0.2~BULLET_DMG_MAX，改包也拿不到超额伤害）。 */
+/* 子弹的伤害系数（v3.17 / v3.32.4 / v3.59）：按命中瞬间**子弹相对目标的速度**
+   （|v_bullet − v_target|，即目标参考系里的弹速）与枪口初速之比的平方（动能 ∝ v²）。
+   ★ 分母是这门武器自己的枪口初速（b.v0）；分子是相对速度：
+     · 射手越快，子弹绝对速度越高 → 相对速度越高、伤害越高（悬停 880 → 1.00×、巡航 975 → 1.23×）；
+     · 目标同向逃跑（A 低速咬尾 B 高速）：相对速度 = 880 + v_A − v_B 明显变小 → 伤害降低；
+     · 迎头对飞：相对速度 = 880 + v_A + v_B → 伤害提高；
+     · 远距离仍按阻力掉速衰减（悬停 600m 剩 65%，巡航 600m 约 80%）。
+   这个值由**射手端**用自己看到的弹速与目标速度算好，通过 hitRep 的 df 字段交给房主复算
+   （房主没有这颗子弹的弹道，不传就只能按满伤害结算；夹紧在 0.2~BULLET_DMG_MAX，改包也拿不到超额伤害）。 */
 /* 火箭弹飞到 dist 需要多久（v3.46）——AI 打提前量用它，取代旧的 dist/ROCKET_AVG_SPEED。
    旧的"燃料段平均速度 230m/s"对近距离明显偏快：前 150m 是从 0 匀加速（点火 1s），
    300m 实际要 1.5s，按 230 算只有 1.3s → 提前量永远少 15~20%，AI 的火箭基本打不中。
@@ -124,9 +127,31 @@ export function aiRocketAim(out, from, tgtPos, tgtVel, carrierSpeed, carrierVec)
   return out.set(0, 0, -1);
 }
 
-export function bulletDmgFactor(b) {
+/* v3.59：单位当前的世界速度（相对速度伤害用）。
+   优先级：实体自带的 vel（直升机 / 本地实体）→ loop 每帧估算的 estVel（远端与 bot 飞机）
+   → 地面载具（车体朝向 × 速度）→ 兜底用模型朝向 × speed。 */
+export function unitVelocity(ent, model, out) {
+  out = out || new THREE.Vector3();
+  if (!ent) return out.set(0, 0, 0);
+  if (ent.vel && ent.vel.isVector3) return out.copy(ent.vel);
+  if (ent.estVel && ent.estVel.isVector3) return out.copy(ent.estVel);
+  if (ent.aagun || ent.bodyYaw !== undefined) {
+    const sp = Number(ent.speed) || 0;
+    if (Math.abs(sp) < 0.05) return out.set(0, 0, 0);
+    return forwardOfBody(ent, out).multiplyScalar(sp);
+  }
+  const sp = Number(ent.speed) || 0;
+  if (model && model.group) return out.set(0, 0, -1).applyQuaternion(model.group.quaternion).multiplyScalar(sp);
+  return out.set(0, 0, 0);
+}
+
+/* 伤害系数：|v_bullet − v_target| / v0 的平方（夹在 BULLET_DMG_MIN ~ BULLET_DMG_MAX）。
+   targetVel 省略时退化为旧的「绝对弹速」口径（仅用于没有目标的调试调用）。 */
+export function bulletDmgFactor(b, targetVel) {
   if (!b || !b.v0) return 1;
-  const r = b.vel.length() / b.v0;
+  let vx = b.vel.x, vy = b.vel.y, vz = b.vel.z;
+  if (targetVel) { vx -= targetVel.x; vy -= targetVel.y; vz -= targetVel.z; }
+  const r = Math.sqrt(vx * vx + vy * vy + vz * vz) / b.v0;
   return Math.max(BULLET_DMG_MIN, Math.min(BULLET_DMG_MAX, r * r));
 }
 
@@ -167,7 +192,7 @@ export function bulletNetParams(shot) {
 
      v(0) = dir · 枪口初速 + 载具世界速度         （伽利略速度叠加）
      dv/dt = -c·|v|·v - g·ŷ                     （真实二次阻力 + 重力）
-     伤害系数 = (|v_hit| / 枪口初速)²             （动能 ∝ v²，v3.32.4 起按绝对弹速）
+     伤害系数 = (|v_hit − v_target| / 枪口初速)²   （动能 ∝ v²；v3.59 起按相对目标速度）
 
    前进时向下射：载具的前进速度自然进入 v(0)，弹道斜向前下；
    后退时前射：载具速度反向，v(0) 变小 → 弹速下降、伤害也下降（子弹真的更慢）；
@@ -1522,9 +1547,9 @@ export function hostSettleHit(shooterId, targetId, part, splash, dmgRaw, posArr,
     const wd = Number(baseDmg);
     const base = Number.isFinite(wd) && wd > 0 ? Math.max(1, Math.min(40, Math.round(wd)))
       : (shooterIsAAGun ? AAGUN_DMG : BASE_DMG);
-    /* 伤害系数（v3.17 / v3.32.4）：射手端按自己的弹道算好绝对弹速比，随 hitRep 一起送来。
+    /* 伤害系数（v3.17 / v3.32.4 / v3.59）：射手端按自己的弹道与目标速度算好相对弹速比，随 hitRep 一起送来。
        房主端没有这颗子弹，只能信这个系数 —— 所以夹在 0.2~BULLET_DMG_MAX（1.6：
-       满速 170 的机炮贴脸 1.51×），改包最多也只能拿 1.6 倍，不可能无限叠。
+       迎头 / 满速贴脸约 1.5~1.7×），改包最多也只能拿 1.6 倍，不可能无限叠。
        缺省（旧客户端）按 1 处理。 */
     let df = Number(dfRaw);
     if (!Number.isFinite(df)) df = 1;

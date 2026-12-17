@@ -2,35 +2,109 @@
 // 出生点计算、实体工厂、按 roster 批量构建、整场清理。纯工厂逻辑，不反向依赖 main.js。
 import * as THREE from 'three';
 import {
-  planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world,
+  STATE, planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world,
   me, meAAGun, meIsAAGun,
   setMyPlane, setMe, setMyAAGun, setMeAAGun, setBot, setMyTeam, setMySlot, setMeIsAAGun,
-} from './state.js?v=1611';
-import { AAGUN_HP, SPAWN_Z } from './config.js?v=1611';
-import { modeField } from './mode.js?v=1611';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
-import { scene } from './core.js?v=1611';
-import { buildPlane, makeFighter } from './plane.js?v=1611';
-import { buildAAGun, makeAAGun } from './aagun.js?v=1611';
-import { clearWrecks, wreckNear } from './wreck.js?v=1611';   // v3.57：统一残骸（清理 / 重生避让）
+} from './state.js?v=1612';
+import { AAGUN_HP, SPAWN_Z } from './config.js?v=1612';
+import { modeField } from './mode.js?v=1612';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
+import { scene } from './core.js?v=1612';
+import { buildPlane, makeFighter } from './plane.js?v=1612';
+import { buildAAGun, makeAAGun } from './aagun.js?v=1612';
+import { clearWrecks, wreckNear } from './wreck.js?v=1612';   // v3.57：统一残骸（清理 / 重生避让）
 
 export function spawnPos(team, slot, teamSize) {
   const x = (slot - (teamSize - 1) / 2) * 140;
   const sp = modeField('spawn', null) || { airY: 280, airZ: SPAWN_Z };   // 出生几何来自模式模块
   return new THREE.Vector3(x, sp.airY, team === 0 ? sp.airZ : -sp.airZ);
 }
+/* ================= v3.59：防空车全岛随机复活（不再有固定炮位） =================
+   旧版防空车固定在基地图的 7 个炮位（aaSpawns）出生 / 重生。v3.59 起防空车残骸也带实心
+   碰撞盒，固定炮位一旦被残骸占住就没地方站了。用户口径：地图不设固定复活点，全岛都可复活，
+   复活时只检查该点有没有残骸、有没有其他队友（另外避开建筑 / 障碍物 / 水面 / 出界）。
+   · 坦克乡村图（aaSpawns 点位带 team 字段）仍走原来的固定车位 + freeGroundSpawn；
+   · 基地岛（点位不带 team）走本段的随机采点：
+       - aagunSpawnPos（开局 / 新回合）：确定性种子（地图+队伍+槽位+局号）→ 各端算出一致的位置；
+       - safeAAGunSpawn（死斗重生）：现场随机采 24 个空位，再挑离敌人最远的一个。 */
+const GS_MARGIN = 6;     // 与建筑 / 障碍物 / 岛边的安全边距（m）
+const GS_WRECK = 10;     // 与残骸中心的最小距离（m）
+const GS_TRIES = 90;     // 单点采样尝试次数
+function isFixedSpawnMap(aaSpawns) {
+  return !!(aaSpawns && aaSpawns.length && aaSpawns.some((s) => s && s.team !== undefined));
+}
+function groundSpawnY(x, z) {
+  if (world && typeof world.groundAt === 'function') return world.groundAt(x, z);
+  if (world && typeof world.groundY === 'function') return world.groundY(x, z);
+  return 0;
+}
+function groundRadiusMax() {
+  return Math.max(120, modeField('groundBounds', 430) - 45);   // 430-45=385：在可行驶半径（393）之内
+}
+/* 该点是否不压建筑 / 障碍物 / 水面 */
+function groundClearOfWorld(x, z, margin) {
+  if (!world) return true;
+  if (typeof world.isWaterAt === 'function' && world.isWaterAt(x, z)) return false;
+  const cols = world.colliders;
+  if (cols) {
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.s === 1 || c.s === 2) {
+        if (Math.abs(x - c.x) < c.hx + margin && Math.abs(z - c.z) < c.hz + margin) return false;
+      } else if (c.s === 0) {
+        const dx = x - c.v.x, dz = z - c.v.z, rr = c.r + margin;
+        if (dx * dx + dz * dz < rr * rr) return false;
+      }
+    }
+  }
+  return true;
+}
+/* 全岛均匀采点（离岛心 70m ~ 可行驶半径）；slot 叠黄金角，避免同队多车挤在同一个方向 */
+function islandRandPoint(rand, slot) {
+  const R = groundRadiusMax();
+  const rMin = Math.min(70, R * 0.3);
+  const u = rand();
+  const r = Math.sqrt(u * (R * R - rMin * rMin) + rMin * rMin);
+  const a = rand() * Math.PI * 2 + (slot || 0) * 2.399963;
+  return { x: Math.cos(a) * r, z: Math.sin(a) * r };
+}
+function spawnSeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function spawnRng(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 /* 地面载具出生点。
-   · 旧地图的点位不带 team → 全部共用（防空车突袭的 7 个炮位）；
-   · 坦克对决这种「两队都有地面载具」的地图给每个点位标了 team，按队伍过滤后再取模；
-   · y 取地图地形高度（没有地形的地图 = 0，旧行为不变）。 */
+   · 基地岛（aaSpawns 不带 team）：全岛随机（确定性种子，各端一致）；
+   · 坦克对决这种点位带 team 的地图：按队伍过滤后取模（旧行为不变）。 */
 export function aagunSpawnPos(slot, aaSpawns, team) {
+  if (!isFixedSpawnMap(aaSpawns)) {
+    const mapId = (world && world.map && world.map.id) || 'base';
+    const rng = spawnRng(spawnSeed(mapId + '|' + (team | 0) + '|' + (slot | 0) + '|' + ((STATE && STATE.roundNum) | 0)));
+    for (let i = 0; i < GS_TRIES; i++) {
+      const q = islandRandPoint(rng, slot);
+      if (!groundClearOfWorld(q.x, q.z, GS_MARGIN)) continue;
+      if (wreckNear(q.x, q.z, GS_WRECK)) continue;
+      return new THREE.Vector3(q.x, groundSpawnY(q.x, q.z), q.z);
+    }
+    /* 极端兜底：退回旧固定点（或岛心） */
+    const fb = (aaSpawns && aaSpawns.length) ? aaSpawns[slot % aaSpawns.length] : { x: 0, z: 0 };
+    return new THREE.Vector3(fb.x, groundSpawnY(fb.x, fb.z), fb.z);
+  }
   let list = (aaSpawns && aaSpawns.length) ? aaSpawns : [{ x: 0, z: 0 }];
   if (team !== undefined && team !== null && list.some((s) => s && s.team !== undefined)) {
     const f = list.filter((s) => s && s.team === team);
     if (f.length) list = f;
   }
   const s = list[slot % list.length] || { x: 0, z: 0 };
-  const gy = (world && world.groundY) ? world.groundY(s.x, s.z) : 0;
-  return new THREE.Vector3(s.x, gy, s.z);
+  return new THREE.Vector3(s.x, groundSpawnY(s.x, s.z), s.z);
 }
 /* 地面载具血量上限：坦克对决 100（一击必杀靠穿甲弹规则，不靠血厚），其它模式沿用 150 */
 function groundHpOf() { return modeField('groundHp', AAGUN_HP); }
@@ -118,16 +192,43 @@ export function safeSpawnPos(team, slot, teamSize) {
   }
   return pickFarthest(cands, team, false);
 }
-// 地面单位（防空车）：在预设炮位里挑离敌机最远、且没被存活队友占住的炮位
+// 地面单位（防空车）死斗重生点：在预设炮位 / 全岛空位里挑离敌人最远、且没被残骸与存活队友占住的点
 export function safeAAGunSpawn(team, slot, aaSpawns) {
+  if (!isFixedSpawnMap(aaSpawns)) {
+    /* v3.59：全岛随机复活 —— 采一批「不压建筑 / 不在水面 / 10m 内没有残骸 / 14m 内没有队友」
+       的空位，再交给 pickFarthest 挑离敌人最远的那个（防止被蹲点，同时不会和队友重叠）。 */
+    const mates = allyPositions(team, true);
+    const cands = [];
+    for (let i = 0; i < 320 && cands.length < 24; i++) {
+      const q = islandRandPoint(Math.random, slot);
+      if (!groundClearOfWorld(q.x, q.z, GS_MARGIN)) continue;
+      if (wreckNear(q.x, q.z, GS_WRECK)) continue;
+      if (mates.length) {
+        let nearMate = false;
+        for (let k = 0; k < mates.length; k++) {
+          if (Math.hypot(q.x - mates[k].x, q.z - mates[k].z) <= SPAWN_CLEAR.ground) { nearMate = true; break; }
+        }
+        if (nearMate) continue;
+      }
+      cands.push(new THREE.Vector3(q.x, groundSpawnY(q.x, q.z), q.z));
+    }
+    if (cands.length) return pickFarthest(cands, team, true);
+    /* 极端兜底（岛几乎被占满）：放宽残骸 / 队友间距，只保证不压建筑、不在水里 */
+    for (let i = 0; i < 200; i++) {
+      const q = islandRandPoint(Math.random, slot);
+      if (!groundClearOfWorld(q.x, q.z, GS_MARGIN)) continue;
+      return new THREE.Vector3(q.x, groundSpawnY(q.x, q.z), q.z);
+    }
+    /* 没有碰撞信息时退回固定点表 */
+  }
   let list = (aaSpawns && aaSpawns.length) ? aaSpawns : [{ x: 0, z: 0 }];
   /* 点位带 team 的地图（坦克对决）：先按队伍过滤，死斗重生不会落到对面出生区 */
   if (list.some((s) => s && s.team !== undefined)) {
     const f = list.filter((s) => s && s.team === team);
     if (f.length) list = f;
   }
-  const cands = list.map((s) => new THREE.Vector3(s.x, (world && world.groundY) ? world.groundY(s.x, s.z) : 0, s.z));
-  /* v3.57：残骸现在全模式都有实心盒 —— 优先避开残骸 9m 内，全被占才退回原候选 */
+  const cands = list.map((s) => new THREE.Vector3(s.x, groundSpawnY(s.x, s.z), s.z));
+  /* 优先避开残骸 9m 内，全被占才退回原候选 */
   const clear = cands.filter((c) => !wreckNear(c.x, c.z, 9));
   return pickFarthest(clear.length ? clear : cands, team, true);
 }

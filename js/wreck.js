@@ -1,7 +1,8 @@
 // js/wreck.js — 统一残骸系统（v3.57）
 //
 // 从坦克模式抽出来的残骸系统，现在覆盖全部五种载具：
-//   · 地面载具（坦克 / 防空车）：原地留一具烧黑的车壳 + 持续冒烟 + 实心碰撞盒（挡车挡弹）
+//   · 地面载具（坦克 / 防空车）：原地留一具烧黑的车壳 + 持续冒烟 + 实心碰撞盒（挡车挡弹；
+//       v3.59 起防空车残骸也有碰撞，同类残骸各限 12 具，超出清最旧的）
 //   · 飞行载具（飞机 / 直升机）：被击毁后**解体** —— 按机体部位把模型三角面拆成几块
 //       （机翼左右 / 尾段 / 机身 / 螺旋桨或旋翼 ……），每块继承载具速度 + 爆炸冲量，
 //       之后只受重力、空气阻力和转动惯量控制（纯物理积分，没有脚本动画）；
@@ -14,11 +15,11 @@
 // 避免 combat ↔ wreck 循环依赖（api 由 loop.js 构造，内部用 hostSettleHit / applyMeDamage 等）。
 
 import * as THREE from 'three';
-import { scene, effects } from './core.js?v=1611';
+import { scene, effects } from './core.js?v=1612';
 import {
   STATE, planes, aaguns, me, myPlane, myAAGun, meAAGun, meIsAAGun, world, mode, iAmHost, myPeerId,
-} from './state.js?v=1611';
-import { modeField } from './mode.js?v=1611';
+} from './state.js?v=1612';
+import { modeField } from './mode.js?v=1612';
 
 const GRAVITY = 9.8;
 const AIR_DRAG = 1.4e-4;       // 二次阻力（1/m）：kg 级残骸在空中会缓慢减速
@@ -26,7 +27,7 @@ const WATER_DRAG = 3.2;        // 入水后的线性阻力（1/s）
 const SINK_SPEED = -2.4;       // 水中下沉终速（m/s）：金属残骸缓慢下沉
 const WRECK_HIT_MIN_SPEED = 12;   // 低于这个速度的碎片不造成伤害（落地滚动的碎片不该杀人）
 const WRECK_HIT_R = 3.3;       // 单位受击半径（近似包围球）
-const GROUND_WRECK_MAX = 14;
+const GROUND_WRECK_MAX = 12;   // v3.59：坦克 / 防空车残骸各自的上限（超过就移除同类最旧的一具，与旧坦克一致）
 const DEBRIS_MAX = 40;
 const SINKER_MAX = 8;
 
@@ -166,21 +167,23 @@ function spawnCharred(id, model, pos, isTank) {
   smoke.position.set(pos.x, pos.y + 3.6, pos.z);
   scene.add(smoke);
 
-  /* 实心碰撞盒：沿用坦克原逻辑（挡车、挡子弹/炮弹，s:1）。
-     ★ 防空车残骸只做"变黑"的视觉残骸，不加碰撞盒：防空车 / 直升机突袭的炮位只有 7 个，
-       死斗连续阵亡时实心残骸会把炮位占满，重生避让反而让多辆车挤到同一个点（v3.55 回归）。
-       坦克地图有 10 个车位 + freeGroundSpawn 外扩，继续保留实心残骸与避让。 */
-  let col = null;
-  const solid = isTank;
-  if (solid) {
-    const hx = 2.15, hz = 3.35, hh = 3.05;
-    col = { s: 1, x: pos.x, z: pos.z, hx, hz, h: pos.y + hh, __wreck: id };
-    if (world && world.colliders) world.colliders.push(col);
-  }
+  /* 实心碰撞盒（挡车、挡子弹/炮弹，s:1）。
+     v3.59：**防空车残骸也加碰撞**（用户要求，之前只做视觉）。
+     占空间的问题改由「全岛随机复活」解决（见 units.js）：地图不再有固定炮位，
+     重生时在全岛挑没残骸、没队友的空位；同类残骸超过 GROUND_WRECK_MAX 具就清掉最旧的。 */
+  const hx = isTank ? 2.15 : 1.75;
+  const hz = isTank ? 3.35 : 2.35;
+  const hh = isTank ? 3.05 : 2.65;
+  const col = { s: 1, x: pos.x, z: pos.z, hx, hz, h: pos.y + hh, __wreck: id };
+  if (world && world.colliders) world.colliders.push(col);
 
-  GROUND_WRECKS.push({ id, g, col, solid, smoke, t: Math.random() * 4, pos: pos.clone(), isTank });
-  while (GROUND_WRECKS.length > GROUND_WRECK_MAX) {
-    const w = GROUND_WRECKS.shift();
+  GROUND_WRECKS.push({ id, g, col, solid: true, smoke, t: Math.random() * 4, pos: pos.clone(), isTank });
+  /* 按种类限数：坦克与防空车各算各的，超过上限就移除同类最旧的一具（连同碰撞盒） */
+  const same = GROUND_WRECKS.filter((w) => w.isTank === isTank);
+  while (same.length > GROUND_WRECK_MAX) {
+    const w = same.shift();
+    const idx = GROUND_WRECKS.indexOf(w);
+    if (idx >= 0) GROUND_WRECKS.splice(idx, 1);
     if (w.g.parent) w.g.parent.remove(w.g);
     if (w.smoke.parent) w.smoke.parent.remove(w.smoke);
     if (w.col && world && world.colliders) { const i = world.colliders.indexOf(w.col); if (i >= 0) world.colliders.splice(i, 1); }
@@ -555,11 +558,10 @@ export function clearWrecks() {
 
 export function wreckCount() { return GROUND_WRECKS.length + DEBRIS.length + SINKERS.length; }
 
-/* 地面重生避让：查询某点附近是否有烧黑残骸（带碰撞盒的那种） */
+/* 地面重生避让：查询某点附近是否有烧黑残骸（坦克 / 防空车残骸都有碰撞盒） */
 export function wreckNear(x, z, r) {
   for (let i = 0; i < GROUND_WRECKS.length; i++) {
     const w = GROUND_WRECKS[i];
-    if (!w.solid) continue;
     const p = w.pos;
     if (Math.hypot(p.x - x, p.z - z) < r) return true;
   }

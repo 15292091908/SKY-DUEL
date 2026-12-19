@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1612';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1613';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,25 +10,25 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger, world,
-} from './state.js?v=1612';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1612';
-import { cleanName } from './net.js?v=1612';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1612';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1612';
+} from './state.js?v=1613';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1613';
+import { cleanName } from './net.js?v=1613';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1613';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1613';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, teamAliveCount, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit, clearMatchEndHold, clearDmDrawTimer,
   clearRoundAdvance,
-} from './combat.js?v=1612';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1612';
-import { ledgerOf } from './combat.js?v=1612';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1612';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1612';
-import { clearKillcam } from './killcam.js?v=1612';
-import { renderScoreboard } from './scores.js?v=1612';
-import { rebuildWorld } from './scene3d.js?v=1612';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1612';
+} from './combat.js?v=1613';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1613';
+import { ledgerOf } from './combat.js?v=1613';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1613';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1613';
+import { clearKillcam } from './killcam.js?v=1613';
+import { renderScoreboard } from './scores.js?v=1613';
+import { rebuildWorld } from './scene3d.js?v=1613';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1613';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -50,10 +50,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1612';
-import { nextRound, applyRematch } from './match.js?v=1612';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1612';
-import { backToMenu } from './reset.js?v=1612';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1613';
+import { nextRound, applyRematch } from './match.js?v=1613';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1613';
+import { backToMenu } from './reset.js?v=1613';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -429,8 +429,17 @@ export function onPeerEvent(peerId, d) {
       break;
     }
     case 'hitReject': {
-      // 房主拒绝本次上报。两种情况分开说：目标已被击毁（同时抢人头输了）/ 位置校验不通过。
+      // 房主拒绝本次上报。分开说：对局/回合已结束（over）/ 目标已被击毁（同时抢人头输了）/ 位置校验不通过。
       if (iAmHost) break;
+      if (d.over) {
+        const ended = !!(d.end || STATE.matchEnded);
+        const txt = ended ? '对局已结束 · 未造成伤害' : '回合已结束 · 未造成伤害';
+        // 整局结束时结算面板（.overlay，z-index 30）会盖住 HUD 里的 partHit（z-index 10）
+        // → 用 body 级浮层提示（menuToast，z-index 120），保证射手能看到这一枪的回执
+        if (ended) menuToast(txt, '#ffd76b', 2.2);
+        else showPart(txt);
+        break;
+      }
       showPart(d.dead ? '目标已被击毁 · 未造成伤害' : '位置校验未通过 · 未造成伤害');
       break;
     }
@@ -465,11 +474,17 @@ export function onPeerEvent(peerId, d) {
     case 'hitRep': {
       // v3.0 客户端判定：开火者上报"我打中了谁 / 部位 / 目标当时的位置"。
       // 房主只做位置合理性校验（HIT_TOLERANCE 内即采信）→ 权威扣血 → 广播 hit。
-      if (!iAmHost || mode === 'practice' || STATE.roundOver) break;
+      if (!iAmHost || mode === 'practice') break;
       if (!d.fid || !d.id) break;
       /* v3.44：命中上报限流。正常速度上限 ≈ 24 发/秒（直升机霰弹 8 颗全中）+ 少量溅射条目，
          80/s 留足余量；再快的只可能是"一个 fid 接一个 fid 地刷伤害"的外挂。 */
       if (!allow(rid, 'hit', 80, 1000)) break;
+      /* v3.60 兜底：回合/整局已结束（含对手掉线直接判胜终局）时不再结算，但必须回执 hitReject(over)——
+         旧版这里直接 break，射手在途的这一枪永远等不到 hit / hitReject（尤其 A 掉线直接终局时）。 */
+      if (STATE.roundOver || STATE.matchEnded) {
+        netSendEventTo(rid, { t: 'hitReject', fid: d.fid, over: 1, end: STATE.matchEnded ? 1 : 0 });
+        break;
+      }
       const fkey = rid + ':' + d.fid + ':' + d.id;   // 复合键：fid 各玩家独立计数；尾缀目标 → 溅射可命中多辆车
       if (hitSettled.has(fkey)) break;  // 同一发子弹对同一目标只结算一次（防重复上报/重发）
       // 目标权威位置（房主小世界）；目标已死/不存在 → 拒绝

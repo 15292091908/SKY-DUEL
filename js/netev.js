@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1613';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1614';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,29 +10,63 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger, world,
-} from './state.js?v=1613';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1613';
-import { cleanName } from './net.js?v=1613';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1613';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1613';
+} from './state.js?v=1614';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1614';
+import { cleanName } from './net.js?v=1614';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1614';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1614';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
-  applyPeerDamage, applyMatchEnd, teamAliveCount, markCrashPair, applyMeAAGunDamage, applyMeDamage,
+  applyPeerDamage, applyMatchEnd, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit, clearMatchEndHold, clearDmDrawTimer,
-  clearRoundAdvance,
-} from './combat.js?v=1613';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1613';
-import { ledgerOf } from './combat.js?v=1613';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1613';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1613';
-import { clearKillcam } from './killcam.js?v=1613';
-import { renderScoreboard } from './scores.js?v=1613';
-import { rebuildWorld } from './scene3d.js?v=1613';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1613';
+  clearRoundAdvance, flushMatchEndHold,
+} from './combat.js?v=1614';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1614';
+import { ledgerOf } from './combat.js?v=1614';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1614';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1614';
+import { clearKillcam } from './killcam.js?v=1614';
+import { renderScoreboard } from './scores.js?v=1614';
+import { rebuildWorld } from './scene3d.js?v=1614';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1614';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
 let rnMismatchT = 0;              // 非房主：房主快照回合序号持续落后本端的起始时刻（看门狗自愈用）
+let rematchWait = false, rematchWaitT = null;   // v3.61：客户端已发出重赛请求、等待房主确认
+function clearRematchWait() {
+  rematchWait = false;
+  if (rematchWaitT) { clearTimeout(rematchWaitT); rematchWaitT = null; }
+}
+/* v3.61：重赛入口（loop.js 的按钮调用）——改为「客户端只请求、房主广播确认后全员复位」：
+   旧版客户端先本地 applyRematch 再广播请求；如果同一时刻对手掉线、房主判定无对手拒绝重赛，
+   客户端已经独自进入新局（面板收起、局号清零），房主留在结算态 → 客户端卡在无房主的新局里。
+   现在客户端点按钮只发 {t:'rematch'} 并等待；房主同意会广播 rematch（同时驱动其余客户端），
+   不同意会回 rematchReject。 */
+export function requestRematch() {
+  if (mode === 'practice') { applyRematch(); return; }
+  if (mode !== 'net') return;
+  if (iAmHost) {
+    if (!STATE.matchEnded) return;
+    netBroadcast({ t: 'rematch' });
+    applyRematch();
+    return;
+  }
+  if (!STATE.matchEnded || rematchWait) return;
+  const b = $('btnRematch');
+  if (b) b.disabled = true;
+  rematchWait = true;
+  netSendEventTo(hostPeerId, { t: 'rematch' });
+  menuToast('已请求重赛，等待房主确认…', '#dff1ff', 1.6);
+  rematchWaitT = setTimeout(() => {
+    rematchWaitT = null; rematchWait = false;
+    const bb = $('btnRematch');
+    if (bb) bb.disabled = false;
+    if (STATE.matchEnded && !iAmHost) menuToast('房主未响应，请再点一次重赛', '#ffd76b', 2.4);
+  }, 3000);
+}
+/* v3.61：重赛/退回大厅时复位回合提示簿记（否则上一场已提示过的局号会压掉新一场的回合横幅/音效） */
+export function resetRoundBannerState() { lastREndShown = -1; rnMismatchT = 0; }
 
 /* v3.12：加入方「等房主开战」兜底定时器。
    事件通道本身是可靠有序的（SCTP 重传，等价 TCP），消息不会丢；
@@ -50,10 +84,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1613';
-import { nextRound, applyRematch } from './match.js?v=1613';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState } from './sdp.js?v=1613';
-import { backToMenu } from './reset.js?v=1613';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1614';
+import { nextRound, applyRematch, hasOpponent } from './match.js?v=1614';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState, resetPeerPingGate } from './sdp.js?v=1614';
+import { backToMenu } from './reset.js?v=1614';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -216,6 +250,8 @@ export function onPeerState(peerId, d) {
       else if (nowMs - rnMismatchT > 1500) {
         rnMismatchT = 0;
         STATE.matchEnded = false;
+        STATE.matchDraw = false;
+        lastREndShown = -1;   // v3.61：自愈回退局号后同样要复位回合提示
         matchPanel.classList.add('hidden');
         STATE.myScore = 0; STATE.foeScore = 0;
         if (d.s0 !== undefined) { STATE.s0 = d.s0; STATE.s1 = d.s1; }
@@ -454,6 +490,7 @@ export function onPeerEvent(peerId, d) {
       if (iAmHost) break;
       let why, tail = '，请检查网络后重新加入';
       if (d.reason === 'ping') why = '网络延迟过高（' + (d.ms | 0) + ' ms），已被移出房间';
+      else if (d.reason === 'noresp') why = '连接无响应（延迟探测超时），已被移出房间';
       else if (d.reason === 'full') { why = '房间已满，无法加入'; tail = '，请稍后再试'; }
       else if (d.reason === 'badid') why = '身份校验失败，已被移出房间';
       else why = '已被移出房间';
@@ -558,6 +595,9 @@ export function onPeerEvent(peerId, d) {
     case 'envDmg': {
       // 非房主环境伤害上报（撞地/出界），房主权威扣血（sync 确认后本地预判生效）
       if (!iAmHost || mode === 'practice') break;
+      /* v3.61：结束态（回合定格 / 终局定格 / 已结算）不再扣血 ——
+         旧版会继续 applyPeerDamage 把 hp 扣到 0，但 peerDie 在 roundOver 下不执行 → 出现「0 血存活」的 sync。 */
+      if (STATE.roundOver || STATE.matchEnded) break;
       if (!allow(rid, 'env', 6, 1000)) break;   // v3.44：合法节奏是 2 次/秒（每 0.5s 一次）
       const dm = Math.max(1, Math.min(20, d.dmg | 0));
       if (rid && rid !== myPeerId) { setLastDmgFrom(null); applyPeerDamage(rid, dm); }   // 环境伤害：无击杀者
@@ -609,6 +649,8 @@ export function onPeerEvent(peerId, d) {
       if (d.rn === undefined) break;
       if (d.rn < STATE.roundNum) {
         STATE.matchEnded = false;
+        STATE.matchDraw = false;
+        lastREndShown = -1;   // v3.61：重赛/局号回退后复位回合提示簿记（新一场第 1 回合要能正常亮横幅）
         STATE.myScore = 0; STATE.foeScore = 0; STATE.s0 = 0; STATE.s1 = 0;
         matchPanel.classList.add('hidden');
         if (d.s0 !== undefined) { STATE.s0 = d.s0; STATE.s1 = d.s1; }
@@ -785,6 +827,9 @@ export function onPeerEvent(peerId, d) {
         entry.name = cleanName(d.name) || (nets[key] && nets[key].remoteName) || '';
         // nets 字典 key 从 'foe_N' 迁移为真实 ID，回调也同步
         if (nets[key] && key !== realId) { nets[realId] = nets[key]; nets[realId].peerKey = realId; delete nets[key]; }
+        /* v3.61：同一 peerId 重新加入时清掉上一轮的延迟门槛标记（旧 pingPass 会让他跳过采样；
+           旧 kickedPeers 会让他的掉线被当成「主动踢出」不缩编、不提示）。 */
+        resetPeerPingGate(realId);
         netSendEventTo(realId, { t: 'team', team, slot, hostTeam: myTeam, hostSlot: mySlot, myId: myPeerId, gamemode, hn: myName || '', mt: STATE.matchType, kt: STATE.killTarget });
         broadcastRoster();
         updateHostStatus();
@@ -879,9 +924,35 @@ export function onPeerEvent(peerId, d) {
       }
       break;
     case 'rematch':
-      /* v3.43：只在对局已结束时才接受重赛。重赛本来双向可发（任何玩家点按钮），
-         但旧版没有状态校验 —— 对局中途发一条 {t:'rematch'} 就能把比分/局号清零。 */
-      if (STATE.matchEnded) applyRematch();
+      /* v3.43：只在对局已结束时才接受重赛。
+         v3.61：区分方向 ——
+         · 房主收到的是客户端的「重赛请求」：同意则先广播 rematch（驱动所有客户端复位）再本地复位；
+           无对手可重赛则本地收起面板并回 rematchReject（客户端不再独自本地复位）。
+         · 非房主收到的是房主广播的「重赛确认」：清掉等待状态并本地复位。
+         （旧版两端都直接 applyRematch：客户端先本地复位，房主拒绝时客户端卡在无主新局。） */
+      if (!STATE.matchEnded) break;
+      clearRematchWait();
+      if (iAmHost) {
+        if (hasOpponent()) {
+          netBroadcast({ t: 'rematch' });
+          applyRematch();
+        } else {
+          applyRematch();   // 内部 hasOpponent 检查失败 → 隐藏按钮并返回 false
+          netSendEventTo(rid, { t: 'rematchReject' });
+        }
+      } else {
+        const b = $('btnRematch'); if (b) b.disabled = false;
+        applyRematch();
+      }
+      break;
+    case 'rematchReject':
+      // v3.61：房主拒绝重赛（房主侧已无对手）
+      if (iAmHost) break;
+      clearRematchWait();
+      {
+        const b = $('btnRematch'); if (b) { b.disabled = false; b.classList.add('hidden'); }
+      }
+      menuToast('对手已离开，无法重赛', '#ffd76b', 3);
       break;
     case 'scoreboard':
       // 房主权威战绩表（比赛结束广播）：全队同表，按净击杀排名
@@ -976,6 +1047,8 @@ export function onPeerClose(peerId) {
   // 房主掉线：star 拓扑的根断了，所有人无法再同步 → 直接结束比赛（判房主队伍负）
   if (!iAmHost && peerId === hostPeerId) {    const hostEntry = roster.find(p => p.peerId === hostPeerId);
     const hostTeam = hostEntry ? hostEntry.team : -1;
+    clearRematchWait();   // v3.61：取消「等待房主确认重赛」的计时与禁用态
+    { const _rb = $('btnRematch'); if (_rb) _rb.disabled = false; }
     removePeerLocal(peerId);
     if (wasInGame) {
       const iWon = hostTeam < 0 ? true : myTeam !== hostTeam;
@@ -995,7 +1068,11 @@ export function onPeerClose(peerId) {
     } else if (STATE.matchEnded) {
       /* ★ v3.22 用户反馈：一局打完正在看战绩，房主退出 → 连接中断把玩家踢回主菜单（观感像刷新），
          战绩当场没了。这里区分「对局中掉线」与「已结算后掉线」：
-         已结算（matchEnded）时保留结算面板与战绩表，只把重赛按钮收掉并说明原因。 */
+         已结算（matchEnded）时保留结算面板与战绩表，只把重赛按钮收掉并说明原因。
+         v3.61：若此时还在 3.2s 终局定格（面板尚未弹出），先把定格立即落定成最终结果面板 ——
+         旧版直接显示 matchPanel（复用上一局的旧标题）且定格定时器仍在走，到点后 applyMatchEnd
+         会重写副标题并重新亮出重赛按钮，把「房主已离线」提示盖掉。 */
+      flushMatchEndHold();
       $('btnRematch').classList.add('hidden');
       const tip = '房主已离线，战绩保留（无法重赛）';
       if (matchSub && matchSub.textContent.indexOf(tip) < 0) {
@@ -1072,12 +1149,14 @@ export function onPeerClose(peerId) {
 // 返回 true 表示已结束（调用方应停止后续处理）
 export function endMatchIfFoesGone() {
   if (!STATE.started || STATE.matchEnded) return false;
+  if (mode === 'practice') return false;
   const foeTeam = myTeam === 0 ? 1 : 0;
-  /* 死斗（v3.15）：阵亡只是等 3 秒重生，"全队阵亡"绝不等于输 —— 必须按**名单**里还有没有对手来判。
-     歼灭模式仍按存活单位判定（原逻辑）。 */
-  const foesLeft = STATE.matchType === 'dm'
-    ? roster.filter((p) => p.team === foeTeam && p.peerId !== myPeerId).length
-    : teamAliveCount(foeTeam);
+  /* v3.61：统一按**名单**判「对手是否全掉线」（旧版歼灭用 teamAliveCount 存活数）。
+     旧判据的后果：3v3/5v5 里一名对手掉线的瞬间，若其余对手刚好在本回合阵亡（roundOver 定格/回合衔接期），
+     房主就会立刻判整场结束（且不广播 matchEnd），而另一方客户端按同样判据看到"对手名单里还有人"→ 不结束，
+     于是房主停在结算面板、客户端继续等下一回合，整局卡死；即便两端同时结束，把仍在线（下回合会复活）的对手
+     直接判负也不对。名单里还有对手 = 没全掉线，减员交给正常回合结算（checkRoundEnd）。 */
+  const foesLeft = roster.filter((p) => p.team === foeTeam && p.peerId !== myPeerId).length;
   if (foesLeft > 0) return false;
   STATE.matchEnded = true; STATE.roundOver = true; setFiring(false);
   clearMatchEndHold();   // v3.55：取消可能还在走的死斗终局定格定时器
@@ -1166,10 +1245,11 @@ export function netSendEventTo(peerId, o) {
 // 房主路由：星型架构下所有定向消息均直连可达（非房主只连房主），无消息需要转发。
 // 校验转发链（checkReq/checkOk/checkBad）已随"定向分配阵营"删除——阵营由房主统一分配，无需玩家间核对。
 export function hostRelay(fromPeer, d) {
-  if (!iAmHost || mode === 'practice') return;
-  // 兼容处理：带 target 且目标是已连接玩家的消息尽力转发（防御性，正常流程不会走到）
-  const dst = d.target || d.to;
-  if (dst && dst !== myPeerId && nets[dst] && nets[dst].connected) nets[dst].sendEvent(d);
+  /* v3.61：空实现（保留导出，wireNet 调用点不变）。
+     星型拓扑下所有定向消息都是「房主 → 客户端」由 netSendEventTo 的 nets[peerId] 分支直达，
+     不存在需要房主中转的客户端→客户端消息。旧版按报文里的 target 原样转发任意事件，
+     等于允许任意客户端伪造 hit / matchEnd / kick / round / respawn 等定向打给其他玩家
+     （报文里的 sender 还能随意填写），是一条现成的远程处决/强制结算通道。 */
 }
 
 
@@ -1196,6 +1276,7 @@ export function resetNetState() {
   hitSettled.clear();
   lastREndShown = -1;
   rnMismatchT = 0;
+  clearRematchWait();   // v3.61：清掉跨房间的重赛等待计时
   clearGoWatchdog();
   resetSdpState();     // 延迟探测 / 已通过 / 已踢出 标记（房主端）
 }

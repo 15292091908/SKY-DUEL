@@ -5,17 +5,17 @@
    异常：房主 45s 未完成 / 设置期间有人掉线 → 广播 pickCancel，全员提示后回大厅重来。 */
 import {
   pickSelections, pickPhase, pickRound, pickTimer, pickDrag, pickBtnsBound, pickDealPending,
-  roster, myTeam, myPeerId, mySlot, gamemode, iAmHost, STATE, lobbyPickedMap,
+  roster, myTeam, myPeerId, mySlot, gamemode, iAmHost, mode, STATE, lobbyPickedMap,
   setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound,
   setMyPickSide, setPickStartTs, setPickDealPending, setMyTeam, setMySlot, setLobbyPickedMap,
-} from './state.js?v=1613';
-import { modeDef, modeField } from './mode.js?v=1613';   // 「游戏内」模式模块
-import { $, menuToast } from './hud.js?v=1613';
-import { hideAllPanels, showMenuBox, renderMapCards } from './lobby.js?v=1613';
-import { backToMenu } from './reset.js?v=1613';   // 软重置（回菜单不刷新）
-import { rebuildWorld } from './scene3d.js?v=1613';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1613';
-import { beginMatch } from './sdp.js?v=1613';
+} from './state.js?v=1614';
+import { modeDef, modeField } from './mode.js?v=1614';   // 「游戏内」模式模块
+import { $, menuToast } from './hud.js?v=1614';
+import { hideAllPanels, showMenuBox, renderMapCards } from './lobby.js?v=1614';
+import { backToMenu } from './reset.js?v=1614';   // 软重置（回菜单不刷新）
+import { rebuildWorld } from './scene3d.js?v=1614';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1614';
+import { beginMatch } from './sdp.js?v=1614';
 
 // 房主：两阵营已分配人数 / 容量上限（奇数时不对称）
 let curPickC0 = 0, curPickC1 = 0, pickTs0 = 1, pickTs1 = 1;
@@ -107,6 +107,10 @@ function completePickAndDeal() {
   setPickDealPending(true);
   setTimeout(() => {
     setPickDealPending(false);
+    /* v3.61：房主在这 2.5s 内可能已经返回菜单/切了模式 —— 旧版定时器到点仍会继续开战/提示。
+       另外先把房主本地换图跑完再广播 go：旧版先广播 go 再 rebuildWorld，房主这边抛错时
+       客户端已经开打、房主却停在菜单/半截状态（客户端永远等不到房主的 round/sync）。 */
+    if (mode !== 'net' || !iAmHost) return;
     if (STATE.started || STATE.matchEnded) return;
     if (roster.length <= 1) {          // 全员跑光：不开 1v0，提示回主菜单
       menuToast('所有玩家已离开，返回主菜单', '#ff7a6b', 3);
@@ -114,9 +118,22 @@ function completePickAndDeal() {
       return;
     }
     const m = lobbyPickedMap || STATE.mapType;   // 开战瞬间才切换到所选地图（与加入方收到 go 换图同一时刻）
+    try {
+      rebuildWorld(m);
+    } catch (e) {
+      console.error('[pick] 开战失败：', e);
+      menuToast('开战失败：' + (e && e.message ? e.message : e) + '，已返回大厅重选', '#ff7a6b', 5);
+      returnToLobby('开战失败，已返回大厅重选');
+      return;
+    }
     netBroadcast({ t: 'go', map: m });
-    rebuildWorld(m);
-    beginMatch();
+    try {
+      beginMatch();
+    } catch (e) {
+      console.error('[pick] 开局失败：', e);
+      menuToast('开局失败：' + (e && e.message ? e.message : e) + '，已返回菜单', '#ff7a6b', 5);
+      backToMenu();
+    }
   }, 2500);
 }
 // 房主：卡片池 + 两个投放框 + 完成按钮（玩家端只显示等待页）

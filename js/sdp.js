@@ -1,27 +1,27 @@
 // js/sdp.js — 联机连接层（v3.4.1 从 main.js 抽出）
 // 手动 SDP 交换（邀请码/应答码逐个连接）+ 信令房间码（并行，失败回退手动）+ 延迟门槛（80ms 踢出）+ beginMatch 开局。
-import { modeField, modeMeta } from './mode.js?v=1613';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
-import { backToMenu } from './reset.js?v=1613';           // 软重置（返回菜单不刷新）
+import { modeField, modeMeta } from './mode.js?v=1614';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
+import { backToMenu } from './reset.js?v=1614';           // 软重置（返回菜单不刷新）
 import {
   STATE, roster, nets, mode, gamemode, iAmHost, myPeerId, myTeam, netSize, pingProbe,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostNameHint,
   hostNameHint, myName, mapLobbyTimerId, pickTimer, setPickTimer, setPickPhase, setMyPickSide, setPickDealPending, setKillCount,
-} from './state.js?v=1613';
-import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1613';
-import { Net, cleanName } from './net.js?v=1613';
+} from './state.js?v=1614';
+import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1614';
+import { Net, cleanName } from './net.js?v=1614';
 import {
   signalProbe, signalShutdown, signalCreate, makeRoomCode, signalHostPoll, signalHostOffer,
   signalBeaconRefresh, signalJoin, signalJoinPoll, signalJoinAnswer, signalJoinDone,
-} from './signal.js?v=1613';
-import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast } from './netev.js?v=1613';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1613';
-import { checkRoundEnd, resetKillLedger } from './combat.js?v=1613';
-import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1613';
-import { audio } from './core.js?v=1613';
-import { clearMenuProps } from './scene3d.js?v=1613';
-import { buildAllUnits } from './units.js?v=1613';
+} from './signal.js?v=1614';
+import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast, endMatchIfFoesGone } from './netev.js?v=1614';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1614';
+import { checkRoundEnd, resetKillLedger } from './combat.js?v=1614';
+import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1614';
+import { audio } from './core.js?v=1614';
+import { clearMenuProps } from './scene3d.js?v=1614';
+import { buildAllUnits } from './units.js?v=1614';
 // main.js（循环依赖：仅运行时函数调用）
-import { nextRound, lockPointer } from './match.js?v=1613';
+import { nextRound, lockPointer } from './match.js?v=1614';
 
 /* ================= 联机：手动 SDP 交换（mesh 多人） ================= */
 // 主机：选规模 → 逐个为每个好友生成邀请码并连接
@@ -164,18 +164,23 @@ export function hostPingCheck(id) {
     if (!nets[id]) { delete pingProbe[id]; return; }           // 已断开
     if (pr.sent >= PING_SAMPLES) {                             // 采样结束 → 判定
       clearTimeout(pr.timer);
-      const best = pr.samples.length ? Math.min.apply(null, pr.samples) : 0;
+      const has = pr.samples.length > 0;
+      const best = has ? Math.min.apply(null, pr.samples) : Infinity;
+      /* v3.61：一个 pong 都没收到（has=false）也算不达标 ——
+         旧版用 best=0 且只在 samples.length 为真时才判踢，结果「完全无响应」的对端反而直接 pingPass=true，
+         房主以为人就绪、进了选图/选人，对端却永远不响应。现在同样先补采一轮，仍无响应则按 noresp 移出。 */
       // ★ v3.12：不达标不立刻踢，先补采一轮。
       //   连接刚建立时对端可能正在做首帧渲染 / GC / 加载模式包，pong 被主线程卡住 →
       //   RTT 采样虚高（这不是网络问题）。一轮 540ms 的窗口太短，必须给第二次机会；
       //   两轮都不达标才判定为真实网络问题（此时踢人不会冤枉人）。
-      if (pr.samples.length && best >= PING_KICK_MS && pr.round < PING_RETRY_ROUNDS) {
+      if ((!has || best >= PING_KICK_MS) && pr.round < PING_RETRY_ROUNDS) {
         pr.round++; pr.samples = []; pr.sent = 0;
         pr.timer = setTimeout(step, 1000);
         return;
       }
       delete pingProbe[id];
-      if (pr.samples.length && best >= PING_KICK_MS) { kickPeer(id, best); return; }
+      if (!has) { kickPeer(id, 0, 'noresp'); return; }
+      if (best >= PING_KICK_MS) { kickPeer(id, best); return; }
       pingPass[id] = true;
       updateHostStatus();   // ★ 通过后才可能「人齐」→ 这时才进选图/选阵营
       return;
@@ -193,21 +198,37 @@ export function resetSdpState() {
   for (const k in pingPass) delete pingPass[k];
   for (const k in kickedPeers) delete kickedPeers[k];
 }
-// 房主：延迟过高 → 移出房间（先通知本人，再断连/清名单/提示房主）
-function kickPeer(id, ms) {
+/* v3.61：同一玩家（同 peerId）重新加入时清掉上一轮的延迟门槛标记。
+   旧版 hostPingCheck 开头有 `if (pingProbe[id] || pingPass[id]) return;`，而 pingPass 从不清除 ——
+   掉线重进（或曾经通过检测的人换连接回来）会直接跳过延迟采样；kickedPeers 残留还会把他的正常掉线
+   当成「房主主动踢出」（不缩编、不播报、不提示）。在 hello 接受新加入时调用。 */
+export function resetPeerPingGate(id) {
+  delete kickedPeers[id];
+  delete pingPass[id];
+  if (pingProbe[id]) { if (pingProbe[id].timer) clearTimeout(pingProbe[id].timer); delete pingProbe[id]; }
+}
+// 房主：延迟过高 / 探测无响应 → 移出房间（先通知本人，再断连/清名单/提示房主）
+function kickPeer(id, ms, reason) {
   const entry = roster.find((p) => p.peerId === id) || {};
   const nm = entry.name || '一名玩家';
   const inMatch = !!STATE.started;
+  const rs = reason || 'ping';
   kickedPeers[id] = true;                                   // 标记为「主动踢出」：onPeerClose 不再缩编
-  netSendEventTo(id, { t: 'kick', reason: 'ping', ms: ms | 0 });
+  netSendEventTo(id, { t: 'kick', reason: rs, ms: ms | 0 });
   setTimeout(() => {
     if (nets[id]) { try { nets[id].close(); } catch (e) {} }
     delete pingPass[id];
     removePeerLocal(id);
     broadcastRoster();
     updateHostStatus();
-    menuToast(nm + ' 延迟过高（' + (ms | 0) + ' ms），已被移出房间', '#ff7a6b', 5);
-    if (inMatch) checkRoundEnd();   // 对局中移除：复检人数（可能直接判胜/结束回合）
+    if (rs === 'noresp') menuToast(nm + ' 未响应延迟探测，已被移出房间', '#ff7a6b', 5);
+    else menuToast(nm + ' 延迟过高（' + (ms | 0) + ' ms），已被移出房间', '#ff7a6b', 5);
+    /* v3.61：万一是在对局中踢人，必须同步通知其他玩家清理实体（旧版只删本端 → 其他人视角留下幽灵单位）；
+       对手全被踢光时与掉线同口径直接终局（否则客户端 peerGone 后自行终局、房主却只判回合，两端不一致）。 */
+    if (inMatch) {
+      netBroadcast({ t: 'peerGone', id });
+      if (!endMatchIfFoesGone()) checkRoundEnd();
+    }
   }, 700);
 }
 

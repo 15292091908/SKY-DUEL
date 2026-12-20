@@ -637,6 +637,159 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
 @keyframes barGrow{0%{transform:scaleX(0);transform-origin:0 50%}50%{transform:scaleX(1);transform-origin:0 50%}
   51%{transform:scaleX(1);transform-origin:100% 50%}100%{transform:scaleX(0);transform-origin:100% 50%}}
 
+/* ============ 02 战场 3D 沙盘（v3.61） ============ */
+.map-art{position:relative;aspect-ratio:1000/520;background:#edf3fb;border-right:1px solid var(--line);overflow:hidden}
+#map3d{position:absolute;inset:0;z-index:1}
+.map-tools{position:absolute;left:14px;top:14px;right:14px;z-index:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}
+.map-tools > *{pointer-events:auto}
+.seg{display:inline-flex;gap:2px;padding:3px;background:rgba(255,255,255,.86);
+  box-shadow:inset 0 0 0 1px rgba(11,27,63,.16);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.seg button{appearance:none;border:0;background:none;cursor:pointer;padding:6px 11px;font-family:var(--sans);font-weight:600;font-size:11.5px;letter-spacing:.04em;color:var(--ink-2);transition:background .2s,color .2s}
+.seg button:hover{background:rgba(11,27,63,.07)}
+.seg button[aria-pressed="true"]{background:var(--navy);color:#fff}
+.map-slider{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;background:rgba(255,255,255,.86);
+  box-shadow:inset 0 0 0 1px rgba(11,27,63,.14);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:var(--ink-2);white-space:nowrap}
+.map-slider[hidden]{display:none}
+.map-slider input[type="range"]{width:112px;accent-color:var(--orange)}
+.map-slider output{min-width:40px;text-align:right;font-variant-numeric:tabular-nums;color:var(--navy)}
+.map-badge{position:absolute;left:14px;bottom:12px;z-index:3;pointer-events:none;
+  padding:5px 10px;background:rgba(255,255,255,.84);box-shadow:inset 0 0 0 1px rgba(11,27,63,.14);
+  font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-2)}
+.map-load{position:absolute;inset:0;z-index:2;display:grid;place-items:center;pointer-events:none;
+  background:rgba(237,243,251,.9);font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:var(--muted);transition:opacity .3s}
+.map-load.off{opacity:0}
+.map-art::after{content:"";position:absolute;inset:10px;pointer-events:none;z-index:2;
+  background:
+    linear-gradient(var(--navy),var(--navy)) left top/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) left top/1.5px 14px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right top/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right top/1.5px 14px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) left bottom/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) left bottom/1.5px 14px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right bottom/14px 1.5px no-repeat,
+    linear-gradient(var(--navy),var(--navy)) right bottom/1.5px 14px no-repeat;
+  opacity:.35;
+}
+
+/* ============ 03 武器档案（v3.61） ============ */
+#weapons{--accent:var(--c3)}
+.weaponbox{display:grid;grid-template-columns:minmax(0,1fr) 380px;
+  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));overflow:hidden}
+.weapon-stage{position:relative;aspect-ratio:4/3;min-height:360px;border-right:1px solid var(--line);overflow:hidden;
+  background:linear-gradient(180deg,#eff5fd 0%,#e2ecfa 100%)}
+#weapon3d{position:absolute;inset:0;z-index:1}
+.w3d-label{position:absolute;left:16px;top:14px;z-index:3;pointer-events:none;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.w3d-tools{position:absolute;left:14px;right:14px;bottom:14px;z-index:3;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.w3d-btn{appearance:none;border:0;cursor:pointer;height:34px;padding:0 16px;background:var(--navy);color:#fff;
+  font-family:var(--block);font-weight:900;font-size:11.5px;letter-spacing:.04em;
+  clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px));
+  transition:background .25s,transform .3s var(--spring)}
+.w3d-btn:hover{transform:translateY(-2px)}
+.w3d-btn[aria-pressed="true"]{background:var(--orange)}
+.w3d-range{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;background:rgba(255,255,255,.86);
+  box-shadow:inset 0 0 0 1px rgba(11,27,63,.14);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:var(--ink-2);white-space:nowrap}
+.w3d-range input[type="range"]{width:150px;accent-color:var(--orange)}
+.w3d-range output{min-width:36px;text-align:right;font-variant-numeric:tabular-nums;color:var(--navy)}
+.weapon-side{display:flex;flex-direction:column;min-width:0}
+.weapon-tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+.weapon-tab{appearance:none;display:flex;flex-direction:column;gap:2px;align-items:flex-start;padding:9px 12px;
+  border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer;
+  transition:background .22s}
+.weapon-tab:nth-child(2n){border-right:0}
+.weapon-tab .wn{font-family:var(--mono);font-size:8px;letter-spacing:.12em;color:var(--faint)}
+.weapon-tab .wt{font-family:var(--block);font-weight:900;font-size:12.5px;letter-spacing:-.01em;color:var(--navy-2)}
+.weapon-tab:hover{background:rgba(255,255,255,.6)}
+.weapon-tab[aria-selected="true"]{background:var(--navy)}
+.weapon-tab[aria-selected="true"] .wt{color:#fff}
+.weapon-tab[aria-selected="true"] .wn{color:var(--orange-2)}
+.weapon-info{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px;flex:1;min-height:0}
+.weapon-info h3{font-family:var(--block);font-weight:900;font-size:22px;letter-spacing:-.03em;color:var(--navy);line-height:1.05}
+.weapon-info .role{margin-top:4px;font-family:var(--disp);font-weight:400;font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.weapon-info p{font-size:12px;line-height:1.75;color:var(--ink-2)}
+.wparts{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:7px 12px}
+.wparts li{display:grid;grid-template-columns:9px minmax(0,1fr);gap:7px;align-items:start}
+.wparts i{width:8px;height:8px;border-radius:50%;display:block;margin-top:4px;box-shadow:inset 0 0 0 1px rgba(11,27,63,.18)}
+.wparts b{display:block;font-size:11.5px;font-weight:700;color:var(--navy);line-height:1.3}
+.wparts span{display:block;margin-top:1px;font-size:10px;line-height:1.45;color:var(--muted)}
+.wspecs{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line-strong);margin-top:auto}
+.wspecs div{padding:8px 9px;border-right:1px solid var(--line);min-width:0}
+.wspecs div:last-child{border-right:0}
+.wspecs dt{font-family:var(--disp);font-weight:300;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.wspecs dd{margin-top:2px;font-family:var(--block);font-weight:900;font-size:15px;color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap}
+.wspecs dd small{font-family:var(--disp);font-weight:300;font-size:9px;color:var(--muted);margin-left:2px}
+
+/* ============ 06 海报卡组（v3.61） ============ */
+#posters{--accent:var(--c5)}
+.posterwrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:clamp(16px,2.4vw,32px);align-items:center}
+.poster-deck{position:relative;height:clamp(430px,48vw,600px);perspective:1500px;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.pcard{position:absolute;left:50%;top:50%;width:clamp(216px,25vw,310px);aspect-ratio:1200/1680;overflow:hidden;background:#fff;
+  box-shadow:0 34px 60px -34px rgba(11,27,63,.6),0 0 0 1px rgba(11,27,63,.08);cursor:pointer;
+  transform-origin:50% 62%;transition:transform .62s var(--ease),opacity .45s var(--ease);will-change:transform}
+.pcard img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
+.pcard.noanim{transition:none!important}
+.pcard.out{transform:translate(-50%,-50%) translateX(64%) rotate(15deg) rotateY(-62deg) scale(.92)!important;opacity:0!important}
+.pcard.single{transition:transform .45s var(--ease),opacity .45s var(--ease)}
+.poster-side{padding:18px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+.pm-no{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--orange);font-variant-numeric:tabular-nums}
+.poster-side h3{margin-top:8px;font-family:var(--block);font-weight:900;font-size:24px;letter-spacing:-.03em;color:var(--navy);line-height:1.05}
+.poster-side p{margin-top:8px;font-size:12px;line-height:1.7;color:var(--ink-2)}
+.poster-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.poster-actions .btn{flex:1 1 calc(50% - 4px)}
+.poster-tip{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;line-height:1.65;color:var(--muted)}
+.pbox{position:fixed;inset:0;z-index:92;display:grid;place-items:center;padding:clamp(10px,2vw,28px)}
+.pbox[hidden]{display:none}
+.pbox-bd{position:absolute;inset:0;background:rgba(11,27,63,.5);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.pbox-panel{position:relative;width:min(1080px,100%);max-height:94svh;overflow:auto;background:rgba(255,255,255,.94);
+  -webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6);
+  box-shadow:inset 0 0 0 1px #fff,0 50px 110px -50px rgba(11,27,63,.85);
+  clip-path:polygon(0 0,calc(100% - 20px) 0,100% 20px,100% 100%,20px 100%,0 calc(100% - 20px));
+  opacity:0;transform:translateY(14px) scale(.97);transition:opacity .35s var(--ease),transform .45s var(--spring)}
+.pbox.open .pbox-panel{opacity:1;transform:none}
+.pbox-bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line)}
+.pbox-body{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:clamp(14px,2vw,26px);padding:18px clamp(14px,2vw,24px) 22px;align-items:start}
+.pbox-body img{display:block;width:100%;height:auto;max-height:74svh;object-fit:contain;background:#0B1B3F;box-shadow:0 24px 50px -30px rgba(11,27,63,.6)}
+.pbox-side h3{font-family:var(--block);font-weight:900;font-size:26px;letter-spacing:-.03em;color:var(--navy);line-height:1.05}
+.pbox-side p{margin-top:8px;font-size:12px;line-height:1.7;color:var(--ink-2)}
+.pbox-actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
+.pbox-actions .btn{width:100%}
+
+/* ============ 07 壁纸（v3.61） ============ */
+#wallpapers{--accent:var(--c2)}
+.wallbox{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:clamp(14px,2vw,26px);align-items:stretch}
+.wall-stage{position:relative;aspect-ratio:16/9;overflow:hidden;background:#0B1B3F;cursor:crosshair;
+  box-shadow:var(--sh);clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+.wall-stage canvas{display:block;width:100%;height:100%}
+.wall-badge{position:absolute;left:14px;bottom:12px;z-index:2;display:flex;align-items:center;gap:12px;pointer-events:none;
+  padding:5px 10px;background:rgba(8,16,34,.55);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase}
+.wall-badge span + span{color:var(--orange-2)}
+.wall-side{padding:16px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);display:flex;flex-direction:column;gap:14px;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+.wall-title{margin-top:8px;font-family:var(--block);font-weight:900;font-size:23px;letter-spacing:-.03em;color:var(--navy);line-height:1.05}
+.wall-themes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wall-th{appearance:none;border:0;cursor:pointer;padding:9px 10px;text-align:left;background:rgba(255,255,255,.55);
+  box-shadow:inset 0 0 0 1px var(--line-strong);transition:background .22s,color .22s}
+.wall-th b{display:block;font-family:var(--block);font-weight:900;font-size:12px;color:var(--navy-2)}
+.wall-th span{display:block;margin-top:2px;font-family:var(--mono);font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint)}
+.wall-th[aria-pressed="true"]{background:var(--navy)}
+.wall-th[aria-pressed="true"] b{color:#fff}
+.wall-th[aria-pressed="true"] span{color:var(--orange-2)}
+.wall-row{display:flex;flex-direction:column;gap:6px}
+.wall-row label{display:flex;justify-content:space-between;align-items:baseline;font-family:var(--disp);font-weight:400;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.wall-row output{font-family:var(--mono);font-size:10px;color:var(--navy);font-variant-numeric:tabular-nums}
+.wall-row input[type="range"]{width:100%;accent-color:var(--orange)}
+.wall-tip{font-size:11px;line-height:1.7;color:var(--muted)}
+.wall-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
+.wall-actions .btn{flex:1 1 auto}
+
 /* ============ 响应式 ============ */
 @media (max-width:1180px){
   .nav-links{display:none}
@@ -661,6 +814,16 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   .art-slot{order:-1;aspect-ratio:1/.66}
   .cta-in{grid-template-columns:1fr}
   .cta-actions{justify-content:flex-start}
+  .weaponbox{grid-template-columns:1fr}
+  .weapon-stage{border-right:0;border-bottom:1px solid var(--line);min-height:0}
+  .weapon-info{padding-bottom:18px}
+  .posterwrap{grid-template-columns:1fr}
+  .poster-deck{height:clamp(380px,62vw,520px)}
+  .poster-side{max-width:520px;margin-inline:auto;width:100%}
+  .wallbox{grid-template-columns:1fr}
+  .pbox-body{grid-template-columns:1fr}
+  .pbox-side .pbox-actions{flex-direction:row;flex-wrap:wrap}
+  .pbox-actions .btn{width:auto;flex:1 1 140px}
 }
 @media (max-width:560px){
   .hero-title{font-size:clamp(52px,15vw,84px)}
@@ -673,6 +836,15 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   .sheet-specs div:nth-child(1),.sheet-specs div:nth-child(2){border-bottom:1px solid var(--line)}
   .btn{height:48px;padding:0 18px;font-size:12.5px}
   #wallSwitch{right:8px;bottom:8px;font-size:8.5px;padding:6px 8px}
+  .wparts{grid-template-columns:1fr}
+  .wspecs{grid-template-columns:1fr 1fr}
+  .wspecs div:nth-child(2){border-right:0}
+  .wspecs div:nth-child(1),.wspecs div:nth-child(2){border-bottom:1px solid var(--line)}
+  .map-tools{left:8px;right:8px;top:8px}
+  .seg button{padding:5px 8px;font-size:11px}
+  .map-slider input[type="range"]{width:84px}
+  .w3d-range input[type="range"]{width:110px}
+  .pcard{width:clamp(190px,52vw,250px)}
 }
 
 @media (prefers-reduced-motion:reduce){
@@ -759,7 +931,10 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   <nav class="nav-links" aria-label="页面导航">
     <a href="#modes" data-spy="modes">Modes<span class="cn">玩法</span></a>
     <a href="#maps" data-spy="maps">Maps<span class="cn">战场</span></a>
+    <a href="#weapons" data-spy="weapons">Weapons<span class="cn">武器</span></a>
     <a href="#guide" data-spy="guide">Manual<span class="cn">手册</span></a>
+    <a href="#posters" data-spy="posters">Posters<span class="cn">海报</span></a>
+    <a href="#wallpapers" data-spy="wallpapers">Wallpapers<span class="cn">壁纸</span></a>
     <a href="#tech" data-spy="tech">Devlog<span class="cn">专栏</span></a>
   </nav>
   <a class="btn btn-sm js-enter" href="/play/" style="margin-left:auto">进入战场</a>
@@ -962,114 +1137,20 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
 
     <div class="mapbox rv rv-up" style="--i:0">
       <div class="map-art" id="mapArt">
-        <svg class="map-svg on" viewBox="0 0 1000 520" role="img" aria-label="太平洋海岛俯瞰图">
-          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
-          <rect width="1000" height="520" fill="url(#pGrid)"/>
-          <g fill="#FFFFFF" stroke="rgba(11,27,63,.32)" stroke-width="1.5">
-            <path d="M150 300 C150 250 190 210 250 210 C300 210 330 240 340 280 C352 330 320 380 260 384 C196 388 150 350 150 300 Z"/>
-            <path d="M430 360 C420 320 450 288 500 288 C548 288 580 316 582 356 C584 400 548 428 500 428 C452 428 438 400 430 360 Z"/>
-            <path d="M700 280 C700 240 740 214 792 216 C842 218 872 248 872 288 C872 330 838 356 790 354 C744 352 700 322 700 280 Z"/>
-          </g>
-          <g fill="none" stroke="rgba(11,27,63,.18)" stroke-width="1">
-            <ellipse cx="246" cy="296" rx="62" ry="48"/><ellipse cx="246" cy="296" rx="38" ry="29"/><ellipse cx="246" cy="296" rx="16" ry="12"/>
-          </g>
-          <path d="M246 280 l10 18 h-20 z" fill="rgba(11,27,63,.4)"/>
-          <g fill="none" stroke="#FF6A1A" stroke-width="1.6"><circle cx="500" cy="120" r="17"/><circle cx="500" cy="470" r="17"/></g>
-          <g fill="#FF6A1A"><circle cx="500" cy="120" r="4.5"/><circle cx="500" cy="470" r="4.5"/></g>
-          <path d="M500 140 L246 276" stroke="rgba(11,27,63,.34)" stroke-width="1" stroke-dasharray="5 6"/>
-          <text x="522" y="112">SPAWN A</text><text x="522" y="490">SPAWN B</text>
-          <text x="306" y="250">主峰 · 制高点</text><text x="132" y="474">SEA LEVEL 0</text>
-          <text x="852" y="332" text-anchor="end">NO STRUCTURES</text>
-        </svg>
-
-        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="现代都市俯瞰图">
-          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
-          <rect width="1000" height="520" fill="url(#pGrid)"/>
-          <g fill="#FFFFFF" stroke="rgba(11,27,63,.24)" stroke-width="1.1">
-            <rect x="150" y="90" width="120" height="80"/><rect x="290" y="90" width="150" height="80"/>
-            <rect x="460" y="90" width="110" height="80"/><rect x="590" y="90" width="170" height="80"/><rect x="780" y="90" width="90" height="80"/>
-            <rect x="150" y="190" width="160" height="70"/><rect x="330" y="190" width="120" height="70"/>
-            <rect x="470" y="190" width="150" height="70"/>
-            <rect x="150" y="320" width="110" height="90"/><rect x="280" y="320" width="180" height="90"/>
-            <rect x="480" y="320" width="130" height="90"/><rect x="630" y="320" width="140" height="90"/><rect x="790" y="320" width="80" height="90"/>
-          </g>
-          <path d="M140 394 C300 360 350 300 470 262 C600 220 720 240 940 200" fill="none" stroke="#AECBF0" stroke-width="26"/>
-          <path d="M140 394 C300 360 350 300 470 262 C600 220 720 240 940 200" fill="none" stroke="rgba(11,27,63,.22)" stroke-width="1" stroke-dasharray="7 8"/>
-          <text x="482" y="86">MAIN AVE</text>
-          <rect x="640" y="190" width="120" height="70" fill="none" stroke="#FF6A1A" stroke-width="1.4" stroke-dasharray="4 4"/>
-          <text x="646" y="186">CENTRAL PARK</text>
-          <g fill="#FF6A1A"><circle cx="240" cy="380" r="4.5"/><circle cx="800" cy="120" r="4.5"/></g>
-          <g fill="none" stroke="#FF6A1A" stroke-width="1.4"><circle cx="240" cy="380" r="16"/><circle cx="800" cy="120" r="16"/></g>
-          <text x="262" y="370">SPAWN A</text><text x="822" y="116">SPAWN B</text><text x="176" y="424">CANAL</text>
-        </svg>
-
-        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="军事基地俯瞰图">
-          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
-          <rect width="1000" height="520" fill="url(#pGrid)"/>
-          <circle cx="500" cy="262" r="212" fill="#FFFFFF" stroke="rgba(11,27,63,.3)" stroke-width="1.6"/>
-          <circle cx="500" cy="262" r="176" fill="none" stroke="rgba(11,27,63,.16)" stroke-width="1" stroke-dasharray="6 8"/>
-          <rect x="306" y="238" width="388" height="48" fill="#DCE8F8" stroke="rgba(11,27,63,.24)" stroke-width="1.2"/>
-          <path d="M326 262H674" stroke="rgba(11,27,63,.3)" stroke-width="1.4" stroke-dasharray="18 14"/>
-          <g stroke="rgba(11,27,63,.3)" stroke-width="1.4">
-            <path d="M316 246h26M316 262h26M316 278h26M658 246h26M658 262h26M658 278h26"/>
-          </g>
-          <g fill="#FFFFFF" stroke="rgba(11,27,63,.22)" stroke-width="1.1">
-            <rect x="330" y="322" width="72" height="40"/><rect x="420" y="322" width="72" height="40"/><rect x="596" y="322" width="72" height="40"/>
-          </g>
-          <g transform="translate(700,150)">
-            <circle r="21" fill="none" stroke="rgba(11,27,63,.26)"/><path d="M0 0 L15 -15" stroke="rgba(11,27,63,.5)" stroke-width="1.5"/>
-            <circle r="3.2" fill="#FF6A1A"/>
-          </g>
-          <text x="728" y="146">RADAR</text>
-          <g fill="#FF6A1A">
-            <circle cx="300" cy="196" r="4.5"/><circle cx="700" cy="196" r="4.5"/><circle cx="500" cy="120" r="4.5"/>
-            <circle cx="372" cy="396" r="4.5"/><circle cx="628" cy="396" r="4.5"/><circle cx="300" cy="334" r="4.5"/><circle cx="700" cy="334" r="4.5"/>
-          </g>
-          <text x="150" y="474">7 × AA POSITION</text><text x="500" y="474" text-anchor="middle">RING FORTRESS R 212</text>
-        </svg>
-
-        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="海上钻井平台俯瞰图">
-          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
-          <rect width="1000" height="520" fill="url(#pGrid)"/>
-          <g stroke="rgba(11,27,63,.28)" stroke-width="3" stroke-linecap="round">
-            <path d="M300 160 L470 260"/><path d="M700 150 L530 260"/><path d="M300 390 L470 300"/><path d="M700 400 L530 300"/><path d="M470 260 L470 300"/>
-          </g>
-          <g fill="#FFFFFF" stroke="rgba(11,27,63,.3)" stroke-width="1.5">
-            <rect x="222" y="118" width="96" height="62"/><rect x="622" y="108" width="96" height="62"/>
-            <rect x="452" y="234" width="112" height="76"/><rect x="222" y="360" width="96" height="62"/><rect x="622" y="368" width="96" height="62"/>
-          </g>
-          <g stroke="rgba(11,27,63,.22)" stroke-width="1"><path d="M486 246 l22 -14 M508 232 v34 M486 300 l22 14"/></g>
-          <g fill="#FF6A1A"><circle cx="270" cy="149" r="4.5"/><circle cx="670" cy="139" r="4.5"/></g>
-          <g fill="none" stroke="#FF6A1A" stroke-width="1.4"><circle cx="270" cy="149" r="15"/><circle cx="670" cy="139" r="15"/></g>
-          <text x="292" y="140">SPAWN A</text><text x="692" y="130">SPAWN B</text>
-          <text x="500" y="206" text-anchor="middle">DECK ×5</text><text x="120" y="474">FALL = CRASH</text>
-        </svg>
-
-        <svg class="map-svg" viewBox="0 0 1000 520" role="img" aria-label="乡村俯瞰图">
-          <rect width="1000" height="520" fill="rgba(255,255,255,.55)"/>
-          <rect width="1000" height="520" fill="url(#pGrid)"/>
-          <rect x="60" y="60" width="880" height="400" fill="#FFFFFF" stroke="rgba(11,27,63,.24)" stroke-width="1.4"/>
-          <g stroke="rgba(11,27,63,.18)" stroke-width="1" fill="#EAF2FF">
-            <rect x="86" y="86" width="200" height="130"/><rect x="86" y="238" width="200" height="196"/>
-            <rect x="712" y="86" width="202" height="130"/><rect x="712" y="238" width="202" height="196"/>
-          </g>
-          <path d="M60 300 C240 270 380 330 520 300 C660 270 820 320 940 296" fill="none" stroke="#DCE8F8" stroke-width="18"/>
-          <path d="M60 300 C240 270 380 330 520 300 C660 270 820 320 940 296" fill="none" stroke="rgba(11,27,63,.18)" stroke-width="1" stroke-dasharray="8 8"/>
-          <g fill="#FFFFFF" stroke="rgba(11,27,63,.4)" stroke-width="1.4">
-            <rect x="356" y="196" width="46" height="34"/><rect x="424" y="188" width="54" height="42"/>
-            <rect x="498" y="200" width="42" height="34"/><rect x="566" y="190" width="58" height="40"/>
-            <rect x="352" y="266" width="52" height="38"/><rect x="470" y="258" width="62" height="46"/>
-            <rect x="574" y="268" width="48" height="36"/><rect x="360" y="338" width="66" height="32"/>
-            <rect x="500" y="332" width="72" height="36"/><rect x="440" y="386" width="66" height="58"/><rect x="606" y="392" width="58" height="52"/>
-          </g>
-          <g fill="none" stroke="rgba(11,27,63,.22)" stroke-width="1">
-            <ellipse cx="196" cy="430" rx="54" ry="30"/><ellipse cx="196" cy="430" rx="30" ry="16"/><ellipse cx="836" cy="180" rx="46" ry="26"/>
-          </g>
-          <g fill="#FF6A1A"><circle cx="500" cy="106" r="4.5"/><circle cx="500" cy="466" r="4.5"/></g>
-          <g fill="none" stroke="#FF6A1A" stroke-width="1.4"><circle cx="500" cy="106" r="15"/><circle cx="500" cy="466" r="15"/></g>
-          <text x="518" y="100">SPAWN A</text><text x="518" y="486">SPAWN B</text>
-          <text x="704" y="196" text-anchor="end">25 × WOOD HOUSE</text><text x="120" y="474">HILL +5</text>
-        </svg>
+        <div id="map3d" aria-label="战场 3D 沙盘"></div>
+        <div class="map-tools">
+          <div class="seg" id="mapViewSeg" role="group" aria-label="展示方式">
+            <button type="button" data-view="real" aria-pressed="true">实景</button>
+            <button type="button" data-view="clay" aria-pressed="false">白模</button>
+            <button type="button" data-view="line" aria-pressed="false">线稿</button>
+            <button type="button" data-view="section" aria-pressed="false">剖面</button>
+            <button type="button" data-view="layers" aria-pressed="false">分层</button>
+          </div>
+          <label class="map-slider" id="mapCutRow" hidden>剖切高度<input type="range" id="mapCut" min="0" max="100" value="42"><output id="mapCutVal">—</output></label>
+          <label class="map-slider" id="mapGapRow" hidden>层间距<input type="range" id="mapGap" min="0" max="100" value="50"><output id="mapGapVal">50%</output></label>
+        </div>
+        <div class="map-badge" id="mapBadge">拖拽旋转 · 滚轮缩放</div>
+        <div class="map-load" id="mapLoad">正在构建战场…</div>
       </div>
 
       <div class="map-side">
@@ -1091,10 +1172,42 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   </div>
 </section>
 
+<section class="sec" id="weapons">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-right" style="--i:0">03</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">每一发，都拆开给你看</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Weapons · Cutaway &amp; Components</div>
+      </div>
+      <p class="rv rv-left" style="--i:2">八件武器按结构建模：拖动拆解滑杆，看每一部分如何组成一发弹药。</p>
+    </div>
+    <div class="weaponbox rv rv-up" style="--i:0">
+      <div class="weapon-stage" id="weaponStage">
+        <div id="weapon3d"></div>
+        <div class="w3d-label" id="weaponLabel">WEAPON 01 / 08</div>
+        <div class="w3d-tools">
+          <button class="w3d-btn" type="button" id="weaponExplodeBtn" aria-pressed="false">拆解</button>
+          <label class="w3d-range">拆解<input type="range" id="weaponExplode" min="0" max="100" value="0"><output id="weaponExplodeVal">0%</output></label>
+        </div>
+      </div>
+      <div class="weapon-side">
+        <div class="weapon-tabs" id="weaponTabs" role="tablist" aria-label="武器选择"></div>
+        <div class="weapon-info">
+          <div><h3 id="weaponName">—</h3><div class="role" id="weaponRole">—</div></div>
+          <p id="weaponDesc">—</p>
+          <ul class="wparts" id="weaponParts"></ul>
+          <dl class="wspecs" id="weaponSpecs"></dl>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="sec" id="data">
   <div class="wrap">
     <div class="sec-head">
-      <div class="sec-idx rv rv-left" style="--i:0">03</div>
+      <div class="sec-idx rv rv-left" style="--i:0">04</div>
       <div>
         <h2 class="rv rv-up" style="--i:1">弹道与网络，都能画成曲线</h2>
         <div class="sec-en rv rv-up" style="--i:2">Ballistics &amp; Netcode</div>
@@ -1147,7 +1260,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
 <section class="sec" id="guide">
   <div class="wrap">
     <div class="sec-head">
-      <div class="sec-idx rv rv-right" style="--i:0">04</div>
+      <div class="sec-idx rv rv-right" style="--i:0">05</div>
       <div>
         <h2 class="rv rv-up" style="--i:1">按键操作手册</h2>
         <div class="sec-en rv rv-up" style="--i:2">Field Manual · Controls</div>
@@ -1281,10 +1394,73 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   </div>
 </section>
 
+<section class="sec" id="posters">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-left" style="--i:0">06</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">六张海报，摞成一叠</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Posters · Flip Through the Deck</div>
+      </div>
+      <p class="rv rv-right" style="--i:2">点「下一张」或左右拖动翻页，翻下去的那张回到最底下；点击海报放大，可下载原图。</p>
+    </div>
+    <div class="posterwrap rv rv-up" style="--i:0">
+      <div class="poster-deck" id="posterDeck" aria-label="海报卡组"></div>
+      <div class="poster-side">
+        <div class="pm-no" id="posterNo">01 / 06</div>
+        <h3 id="posterTitle">—</h3>
+        <p id="posterSub">—</p>
+        <div class="poster-actions">
+          <button class="btn btn-sm btn-ghost" type="button" id="posterPrev">上一张</button>
+          <button class="btn btn-sm" type="button" id="posterNext">下一张</button>
+          <button class="btn btn-sm btn-ghost" type="button" id="posterZoom">放大观看</button>
+          <button class="btn btn-sm btn-orange" type="button" id="posterDownload">下载 PNG</button>
+        </div>
+        <p class="poster-tip">直接点击最上面的海报也能放大；在卡组上左右拖动即可翻页。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="wallpapers">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-right" style="--i:0">07</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">把战场设成壁纸</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Wallpapers · Depth &amp; Silhouette</div>
+      </div>
+      <p class="rv rv-left" style="--i:2">四套主题、鼠标景深视差与剪影强度；保存为 2560×1440 PNG。</p>
+    </div>
+    <div class="wallbox rv rv-up" style="--i:0">
+      <div class="wall-stage" id="wallStage">
+        <canvas id="wallCanvas" width="1600" height="900" aria-label="壁纸预览"></canvas>
+        <div class="wall-badge"><span id="wallName">海岛黄昏</span><span id="wallMode">彩色</span></div>
+      </div>
+      <div class="wall-side">
+        <div>
+          <div class="eyebrow"><span class="idx">WALLPAPER</span><span class="bar"></span><span>2560 × 1440</span></div>
+          <h3 class="wall-title">景深与剪影</h3>
+        </div>
+        <div class="wall-themes" id="wallThemes" role="group" aria-label="壁纸主题"></div>
+        <div class="wall-row">
+          <label for="wallSil">剪影强度 <output id="wallSilVal">0%</output></label>
+          <input type="range" id="wallSil" min="0" max="100" value="0">
+        </div>
+        <p class="wall-tip">移动鼠标查看景深视差：远山、机群、前景云层以不同速度位移。剪影拉满后天空压成高对比渐变，景物变为纯黑剪影。</p>
+        <div class="wall-actions">
+          <button class="btn btn-sm" type="button" id="wallSave">保存壁纸 PNG</button>
+          <button class="btn btn-sm btn-ghost" type="button" id="wallReset">复位视角</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="sec" id="tech">
   <div class="wrap">
     <div class="sec-head">
-      <div class="sec-idx rv rv-left" style="--i:0">05</div>
+      <div class="sec-idx rv rv-left" style="--i:0">08</div>
       <div>
         <h2 class="rv rv-up" style="--i:1">联机是怎么做出来的</h2>
         <div class="sec-en rv rv-up" style="--i:2">Devlog · Netcode Under the Hood</div>
@@ -1387,10 +1563,34 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   </div>
 </div>
 
+<div class="pbox" id="posterBox" role="dialog" aria-modal="true" aria-labelledby="pboxName" hidden>
+  <div class="pbox-bd" data-pclose></div>
+  <div class="pbox-panel" role="document">
+    <div class="pbox-bar">
+      <div class="eyebrow"><span class="idx" id="pboxNo">01</span><span class="bar"></span><span id="pboxEn">POSTER</span></div>
+      <button class="sheet-close" type="button" aria-label="关闭" data-pclose>
+        <svg viewBox="0 0 12 12" fill="none"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.9"/></svg>
+      </button>
+    </div>
+    <div class="pbox-body">
+      <img id="pboxImg" alt="海报大图">
+      <div class="pbox-side">
+        <h3 id="pboxName">—</h3>
+        <p id="pboxSub">—</p>
+        <div class="pbox-actions">
+          <button class="btn btn-orange" type="button" id="pboxDownload">下载 PNG</button>
+          <button class="btn btn-ghost" type="button" id="pboxPrev">上一张</button>
+          <button class="btn btn-ghost" type="button" id="pboxNext">下一张</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="curtain" id="curtain" aria-hidden="true">
   <div class="curtain-in"><b>进入战场</b><i></i></div>
 </div>
 
-<script type="module" src="./js/landing.js?v=1488"></script>
+<script type="module" src="./js/landing.js?v=1489"></script>
 </body>
 </html>

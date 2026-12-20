@@ -15,11 +15,11 @@
 // 避免 combat ↔ wreck 循环依赖（api 由 loop.js 构造，内部用 hostSettleHit / applyMeDamage 等）。
 
 import * as THREE from 'three';
-import { scene, effects } from './core.js?v=1613';
+import { scene, effects } from './core.js?v=1614';
 import {
   STATE, planes, aaguns, me, myPlane, myAAGun, meAAGun, meIsAAGun, world, mode, iAmHost, myPeerId,
-} from './state.js?v=1613';
-import { modeField } from './mode.js?v=1613';
+} from './state.js?v=1614';
+import { modeField } from './mode.js?v=1614';
 
 const GRAVITY = 9.8;
 const AIR_DRAG = 1.4e-4;       // 二次阻力（1/m）：kg 级残骸在空中会缓慢减速

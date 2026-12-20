@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1613';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1614';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,8 +9,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1613';
-import { playerMagSelect, magReset } from './magazine.js?v=1613';
+} from './state.js?v=1614';
+import { playerMagSelect, magReset } from './magazine.js?v=1614';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,19 +18,19 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX, MATCH_END_HOLD_MS, DM_DRAW_WINDOW_MS,
-} from './config.js?v=1613';
-import { effects, audio, scene } from './core.js?v=1613';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1613';
-import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1613';
-import { forwardOf } from './plane.js?v=1613';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1613';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1613';
-import { showKillcam, clearKillcam } from './killcam.js?v=1613';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1613';
-import { nextRound } from './match.js?v=1613';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1613';
+} from './config.js?v=1614';
+import { effects, audio, scene } from './core.js?v=1614';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1614';
+import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1614';
+import { forwardOf } from './plane.js?v=1614';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1614';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1614';
+import { showKillcam, clearKillcam } from './killcam.js?v=1614';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1614';
+import { nextRound } from './match.js?v=1614';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1614';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1613';
+import { deathPos, setFiring } from './loop.js?v=1614';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -1767,8 +1767,20 @@ export function resetKillLedger() { for (const k in killLedger) delete killLedge
    旧版直接弹结算面板，战场瞬间被遮罩盖住，没有歼灭那种"先定格、亮胜负、再结算"的节奏。
    现在死斗终局先冻住战场 MATCH_END_HOLD_MS，到点再走 applyMatchEnd 的结算面板流程。 */
 let endHoldTimer = null;
+let endHoldPending = null;   // v3.61：定格中待结算的结果（房主掉线等打断时需要立刻落定面板）
 export function clearMatchEndHold() {
   if (endHoldTimer) { clearTimeout(endHoldTimer); endHoldTimer = null; }
+  endHoldPending = null;
+}
+/* v3.61：把正在定格的终局立刻结算成面板（跳过剩余定格时间）。
+   用于「终局定格 3.2s 期间房主掉线」：旧版 onPeerClose 只收掉面板按钮，但定格定时器还在走，
+   3.2s 后 applyMatchEnd 又会重写副标题并重新亮出重赛按钮，把「房主已离线」提示覆盖掉。 */
+export function flushMatchEndHold() {
+  if (!endHoldPending) return false;
+  const p = endHoldPending;
+  clearMatchEndHold();
+  applyMatchEnd(p.iWon, 0, p.draw);
+  return true;
 }
 export function matchOver(iWon, isDraw) {
   if (STATE.matchEnded) return;   // 已结算（含终局定格中 / 掉线判负）不再重复结算
@@ -1809,7 +1821,8 @@ export function applyMatchEnd(iWon, holdMs, isDraw) {
     clearKillcam();   // 被最后一发带走的玩家：定格期间不要留"重生倒计时"卡片压着
     banner(titleText, titleColor, hold / 1000);
     clearMatchEndHold();
-    endHoldTimer = setTimeout(() => { endHoldTimer = null; applyMatchEnd(iWon, 0, draw); }, hold);
+    endHoldPending = { iWon: !!iWon, draw };
+    endHoldTimer = setTimeout(() => { endHoldTimer = null; endHoldPending = null; applyMatchEnd(iWon, 0, draw); }, hold);
     return;
   }
   clearMatchEndHold();

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1614';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1614';
+import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1615';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1615';
 /* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
    不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
-import { lv } from './aidiff.js?v=1614';
+import { lv } from './aidiff.js?v=1615';
 
 /* 对地瞄点修正用的临时向量（tactics 里在用 _v1/_v2/_v3，不能借） */
 const _mp = new THREE.Vector3();
@@ -56,7 +56,7 @@ function wrapAngle(a) {
    这里只是把 Bot 自己的状态对象喂给同一套函数 —— 以后改弹夹规则只改 magazine.js，
    玩家和 AI 不会再各改一遍、也不会再出现"改了玩家忘了 AI"。
    方法名对齐玩家的语义：
-     magPick(kind) = 玩家按 1/2（同枪管只改"下一夹装什么"；装填中返回 false 表示不能切）
+     magPick(kind) = 玩家按 1/2（同枪管只改"下一夹装什么"；v3.62 起换弹中也能切，排到下一夹）
      magGate()     = 玩家的 magGate（能不能开火；空夹自动开始换弹）
      magSpend()    = 玩家的 consumeMag（扣一发）
      magTick(dt)   = 玩家的换弹读条（装完才把选中弹种推进膛）

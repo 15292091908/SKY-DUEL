@@ -1,7 +1,7 @@
 // js/config.js — 《苍穹对决》全局可调参数（v3.3 从 main.js 抽出）
 // 所有游戏性数值集中在此：改数值不必翻主文件。导出后各模块按需 import。
 
-export const GAME_VERSION = 'v3.61.0';
+export const GAME_VERSION = 'v3.62.0';
 export const MODE_SIZE = { 'net': 2 };
 export const SPAWN_Z = 900;
 export const AAGUN_HP = 150;
@@ -101,6 +101,7 @@ export const BULLET_DMG_MAX = 1.6;
    声音不再瞬时到达：世界里的事件按「听者到声源距离 ÷ 声速」延迟播放。
    1km 外爆炸 ≈ 3 秒后才听到 —— 用来判断"这声爆炸离我多远"比音量更直观。 */
 export const SPEED_OF_SOUND = 343;      // m/s（15℃ 空气；游戏内取整用）
+export const SHOCK_MAX_DIST = 900;      // v3.62：爆炸冲击波震屏最远传播距离（米，超出无感）
 export const SOUND_MAX_DIST = 1500;     // 超过这个距离只留极小音量（不做硬截断，免得完全静音很怪）
 export const WHIZ_R = 16;               // 子弹擦身而过的判定半径（米）
 export const WHIZ_R_ROCKET = 22;        // 火箭弹掠过的判定半径（更大、声音更低沉）

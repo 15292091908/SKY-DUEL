@@ -2,25 +2,28 @@
    玩家与 AI 共用这一份规则实现 —— 以后改弹夹规则只改这里，不会再出现"改了玩家忘了 AI"。
 
    状态对象（调用方持有）：
-     { ammo, reload, loaded, want, stash }
-     · ammo   当前弹夹剩余
-     · reload 换弹剩余秒数（> 0 时不能开火、不能改弹种）
-     · loaded 膛里实际装的弹种（决定伤害与弹夹容量）
-     · want   选中的弹种（同枪管下只影响"打空后装什么"）
-     · stash  不同枪管的余弹分仓（Object.create(null)）
+     { ammo, reload, loaded, want, loadKind, stash }
+     · ammo     当前弹夹剩余
+     · reload   换弹剩余秒数（> 0 时不能开火；仍可切换弹种）
+     · loaded   膛里实际装的弹种（决定伤害与弹夹容量）
+     · want     选中的弹种（同枪管下 = 下一次换弹要装的弹种）
+     · loadKind 本次换弹**已经锁定**正在装的弹种（v3.62）
+     · stash    不同枪管的余弹分仓（Object.create(null)）
 
    规则（玩家 / AI 完全一致）：
      1. 同一根枪管换弹种（aavs 普通↔高爆）→ 只改 want，当前弹夹不变；
-        装填中改 want 无效（返回 false）—— 这就是"装填中按 1/2 被拦"。
-     2. 不同枪管（heli2 机炮↔霰弹）→ 各自分仓，切换立刻换仓并打断原枪管的换弹。
+        **换弹时也能切**（v3.62，旧版返回 false 被拦）：正在装的这一夹仍按换弹开始时
+        锁定的 loadKind 装完，换弹中切到的弹种排到**下一个弹夹**（下一次换弹才装）。
+     2. 不同枪管（heli2 机炮↔霰弹）→ 各自分仓，切换立刻换仓，后台各读各的换弹条。
      3. 打空 → 自动进入换弹（时长取模式的 magReload）；备弹恒为 ∞。
-     4. 换弹完成 → 才把 want 装进膛（loaded = want），弹夹补满到该弹种的容量。
+     4. 换弹完成 → 才把 loadKind 装进膛（loaded = loadKind），弹夹补满到该弹种的容量；
+        want 保持不变，等下一夹打空后再按 want 装填。
 
    调用方只需提供"自己是地面载具还是飞机"（容量不同：防空车机枪 300 / 飞机 100）。
 */
-import { modeField } from './mode.js?v=1614';
-import { HE_MAG } from './config.js?v=1614';
-import { magAmmo, magReload, magLoaded, magSwap, setMagAmmo, setMagReload, setMagLoaded, meIsAAGun, planeWeapon } from './state.js?v=1614';
+import { modeField } from './mode.js?v=1615';
+import { HE_MAG } from './config.js?v=1615';
+import { magAmmo, magReload, magLoaded, magLoadKind, magSwap, setMagAmmo, setMagReload, setMagLoaded, setMagLoadKind, meIsAAGun, planeWeapon } from './state.js?v=1615';
 
 /* 某个弹种的弹夹容量（与模式配置同一张表） */
 export function magCapOf(kind, isGround) {
@@ -45,23 +48,30 @@ export function magNew(kind, isGround) {
     reload: 0,
     loaded: kind,
     want: kind,
+    loadKind: kind,
     stash: Object.create(null),
   };
 }
 
+/* 开始一次换弹：把「这一夹要装的弹种」锁进 loadKind。
+   v3.62：换弹途中玩家/AI 改选弹种只改 want（排到下一个弹夹），不会把正在装的这一夹换掉。 */
+function startReload(st) {
+  st.loadKind = st.want || st.loaded;
+  st.reload = magReloadTime();
+}
+
 /* 切弹种 / 切枪管。
-   返回 true  = 已生效（同枪管只改 want，弹夹不动）
-   返回 false = 装填中拒绝切换（同枪管锁死，等价于玩家按 1/2 被拦） */
+   返回 true  = 已生效（同枪管只改 want，弹夹不动；换弹中切换 → 新弹种排到下一个弹夹）
+   返回 false = 仅保留给未来规则（当前所有合法切换都返回 true） */
 export function magSelect(st, kind, isGround) {
   if (!st.stash) st.stash = Object.create(null);
   if (st.loaded === kind) {
-    /* 已经是这个弹种：装填中仍然锁死（此时 want 可能是另一种，按回来等于中途改弹种） */
-    if (st.reload > 0) return false;
+    /* 已经是这个弹种：只改 want（若此刻正在装另一种，装完这一夹后下一夹回到本弹种） */
     st.want = kind;
     return true;
   }
   if (magSameBarrel(st.loaded, kind)) {
-    if (st.reload > 0) return false;   // 装填中不能改弹种
+    /* v3.62：换弹中允许切弹种 —— 只改 want，本次换弹仍按 loadKind 装完，切到的弹种进下一个弹夹 */
     st.want = kind;
     return true;
   }
@@ -69,13 +79,17 @@ export function magSelect(st, kind, isGround) {
      v3.48：换弹进度也要各自保存 —— 以前切走就 reload=0（等于白送一次"取消换弹"），
      切回来又从满时长重新读条。现在两根管子各读各的条，来回切既不损失也不偷时间。 */
   const cap = magCapOf(kind, isGround);
-  st.stash[st.loaded] = { a: st.ammo, r: st.reload };
+  st.stash[st.loaded] = { a: st.ammo, r: st.reload, lk: st.loadKind || st.loaded };
   st.loaded = kind;
   st.want = kind;
   const keep = st.stash[kind];
-  if (keep === undefined) { st.ammo = cap; st.reload = 0; }
-  else if (typeof keep === 'number') { st.ammo = Math.min(keep, cap); st.reload = 0; }   // 兼容旧格式（纯数字余弹）
-  else { st.ammo = Math.min(Math.max(0, keep.a | 0), cap); st.reload = Math.max(0, keep.r || 0); }
+  if (keep === undefined) { st.ammo = cap; st.reload = 0; st.loadKind = kind; }
+  else if (typeof keep === 'number') { st.ammo = Math.min(keep, cap); st.reload = 0; st.loadKind = kind; }   // 兼容旧格式（纯数字余弹）
+  else {
+    st.ammo = Math.min(Math.max(0, keep.a | 0), cap);
+    st.reload = Math.max(0, keep.r || 0);
+    st.loadKind = keep.lk || kind;
+  }
   return true;
 }
 
@@ -83,14 +97,14 @@ export function magSelect(st, kind, isGround) {
 export function magGate(st) {
   if (st.reload > 0) return false;
   if (st.ammo > 0) return true;
-  st.reload = magReloadTime();
+  startReload(st);
   return false;
 }
 
 /* 扣一发；打空立刻开始换弹 */
 export function magUse(st) {
   if (st.ammo > 0) st.ammo--;
-  if (st.ammo <= 0) { st.ammo = 0; st.reload = magReloadTime(); }
+  if (st.ammo <= 0) { st.ammo = 0; startReload(st); }
 }
 
 /* 推进换弹计时；返回 true = 这一帧当前枪管刚好装完
@@ -104,14 +118,17 @@ export function magTick(st, dt, isGround) {
       const e = st.stash[k];
       if (!e || typeof e !== 'object' || !(e.r > 0)) continue;
       e.r = Math.max(0, e.r - dt);
-      if (e.r <= 0) { e.r = 0; e.a = magCapOf(k, isGround); }   // 后台装完 → 直接补满
+      if (e.r <= 0) { e.r = 0; e.a = magCapOf(e.lk || k, isGround); }   // 后台装完 → 直接补满
     }
   }
   if (st.reload <= 0) return false;
   st.reload = Math.max(0, st.reload - dt);
   if (st.reload > 0) return false;
-  if (st.want && st.want !== st.loaded) st.loaded = st.want;   // 装完才换上选中的弹种
-  st.ammo = magCapOf(st.loaded, isGround);                     // 容量按膛内弹种算
+  /* v3.62：只装本次换弹开始时锁定的 loadKind —— 换弹途中改选的新弹种留在 want，排到下一个弹夹 */
+  const lk = st.loadKind || st.want || st.loaded;
+  st.loaded = lk;
+  st.loadKind = lk;
+  st.ammo = magCapOf(lk, isGround);                            // 容量按膛内弹种算
   return true;
 }
 
@@ -119,6 +136,7 @@ export function magTick(st, dt, isGround) {
 export function magReset(st, kind, isGround) {
   st.loaded = kind;
   st.want = kind;
+  st.loadKind = kind;
   st.reload = 0;
   st.ammo = magCapOf(kind, isGround);
   if (st.stash) { for (const k in st.stash) delete st.stash[k]; }
@@ -138,13 +156,14 @@ export function magWantNow() {
   return 'gun';
 }
 
-const _pm = { ammo: 0, reload: 0, loaded: 'gun', want: 'gun', stash: null };
+const _pm = { ammo: 0, reload: 0, loaded: 'gun', want: 'gun', loadKind: 'gun', stash: null };
 
 function pmLoad() {
   _pm.ammo = magAmmo;
   _pm.reload = magReload;
   _pm.loaded = magLoaded;
-  _pm.want = magWantNow();  // 选中弹种由玩家的 1/2 号决定（装填完成时按它装）
+  _pm.want = magWantNow();  // 选中弹种由玩家的 1/2 号决定（下一次换弹开始时锁定）
+  _pm.loadKind = magReload > 0 ? magLoadKind : magLoaded;
   _pm.stash = magSwap;      // clearMagSwap() 会换新对象，所以每次都重新取
   return _pm;
 }
@@ -152,6 +171,7 @@ function pmSave() {
   if (magAmmo !== _pm.ammo) setMagAmmo(_pm.ammo);
   if (magReload !== _pm.reload) setMagReload(_pm.reload);
   if (magLoaded !== _pm.loaded) setMagLoaded(_pm.loaded);
+  if (magLoadKind !== _pm.loadKind) setMagLoadKind(_pm.loadKind);
 }
 
 /* 切弹种：返回 false = 装填中不允许（调用方负责提示"装填中 · 无法切换弹种"） */

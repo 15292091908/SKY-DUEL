@@ -369,3 +369,109 @@ export function downloadPoster(i) {
     else save(c.toDataURL('image/png'), false);
   });
 }
+
+/* ==========================================================================
+   v3.62 印刷拆版（灵感来自 YHMX 的套色印版工具）
+   把任意一张海报按像素拆成 青 C / 品红 M / 黄 Y / 墨 K 四块印版：
+   - 低分辨率采样 → RGB→CMYK → 4px 网点（halftone）逐格画圆点；
+   - “四版叠印”按真实印刷顺序叠放（轻微套印偏移），可对照原图；
+   - 每块印版都能单独导出 PNG。
+   ========================================================================== */
+const PLATE_DEFS = [
+  { key: 'c', name: '青版', en: 'CYAN', ink: '#1B8FD8' },
+  { key: 'm', name: '品红版', en: 'MAGENTA', ink: '#D83A78' },
+  { key: 'y', name: '黄版', en: 'YELLOW', ink: '#F0BC2A' },
+  { key: 'k', name: '墨版', en: 'KEY', ink: '#17233F' },
+  { key: 'all', name: '四版叠印', en: 'OVERPRINT', ink: '' },
+];
+const PLATE_PAPER = '#F4F1E8';
+const PLATE_W = 480, PLATE_H = 672, PLATE_CELL = 4;
+const plateCache = new Map();
+
+export function plateDefs() { return PLATE_DEFS.map((p) => ({ key: p.key, name: p.name, en: p.en, ink: p.ink })); }
+export function platePaper() { return PLATE_PAPER; }
+
+export function buildPosterPlates(i) {
+  const k = ((i % POSTERS.length) + POSTERS.length) % POSTERS.length;
+  if (plateCache.has(k)) return plateCache.get(k);
+  const src = renderPosterCanvas(k);
+  const small = document.createElement('canvas');
+  small.width = PLATE_W; small.height = PLATE_H;
+  const sctx = small.getContext('2d');
+  sctx.imageSmoothingEnabled = true;
+  sctx.drawImage(src, 0, 0, PLATE_W, PLATE_H);
+  const data = sctx.getImageData(0, 0, PLATE_W, PLATE_H).data;
+
+  const cols = Math.ceil(PLATE_W / PLATE_CELL), rows = Math.ceil(PLATE_H / PLATE_CELL);
+  const dens = { c: new Float32Array(cols * rows), m: new Float32Array(cols * rows), y: new Float32Array(cols * rows), k: new Float32Array(cols * rows) };
+  for (let cy = 0; cy < rows; cy++) {
+    for (let cx = 0; cx < cols; cx++) {
+      const px = Math.min(PLATE_W - 1, cx * PLATE_CELL + (PLATE_CELL >> 1));
+      const py = Math.min(PLATE_H - 1, cy * PLATE_CELL + (PLATE_CELL >> 1));
+      const o = (py * PLATE_W + px) * 4;
+      const r = data[o] / 255, g = data[o + 1] / 255, b = data[o + 2] / 255;
+      const kk = 1 - Math.max(r, g, b);
+      const inv = 1 - kk || 1e-6;
+      const idx = cy * cols + cx;
+      dens.c[idx] = Math.max(0, Math.min(1, (1 - r - kk) / inv));
+      dens.m[idx] = Math.max(0, Math.min(1, (1 - g - kk) / inv));
+      dens.y[idx] = Math.max(0, Math.min(1, (1 - b - kk) / inv));
+      dens.k[idx] = Math.max(0, Math.min(1, kk));
+    }
+  }
+
+  const out = { w: PLATE_W, h: PLATE_H };
+  for (const def of PLATE_DEFS) {
+    if (def.key === 'all') continue;
+    const cv = document.createElement('canvas');
+    cv.width = PLATE_W; cv.height = PLATE_H;
+    const g = cv.getContext('2d');
+    g.fillStyle = PLATE_PAPER; g.fillRect(0, 0, PLATE_W, PLATE_H);
+    g.fillStyle = def.ink;
+    const arr = dens[def.key];
+    for (let cy = 0; cy < rows; cy++) {
+      for (let cx = 0; cx < cols; cx++) {
+        const d = arr[cy * cols + cx];
+        if (d < 0.035) continue;
+        const rad = PLATE_CELL * 0.68 * Math.sqrt(Math.min(1, d));
+        g.beginPath();
+        g.arc(cx * PLATE_CELL + PLATE_CELL / 2, cy * PLATE_CELL + PLATE_CELL / 2, rad, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    out[def.key] = cv;
+  }
+  /* 四版叠印：轻微套印偏移（青 -1.2/0.8、品红 1.0/-0.6、黄 0.6/1.1、墨 0/0） */
+  const comp = document.createElement('canvas');
+  comp.width = PLATE_W; comp.height = PLATE_H;
+  const cg = comp.getContext('2d');
+  cg.fillStyle = PLATE_PAPER; cg.fillRect(0, 0, PLATE_W, PLATE_H);
+  cg.globalCompositeOperation = 'multiply';
+  const offs = { c: [-1.2, 0.8], m: [1.0, -0.6], y: [0.6, 1.1], k: [0, 0] };
+  for (const key of ['y', 'm', 'c', 'k']) cg.drawImage(out[key], offs[key][0], offs[key][1]);
+  cg.globalCompositeOperation = 'source-over';
+  out.all = comp;
+
+  if (plateCache.size >= 2) plateCache.delete(plateCache.keys().next().value);
+  plateCache.set(k, out);
+  return out;
+}
+
+export function downloadPlate(i, plateKey) {
+  const k = ((i % POSTERS.length) + POSTERS.length) % POSTERS.length;
+  const def = POSTERS[k];
+  const plates = buildPosterPlates(k);
+  const cv = plates[plateKey] || plates.all;
+  const name = 'skyduel-poster-' + String(k + 1).padStart(2, '0') + '-' + def.key + '-plate-' + (plateKey || 'all') + '.png';
+  return new Promise((resolve) => {
+    const save = (url, revoke) => {
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      if (revoke) setTimeout(() => URL.revokeObjectURL(url), 4000);
+      resolve(name);
+    };
+    if (cv.toBlob) cv.toBlob((blob) => { if (blob) save(URL.createObjectURL(blob), true); else save(cv.toDataURL('image/png'), false); }, 'image/png');
+    else save(cv.toDataURL('image/png'), false);
+  });
+}

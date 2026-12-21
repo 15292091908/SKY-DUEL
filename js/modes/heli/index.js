@@ -5,14 +5,14 @@
 //   一号武器 机枪（右键 = 机头枪镜：隐藏常规准星，改用摄像机准星，能看到枪口火焰）
 //   二号武器 航空炸弹（继承载机速度的抛物线，顶部投弹视角 + 大号落点投影，不穿模）
 import * as THREE from 'three';
-import { scene, camera, effects } from '../../core.js?v=1614';
-import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1614';
-import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1614';
-import { showPart, setReticleVisible } from '../../hud.js?v=1614';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1614';
-import { HeliBot } from './ai.js?v=1614';
-import { partDamageHeli } from '../../damage.js?v=1614';   // 全游戏部位倍率表（v3.32.9 合表）
-import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1614';
+import { scene, camera, effects } from '../../core.js?v=1615';
+import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1615';
+import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1615';
+import { showPart, setReticleVisible } from '../../hud.js?v=1615';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1615';
+import { HeliBot } from './ai.js?v=1615';
+import { partDamageHeli } from '../../damage.js?v=1615';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1615';
 
 // ── 本模式参数 ──
 export const HELI_MODE = {
@@ -20,13 +20,18 @@ export const HELI_MODE = {
   mgSplash: 4,            // 机枪对地溅射
   mgRange: 600,           // 弹道汇聚距离（子弹飞向准星 600m 处 → 命中点 = 准星）
   bombFallAccel: 9.8,     // 炸弹重力（m/s²，真实自由落体；旧版写 38 是放大的）
+  /* v3.62：航空炸弹空气阻力 —— 二次阻力 dv/dt = -q·|v|·v。
+     按 227kg 级低阻炸弹估算：迎风面积 ≈0.06 m²、C_d≈0.5（含尾翼/弹体）、ρ=1.225 →
+     q = ½ρ·C_d·A / m ≈ 9.0e-5 1/m；对应竖直终端速度 √(g/q) ≈ 330 m/s（现实炸弹约 300~350 m/s）。
+     下落 3 秒（约 100 m/s）时阻力减速度 ≈ 0.9 m/s²（约 9% g），水平速度也会被逐步拖慢。 */
+  bombDragQ: 9.0e-5,
   bombBlastR: 40,
   bombLethalR: 20,
   /* 向下弹射初速（v3.19.3 从 2 提到 28）。真实挂架是**气动弹射**把弹压离挂架，
      不是松手自由落体。这是唯一能同时「落得更快 + 投弹距离更短」的量：
        · 质量在无空气阻力时不影响下落时间（伽利略），调质量没有效果；
-       · 加空气阻力只会让下落更慢（水平距离略短，但观感更飘），与诉求相反。
-     28 m/s 时：120m 高 / 78 m/s 平飞 → 2.85 秒落地、落点 222m（原来 4.95s / 386m）。 */
+       · v3.62 加入真实二次阻力（bombDragQ）后落点比真空近约 1~2m，属于合理修正。 */
+     28 m/s 时：120m 高 / 78 m/s 平飞 → 约 2.85 秒落地、落点约 221m（无阻力真空 222m）。 */
   bombEject: 28,
   bombCooldown: 0.22,     // 两次投弹之间的最小间隔（一次点击只投一枚）
   bombViewH: 62,          // 投弹视角：机身正上方高度
@@ -107,7 +112,7 @@ export function fireHeli(kind, ctx) {
     : mgDirection(f).clone();
   const shot = fireGun(f, 'me', { dir, muzzle: mz.clone(), muzzleScale: 0.05 });   // 相机贴枪口，火光必须很小
   if (ctx.audio) ctx.audio.shoot();
-  effects.shake(0.028);   // 连发震屏（轻微）
+  // v3.62：开火抖动统一由 fireGun(src='me') 负责（火箭/炸弹不抖）
 
   if (ctx.mode !== 'practice') {
     // ★ fid 必须取「自增之后」的值：loop.js 传进来的 ctx 是对象字面量快照，ctx.myFireSeq 只是拷贝，
@@ -165,7 +170,7 @@ function dropBomb(f, ctx) {
   if (!r) { f.bombs[side] = true; f.bombLatch = false; return; }
   r.fuelT = 0;   // v3.17：炸弹没有助推段（燃料为 0），直接从无动力段起算
   r.grav = HELI_MODE.bombFallAccel;
-  r.dragQ = 0;
+  r.dragQ = HELI_MODE.bombDragQ;   // v3.62：空气阻力
   r.blastR = HELI_MODE.bombBlastR;
   r.lethalR = HELI_MODE.bombLethalR;
   r.isBomb = true;
@@ -189,6 +194,7 @@ function dropBomb(f, ctx) {
     const msg = {
       o: pos.toArray(), d: [0, -1, 0], fid, bomb: 1, v: v0.toArray(),
       g: HELI_MODE.bombFallAccel, br: HELI_MODE.bombBlastR, lr: HELI_MODE.bombLethalR, life: 30,
+      dq: HELI_MODE.bombDragQ,
     };
     if (ctx.iAmHost) ctx.netBroadcast({ t: 'rkt', from: myPeerId, ...msg });
     else ctx.netBroadcast({ t: 'fireRocket', ...msg });   // 房主收到后重建并广播 rkt
@@ -206,7 +212,7 @@ function dropBomb(f, ctx) {
 /* ================= 远程炸弹（其他玩家投下的） =================
    纯视觉：物理参数由广播带来（初速/重力/半径/寿命），与本机投弹完全一致；
    命中与伤害仍由投弹者走 hitRep → 房主校验 → hit 广播，本端不判定。 */
-export function spawnRemoteBomb(o, dir, v, g, br, lr, life) {
+export function spawnRemoteBomb(o, dir, v, g, br, lr, life, dq) {
   const pos = new THREE.Vector3().fromArray(o || [0, 0, 0]);
   const d = new THREE.Vector3().fromArray(dir || [0, -1, 0]).normalize();
   const r = spawnRocketFx(pos, d, 'foeVis', null);
@@ -214,7 +220,7 @@ export function spawnRemoteBomb(o, dir, v, g, br, lr, life) {
   if (Array.isArray(v)) r.vel.fromArray(v);            // 继承投弹者当时的载机速度
   r.fuelT = 0;   // v3.17：炸弹没有助推段（燃料为 0），直接从无动力段起算
   r.grav = g || HELI_MODE.bombFallAccel;
-  r.dragQ = 0;
+  r.dragQ = (typeof dq === 'number' && dq > 0 && dq < 1e-2) ? dq : HELI_MODE.bombDragQ;
   r.blastR = br || HELI_MODE.bombBlastR;
   r.lethalR = lr || HELI_MODE.bombLethalR;
   r.isBomb = true;
@@ -229,19 +235,31 @@ export function spawnRemoteBomb(o, dir, v, g, br, lr, life) {
   return r;
 }
 
-/* ================= 落点预测（与炸弹同一套物理）================= */
+/* ================= 落点预测（与炸弹同一套物理）=================
+   v3.62：加入与 loop.js 弹体积分完全一致的空气阻力（半隐式欧拉，dt=0.02s）：
+     v *= 1/(1+q|v|dt); v.y -= g dt; pos += v dt
+   旧版纯抛物线解析解在加阻力后会系统性偏近（真实落点更近），所以这里直接跑同一套步进。 */
 const _imp = new THREE.Vector3(), _rel = new THREE.Vector3();
 export function predictImpact(f, out) {
   const p = f.plane.group.position;
   const v = f.vel || _rel.set(0, 0, 0);
-  const y0 = Math.max(1, p.y - 0.56);
-  const vy = v.y - HELI_MODE.bombEject;      // 离架瞬间的垂直速度（向下为负）
-  const g = HELI_MODE.bombFallAccel;
-  /* 解 y0 + vy·t − ½·g·t² = 0 → t = (vy + √(vy² + 2g·y0)) / g。
-     ★ 这里是 +vy，不是 −vy：写成 −vy 相当于把「向下弹射」当成「向上抛」，
-       弹射越快预测圈越远（实测速度 46 m/s 时偏 33m）。 */
-  const t = (vy + Math.sqrt(vy * vy + 2 * g * y0)) / g;
-  return out.set(p.x + v.x * t, 0, p.z + v.z * t);
+  let x = p.x, y = Math.max(1, p.y - 0.56), z = p.z;
+  let vx = v.x, vy = v.y - HELI_MODE.bombEject, vz = v.z;   // 离架瞬间：继承载机速度 + 向下弹射
+  const g = HELI_MODE.bombFallAccel, q = HELI_MODE.bombDragQ, dt = 0.02;
+  for (let i = 0; i < 3000; i++) {
+    const sp = Math.hypot(vx, vy, vz);
+    const k = 1 / (1 + q * sp * dt);
+    vx *= k; vy *= k; vz *= k;
+    vy -= g * dt;
+    const py = y;
+    x += vx * dt; y += vy * dt; z += vz * dt;
+    if (y <= 0) {
+      const t = py > 0 ? py / (py - y) : 0;
+      x -= vx * dt * (1 - t); z -= vz * dt * (1 - t);
+      break;
+    }
+  }
+  return out.set(x, 0, z);
 }
 
 /* ================= AI 投弹（v3.34）=================
@@ -265,7 +283,7 @@ function aiDropBomb(f, ctx) {
     if (f.plane.bombRack && f.plane.bombRack[side]) f.plane.bombRack[side].visible = true;
     return null;
   }
-  r.fuelT = 0; r.grav = HELI_MODE.bombFallAccel; r.dragQ = 0;
+  r.fuelT = 0; r.grav = HELI_MODE.bombFallAccel; r.dragQ = HELI_MODE.bombDragQ;
   r.blastR = HELI_MODE.bombBlastR; r.lethalR = HELI_MODE.bombLethalR;
   r.isBomb = true; r.life = 30; r.vel.copy(v0); r.releaseY = pos.y;
   if (r.mesh) r.mesh.visible = false;

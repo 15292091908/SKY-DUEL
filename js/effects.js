@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SPEED_OF_SOUND, SHOCK_MAX_DIST } from './config.js?v=1615';
 
 /* 镜头震屏参数（v3.32.8）：shakeAmp = 1 时最大偏角（度）。
    0.9° 在 16:9 / 900px 高、FOV70 下约 11px，比旧版的 30px 小一个档，但爆炸仍明显有感。 */
@@ -73,6 +74,8 @@ export class Effects {
     this._casings = Object.create(null);   // 抛壳池（按种类懒建）
     this.shakeAmp = 0;
     this.shakeT = 0;              // 震屏相位（只由 applyShake 累加，见 methods）
+    this.shocks = [];             // v3.62：在途冲击波（爆炸震屏按声速/爆速延迟到达）
+    this._shockTmp = new THREE.Vector3();
     this.glowTex = makeGlowTexture();
     this.flashLight = new THREE.PointLight(0xffa040, 0, 90, 2);
     scene.add(this.flashLight);
@@ -81,6 +84,44 @@ export class Effects {
   /* 震屏强度（v3.32.8）：a 是"这一次事件有多猛"，累加后统一交给 applyShake。
      上限从 1.4 收到 1.0、增益 0.75 —— 用户反馈整体抖动太大。 */
   shake(a) { this.shakeAmp = Math.min(1.0, this.shakeAmp + a * 0.75); }
+
+  /* v3.62：爆炸震屏按冲击波传播延迟（不再"不管多远爆炸瞬间都抖"）。
+     现实参考：空气中冲击波/声波传播速度约 343 m/s（15℃）—— 100m 外约 0.29s 后才晃到，
+     500m 外约 1.46s。这里按"以爆心为球心、343 m/s 膨胀的球面扫到相机才触发"处理：
+     玩家高速飞行时迎面撞上波前更早、背向飞离更晚；幅度按球面扩散衰减
+     （≈35/(35+d)，900m 外截断为 0）。 */
+  shakeAt(pos, amp) {
+    if (!pos || !(amp > 0)) return;
+    const cam = this.camera;
+    if (cam) {
+      const d0 = Math.hypot(pos.x - cam.position.x, pos.y - cam.position.y, pos.z - cam.position.z);
+      if (d0 > SHOCK_MAX_DIST) return;
+    }
+    if (this.shocks.length > 24) this.shocks.shift();
+    this.shocks.push({ x: pos.x, y: pos.y, z: pos.z, t0: performance.now(), amp });
+  }
+  _updateShocks() {
+    if (!this.shocks.length) return;
+    const now = performance.now();
+    const cam = this.camera ? this.camera.position : null;
+    for (let i = this.shocks.length - 1; i >= 0; i--) {
+      const s = this.shocks[i];
+      const age = Math.max(0, (now - s.t0) / 1000);
+      const r = age * SPEED_OF_SOUND;
+      let d;
+      if (cam) d = Math.hypot(s.x - cam.x, s.y - cam.y, s.z - cam.z);
+      else d = r;   // 无相机（单测）按原点距离 0 立即到达
+      if (d <= r) {
+        const att = Math.pow(35 / (35 + d), 1.15);                     // 球面扩散衰减
+        const fade = d < SHOCK_MAX_DIST ? Math.min(1, (SHOCK_MAX_DIST - d) / 150) : 0;
+        const a = s.amp * att * Math.max(0, fade);
+        if (a > 0.002) this.shake(a);
+        this.shocks.splice(i, 1);
+      } else if (r > SHOCK_MAX_DIST + 200 || age > 10) {
+        this.shocks.splice(i, 1);                                      // 波前已越过最远可感距离
+      }
+    }
+  }
 
   /* ================= 镜头震屏（v3.32.8 重写）=================
      旧版：camera.position += (random-0.5) * shakeAmp * 0.9（三个轴各自独立）。
@@ -352,7 +393,9 @@ export class Effects {
     this._spawnSprite(pos, { color: 0xffffff, from: 2 * scale, to: 20 * scale, life: 0.22 });
     this.flashLight.position.copy(pos);
     this.flashLight.intensity = 12;
-    this.shake(0.55);
+    /* v3.62：震屏不再立即触发 —— 交给冲击波队列，按距离/声速延迟到达并按距离衰减。
+       基础幅度随爆炸规模 scale 增长（0.45 小爆 ≈0.39，2.4 火箭 ≈1.02，4.4 殉爆 ≈1.66）。 */
+    this.shakeAt(pos, Math.min(1.8, 0.25 + 0.32 * scale));
   }
 
   /* ================= 水花（v3.57） =================
@@ -469,6 +512,8 @@ export class Effects {
     }
     // 闪光衰减
     this.flashLight.intensity = Math.max(0, this.flashLight.intensity - dt * 40);
+    // 冲击波到达判定（v3.62：到达后才注入震屏）
+    this._updateShocks();
     // 震屏衰减
     this.shakeAmp = Math.max(0, this.shakeAmp - dt * 2.2);
     // 抛壳

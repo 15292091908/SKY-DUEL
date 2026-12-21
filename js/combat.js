@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1614';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1615';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,8 +9,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1614';
-import { playerMagSelect, magReset } from './magazine.js?v=1614';
+} from './state.js?v=1615';
+import { playerMagSelect, magReset } from './magazine.js?v=1615';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,19 +18,19 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX, MATCH_END_HOLD_MS, DM_DRAW_WINDOW_MS,
-} from './config.js?v=1614';
-import { effects, audio, scene } from './core.js?v=1614';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1614';
-import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1614';
-import { forwardOf } from './plane.js?v=1614';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1614';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1614';
-import { showKillcam, clearKillcam } from './killcam.js?v=1614';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1614';
-import { nextRound } from './match.js?v=1614';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1614';
+} from './config.js?v=1615';
+import { effects, audio, scene } from './core.js?v=1615';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1615';
+import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1615';
+import { forwardOf } from './plane.js?v=1615';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1615';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1615';
+import { showKillcam, clearKillcam } from './killcam.js?v=1615';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1615';
+import { nextRound } from './match.js?v=1615';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1615';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1614';
+import { deathPos, setFiring } from './loop.js?v=1615';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -289,6 +289,8 @@ export function fireGun(fighter, src, opts) {
      载具速度一起传进去，弹壳才会被气流带出弧线。 */
   b.casing = he ? 1 : 0;
   effects.casing(_gunPos, _fireDir, he ? 'he' : 'mg', b.iv);
+  /* v3.62：开火小幅视角抖动（只转镜头、不改弹道/瞄准；火箭与航空炸弹不走这里，不抖） */
+  if (src === 'me') effects.shake(0.022);
   return { origin: _gunPos.clone(), dir: _fireDir.clone(), bullet: b, he };
 }
 // 机载火箭（v3.2 空战模式飞机 2 号武器）：机制/参数与防空车火箭完全相同，从机翼挂架发射
@@ -435,7 +437,7 @@ export function detonateRocket(r, mainPl, blastPos) {
   const partName = r.isBomb ? '航空炸弹' : '火箭弹';
   const pos = blastPos || r.pos;
   lastRocketBlast.copy(pos);
-  effects.explosion(pos, 2.4); audio.explosionAt(pos); effects.shake(0.35);
+  effects.explosion(pos, 2.4); audio.explosionAt(pos);   // v3.62：震屏由 explosion → shakeAt 按冲击波延迟
   /* v3.44：练习 3v3/5v5 有多台 AI，火箭的归属从 r.owner 取（旧版一律记成 'bot'，
      播报里就分不清是哪架敌机打的）。 */
   const killer = (r.src === 'bot') ? (r.owner || 'bot') : (r.src === 'me' ? myPeerId : (r.fFrom || null));
@@ -522,18 +524,16 @@ export function switchAAGunWeapon(w) {
   if (!meIsAAGun || !meAAGun || !meAAGun.alive) return;
   if (w === 'rocket' && rocketAmmo <= 0) { showPart('火箭弹已用尽'); return; }
   if (aagunWeapon === w) return;
-  /* v3.36：坦克只有一根炮管、一套装填 —— 装填中不能按 1/2 换弹种，
-     否则"装填到一半改成另一发"就成了变相取消装填。等装完再切。 */
-  if (meAAGun.tankLoaded && meAAGun.tankReload > 0) {
-    showPart('装填中 · 无法切换弹种', '#ffd27a');
-    return;
-  }
+  /* v3.62：坦克换弹中也能按 1/2 切弹种 —— 正在装的这一夹按开火时锁定的 tankReloadKind 装完，
+     切到的弹种排到下一个弹夹（tankNext 等装完后再同步成 aagunWeapon）。 */
+  const _tankReloading = !!(meAAGun.tankLoaded && meAAGun.tankReload > 0);
   setAagunWeapon(w);
   updateWeaponHud();
   /* 文案交给模式：防空车是"高射机枪/火箭炮（剩 N 发）"，
      坦克是"穿甲弹/燃烧弹（备弹无限）"——旧版写死，坦克模式会弹出"切换：火箭炮（剩 2 发）"。 */
   const _wt = modeField('weaponSwitchText', null);
-  if (_wt) showPart(_wt(w), SW_COLOR);
+  if (_tankReloading) showPart('切换：主炮-' + (w === 'rocket' ? '燃烧弹' : '穿甲弹') + '（下一夹装填）', SW_COLOR);
+  else if (_wt) showPart(_wt(w), SW_COLOR);
   else showPart(w === 'rocket' ? '切换：火箭炮' : '切换：高射机枪', SW_COLOR);
 }
 /* 飞机武器显示名（v3.32.3）：模式可以覆盖 —— 防空车突袭的两门机炮有型号文案
@@ -559,14 +559,18 @@ export function selectWeapon(n) {
          于是"打空了机炮 → 切成火箭 → 想切回机炮"会被判成"装填中无法切换"，卡在火箭上。
          同枪管换弹种（aavs 普通↔高爆、heli2 霰弹）仍然要等装填完，那条规则不动。 */
       const _onMag = (planeWeapon === 'he' || planeWeapon === 'shot');   // 这两把在弹夹体系里
+      /* 只有同枪管（aavs 普通↔高爆）换弹中切换才排到下一夹；heli2 霰弹↔机炮是两根枪管，立即换仓 */
+      const _reloading = _onMag && planeWeapon === 'he' && magReload > 0;
       if (_onMag && !playerMagSelect('gun')) {
         showPart('装填中 · 无法切换弹种', '#ffd27a');
         return;
       }
       setPlaneWeapon('gun');
       updateWeaponHud();
-      /* v3.35：同枪管（aavs 普通↔高爆）只换"下一夹装什么"，弹夹里现存的高爆还得打完 */
-      const _hint = (modeField('planeLoadout', 'rocket') === 'he' && magLoaded === 'he') ? '（打空后装填）' : '';
+      /* v3.35：同枪管（aavs 普通↔高爆）只换"下一夹装什么"，弹夹里现存的高爆还得打完；
+         v3.62：换弹中切换 → 本夹按已锁定的 loadKind 装完，新弹种排到下一夹。 */
+      const _hint = _reloading ? '（下一夹装填）'
+        : ((modeField('planeLoadout', 'rocket') === 'he' && magLoaded === 'he') ? '（打空后装填）' : '');
       showPart('切换：' + planeWeaponLabel('gun') + _hint, SW_COLOR);
     }
     return;
@@ -592,14 +596,16 @@ export function selectWeapon(n) {
   if (modeField('planeLoadout', 'rocket') === 'he') {
     // v3.32.3：高爆子弹是弹夹武器（30 发 + 备弹 ∞），打空只会换弹，不会"用尽"
     if (planeWeapon === 'he') return;
-    /* v3.38：同枪管 + 装填中不能切弹种 —— 正在装的是哪一发就等它装完（规则在 magazine.js）。 */
+    /* v3.62：换弹中也能切高爆 —— 本夹按锁定的 loadKind 装完，高爆排到下一夹（规则在 magazine.js）。 */
+    const _reloading = magReload > 0;
     if (!playerMagSelect('he')) {
       showPart('装填中 · 无法切换弹种', '#ffd27a');
       return;
     }
     setPlaneWeapon('he');
     /* v3.35：当前弹夹不是高爆 → 这一夹打完才装高爆；提示里说清楚，否则玩家会以为子弹没换。 */
-    showPart('切换：' + planeWeaponLabel('he') + (magLoaded === 'he' ? '' : '（打空后装填）'), SW_COLOR);
+    const _hint = _reloading ? '（下一夹装填）' : (magLoaded === 'he' ? '' : '（打空后装填）');
+    showPart('切换：' + planeWeaponLabel('he') + _hint, SW_COLOR);
   } else {
     if (rocketAmmo <= 0) { showPart('火箭弹已用尽'); return; }
     if (planeWeapon === 'rocket') return;
@@ -633,7 +639,8 @@ export function updateWeaponHud() {
       || (_lw === 'rocket' ? '🚀 火箭炮' : '🔫 高射机枪');
     if (meAAGun && meAAGun.tankLoaded) {
       const _sel = aagunWeapon === 'rocket' ? 'rocket' : 'mg';
-      if (_sel !== _lw) txt += '　下一发：' + (_sel === 'rocket' ? '燃烧弹' : '穿甲弹');
+      /* v3.62：换弹中切弹种 → 新弹种排到下一夹（本夹仍装已锁定的弹种） */
+      if (_sel !== _lw) txt += (meAAGun.tankReload > 0 ? '　下一夹：' : '　下一发：') + (_sel === 'rocket' ? '燃烧弹' : '穿甲弹');
     }
   }
   else if (modeField('hud', null)) txt = modeField('hud')({ weapon: planeWeapon }) || '';   // 模式自定义武器文案（直升机）
@@ -689,6 +696,7 @@ export function fireGunAAGun(ag, src) {
   effects.muzzle(_agMuzzle);
   /* v3.45：防空车与飞机共用同一种机枪弹壳 */
   if (b) effects.casing(_agMuzzle, _agDir, 'mg', _agCarrier);
+  if (src === 'me') effects.shake(0.022);   // v3.62：开火小幅视角抖动（不影响弹道）
   return { origin: _agMuzzle.clone(), dir: _agDir.clone(), bullet: b };
 }
 
@@ -1335,11 +1343,11 @@ export function presentHit(d) {
   const isSplash = !!d.splash;   // 溅射/爆炸类命中：所有端都要看到爆炸效果（用户反馈"防空车端看不到溅射"）
   if (isMe) {
     // 我是被打者：受击反馈（火箭=大爆炸，溅射=小爆炸，直击=火花）；v3.0 不预判，这里是权威到账的第一时间
-    if (isAmmoBlow) { effects.explosion(pos, 4.2); audio.explosionAt(pos); effects.shake(0.9); dmgFlashEl.style.opacity = 1; }
-    else if (isRocket) { effects.explosion(pos, 2.4); audio.explosionAt(pos); effects.shake(0.7); dmgFlashEl.style.opacity = 1; }
+    if (isAmmoBlow) { effects.explosion(pos, 4.2); audio.explosionAt(pos); dmgFlashEl.style.opacity = 1; }
+    else if (isRocket) { effects.explosion(pos, 2.4); audio.explosionAt(pos); effects.shakeAt(pos, 0.2); dmgFlashEl.style.opacity = 1; }
     else if (part === '撞击') { effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.6); dmgFlashEl.style.opacity = 0.9; }
     else if (part === '残骸') { effects.sparks(pos, 0xffcf6b); audio.damageTaken(); effects.shake(0.55); dmgFlashEl.style.opacity = 0.9; }
-    else if (isSplash) { effects.explosion(pos, 0.7); effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.4); dmgFlashEl.style.opacity = 0.9; }
+    else if (isSplash) { effects.explosion(pos, 0.7); effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shakeAt(pos, 0.35); dmgFlashEl.style.opacity = 0.9; }
     else { effects.sparks(pos, 0xffb3a0); audio.damageTaken(); effects.shake(0.4); dmgFlashEl.style.opacity = 0.9; }
     /* v3.30：空中载具不再有特殊死亡；只有坦克的履带/发动机/炮塔瘫痪会带 dis。 */
     if (d.dis === 'trackL' || d.dis === 'trackR' || d.dis === 'engine' || d.dis === 'turretJam') {
@@ -1358,7 +1366,7 @@ export function presentHit(d) {
     }
   } else if (!isShooterMe) {
     // 旁观者：命中特效与音效都要正确呈现（开火者本地判定时已放过，不重复）
-    if (isAmmoBlow) { effects.explosion(pos, 4.2); audio.explosionAt(pos); effects.shake(0.5); }
+    if (isAmmoBlow) { effects.explosion(pos, 4.2); audio.explosionAt(pos); }
     else if (isRocket) { effects.explosion(pos, 2.4); audio.explosionAt(pos); }
     else if (isSplash) { effects.explosion(pos, 0.7); effects.sparks(pos, 0xffcf6b); audio.explosionAt(pos); }
     else { effects.sparks(pos, 0xffcf6b); audio.hitConfirm(); }
@@ -1456,7 +1464,7 @@ export function partBlast(posArr, shooterId, excludeId) {
      而 presentHit 会改写 tmpHitPos（共用会让后续距离判定全部错位）。 */
   const c = new THREE.Vector3().fromArray(posArr || [0, 0, 0]);
   effects.explosion(c, 3.6); effects.explosion(c, 2.0);
-  audio.explosionAt(c); effects.shake(0.9);
+  audio.explosionAt(c);   // v3.62：震屏由 explosion → shakeAt 按冲击波延迟
   const R_GROUND = 16, R_AIR = 50;
   const hits = [];
   if (meIsAAGun) { if (meAAGun && meAAGun.alive && myPeerId !== excludeId) hits.push({ id: myPeerId, pos: myAAGun.group.position, me: true, air: false }); }

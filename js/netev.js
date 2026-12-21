@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1614';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1615';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,25 +10,25 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger, world,
-} from './state.js?v=1614';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1614';
-import { cleanName } from './net.js?v=1614';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1614';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1614';
+} from './state.js?v=1615';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1615';
+import { cleanName } from './net.js?v=1615';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1615';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1615';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit, clearMatchEndHold, clearDmDrawTimer,
   clearRoundAdvance, flushMatchEndHold,
-} from './combat.js?v=1614';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1614';
-import { ledgerOf } from './combat.js?v=1614';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1614';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1614';
-import { clearKillcam } from './killcam.js?v=1614';
-import { renderScoreboard } from './scores.js?v=1614';
-import { rebuildWorld } from './scene3d.js?v=1614';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1614';
+} from './combat.js?v=1615';
+import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1615';
+import { ledgerOf } from './combat.js?v=1615';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1615';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1615';
+import { clearKillcam } from './killcam.js?v=1615';
+import { renderScoreboard } from './scores.js?v=1615';
+import { rebuildWorld } from './scene3d.js?v=1615';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1615';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -84,10 +84,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1614';
-import { nextRound, applyRematch, hasOpponent } from './match.js?v=1614';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState, resetPeerPingGate } from './sdp.js?v=1614';
-import { backToMenu } from './reset.js?v=1614';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1615';
+import { nextRound, applyRematch, hasOpponent } from './match.js?v=1615';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState, resetPeerPingGate } from './sdp.js?v=1615';
+import { backToMenu } from './reset.js?v=1615';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -96,7 +96,7 @@ import { backToMenu } from './reset.js?v=1614';   // 软重置（回菜单不刷
 function spawnRemoteProjectile(d, src) {
   if (d.bomb) {
     const spawnBomb = modeField('spawnRemoteBomb', null);
-    if (spawnBomb) return spawnBomb(d.o, d.d, d.v, d.g, d.br, d.lr, d.life);
+    if (spawnBomb) return spawnBomb(d.o, d.d, d.v, d.g, d.br, d.lr, d.life, d.dq);
   }
   /* cv = 发射瞬间载具的完整速度（可选）。弹在管内跟着载具走，出管后独立 ——
      不带 cv 时按静止发射处理（旧版报文 / 防改包时最多慢 170 m/s，纯视觉差异）。 */

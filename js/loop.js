@@ -1,45 +1,45 @@
 // js/loop.js — 输入（键鼠/触屏）+ 主循环 tick + 调试钩子（v3.4.1 从 main.js 抽出）
 // main.js 现在是纯入口：只负责 resetState() 与菜单展示场景的启动，本模块承载每帧逻辑与全部输入绑定。
 import * as THREE from 'three';
-import { AudioEngine } from './audio.js?v=1614';
-import { modeField } from './mode.js?v=1614';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
-import { createWorld, WORLD } from './world/index.js?v=1614';
-import { buildPlane, makeFighter, applyFlight, forwardOf, updatePlaneScope } from './plane.js?v=1614';
-import { buildAAGun, makeAAGun, forwardOfTurret, forwardOfBody, applyAAGun, updateWeakAAGun, updateAAGunScope } from './aagun.js?v=1614';
-import { Effects } from './effects.js?v=1614';
-import { Net, makePeerId, cleanName } from './net.js?v=1614';
-import { signalProbe, signalCreate, signalHostPoll, signalHostOffer, signalJoin, signalJoinPoll, signalJoinAnswer, signalBeaconRefresh, signalShutdown, makeRoomCode } from './signal.js?v=1614';
-import { myPeerId, sbRows, setSbRows, STATE, planes, aaguns, nets, killLedger, pingProbe, crashPairs, hitSettled, markerPool, lastEventSeq, lastUpdSeq, lastSyncSeq, pickSelections, myTeam, mySlot, mode, practiceSize, netSize, hostPeerId, roster, iAmHost, myName, hostNameHint, pickDealPending, myPlane, me, myAAGun, meAAGun, meIsAAGun, bot, gamemode, world, fireT, killCount, aagunWeapon, rocketAmmo, planeWeapon, heAmmo, lastDmgFrom, pickPhase, pickRound, pickTimer, pickDrag, pickBtnsBound, myPickSide, pickStartTs, mapLobbyTimerId, lobbyPickedMap, myFireSeq, crashCd, aimYaw, aimPitch, zoom, setAimYaw, setAimPitch, setZoom, setMyTeam, setMySlot, setMode, setPracticeSize, setNetSize, setHostPeerId, setRoster, setIAmHost, setMyName, setHostNameHint, setPickDealPending, setMyPlane, setMe, setMyAAGun, setMeAAGun, setMeIsAAGun, setBot, setGamemode, setWorld, setFireT, setKillCount, setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setLastDmgFrom, setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound, setMyPickSide, setPickStartTs, setMapLobbyTimerId, setLobbyPickedMap, setMyFireSeq, setCrashCd, magAmmo, magReload, magLoaded } from './state.js?v=1614';
-import { magReloadTime, magWantNow as magKeyNow, playerMagSelect, playerMagGate, playerMagUse, playerMagTick } from './magazine.js?v=1614';
-import { canvas, renderer, scene, camera, effects, audio, GFX, isTouch, post } from './core.js?v=1614';
+import { AudioEngine } from './audio.js?v=1615';
+import { modeField } from './mode.js?v=1615';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { createWorld, WORLD } from './world/index.js?v=1615';
+import { buildPlane, makeFighter, applyFlight, forwardOf, updatePlaneScope } from './plane.js?v=1615';
+import { buildAAGun, makeAAGun, forwardOfTurret, forwardOfBody, applyAAGun, updateWeakAAGun, updateAAGunScope } from './aagun.js?v=1615';
+import { Effects } from './effects.js?v=1615';
+import { Net, makePeerId, cleanName } from './net.js?v=1615';
+import { signalProbe, signalCreate, signalHostPoll, signalHostOffer, signalJoin, signalJoinPoll, signalJoinAnswer, signalBeaconRefresh, signalShutdown, makeRoomCode } from './signal.js?v=1615';
+import { myPeerId, sbRows, setSbRows, STATE, planes, aaguns, nets, killLedger, pingProbe, crashPairs, hitSettled, markerPool, lastEventSeq, lastUpdSeq, lastSyncSeq, pickSelections, myTeam, mySlot, mode, practiceSize, netSize, hostPeerId, roster, iAmHost, myName, hostNameHint, pickDealPending, myPlane, me, myAAGun, meAAGun, meIsAAGun, bot, gamemode, world, fireT, killCount, aagunWeapon, rocketAmmo, planeWeapon, heAmmo, lastDmgFrom, pickPhase, pickRound, pickTimer, pickDrag, pickBtnsBound, myPickSide, pickStartTs, mapLobbyTimerId, lobbyPickedMap, myFireSeq, crashCd, aimYaw, aimPitch, zoom, setAimYaw, setAimPitch, setZoom, setMyTeam, setMySlot, setMode, setPracticeSize, setNetSize, setHostPeerId, setRoster, setIAmHost, setMyName, setHostNameHint, setPickDealPending, setMyPlane, setMe, setMyAAGun, setMeAAGun, setMeIsAAGun, setBot, setGamemode, setWorld, setFireT, setKillCount, setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setLastDmgFrom, setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound, setMyPickSide, setPickStartTs, setMapLobbyTimerId, setLobbyPickedMap, setMyFireSeq, setCrashCd, magAmmo, magReload, magLoaded } from './state.js?v=1615';
+import { magReloadTime, magWantNow as magKeyNow, playerMagSelect, playerMagGate, playerMagUse, playerMagTick } from './magazine.js?v=1615';
+import { canvas, renderer, scene, camera, effects, audio, GFX, isTouch, post } from './core.js?v=1615';
 import {
   $, hud, menu, pauseEl, hpFill, foeHpFill, hpLabel, speedVal, altVal, bannerEl, subBannerEl, warnEl,
   hitmarkEl, partHitEl, dmgFlashEl, pipsMeEl, pipsFoeEl, scoreTextEl, roundLabelEl, matchPanel, matchTitle, matchSub,
   fpsValEl, pingValTextEl, planeReticle, rosterPanel, rosterMineUnits, rosterFoeUnits, killValEl,
   banner, subBanner, menuToast, showPart, showHitmark, showFriendlyFire, updateScore, addKillFeed, clearKillFeed, nameOfPlayer, tickHudTimers
-} from './hud.js?v=1614';
-import { buildScoreRows, renderScoreboard, scoreboardText, downloadScoreboard } from './scores.js?v=1614';
+} from './hud.js?v=1615';
+import { buildScoreRows, renderScoreboard, scoreboardText, downloadScoreboard } from './scores.js?v=1615';
 import {
   Z_AXIS, ROCKET_NOSE_AXIS, _agDir, _agPos, _botAim, _fireDir, _rkDir, applyMatchEnd, applyMeAAGunDamage, applyMeDamage, applyPeerDamage, bullets, bulletNetParams, bulletDmgFactor, unitVelocity, checkAAGunHit, checkBulletHit, checkRoundEnd, collideTerrain, detonateRocket, fireGun, fireGunAAGun, firePlaneRocket, fireRocket, hitWorldAt, hostSettleHit, lastRocketBlast, ledgerOf, markCrashPair, matchOver, peerDie, presentHit, processNetReconcile, rayHitWorld, resetKillLedger, rockets, selectWeapon, selfDestruct, selfDestructAAGun, settleRound, spawnBullet, spawnRocketFx, rocketFlightTime, aiRocketAim, splashDamageAt, switchAAGunWeapon, syncScoreFromWorld, teamAliveCount, tmpHitPos, updateWeaponHud, partBlast, broadcastCrashHit, planeWeaponLabel
-} from './combat.js?v=1614';
-import { Bot, AAGunBot } from './ai.js?v=1614';
-import { backToMenu } from './reset.js?v=1614';
-import { toggleMicSend, toggleVoiceRx, syncVoiceBtn, setVoiceBtnsVisible, onVoiceMsg, voiceDropPeer } from './voice.js?v=1614';
-import { rebuildWorld, showMenuScene, updateMenuScene, clearMenuProps, menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1614';
-import { spec, specPick, specTargetObj, specUpdateActive, updateRoster } from './spectate.js?v=1614';
-import { spawnPos, aagunSpawnPos, clearUnits, makeAAGunUnit, buildAllUnits } from './units.js?v=1614';
-import { updateMarkers } from './markers.js?v=1614';
-import { updateLiveHud, toggleLiveStats } from './live.js?v=1614';   // 左上战术地图 + F 实时战绩（v3.22）
-import { updateCamera } from './camera.js?v=1614';
-import { updateWreckSystem, wreckDebug } from './wreck.js?v=1614';   // v3.57：统一残骸 / 解体 / 入水下沉
-import { updateKillcam } from './killcam.js?v=1614';
-import { hideAllPanels, showMenuBox, renderMapCards, renderSideCards, startMapLobby, blockedByAAGun, setMenuGm, refreshPracticePanel } from './lobby.js?v=1614';
-import { sideLabelOf, returnToLobby, setupPickUI, upsertRoster, resetPickCounts } from './pick.js?v=1614';
-import { netBroadcast, netSendState, netSendEventTo, wireNet, broadcastRoster, onPeerClose, onPeerState, onPeerEvent, requestRematch } from './netev.js?v=1614';
-import { beginMatch } from './sdp.js?v=1614';
-import { resetState, applyRematch, hasOpponent, lockPointer } from './match.js?v=1614';
-import { pushWorldSync } from './netev.js?v=1614';
-import { GAME_VERSION, MODE_SIZE, SPAWN_Z, AAGUN_HP, ROCKET_AVG_SPEED, ROCKET_BOOST_ACCEL, ROCKET_FUEL_T, ROCKET_IGNITE_T, ROCKET_V_MAX, ROCKET_GRAVITY, ROCKET_LIFE, ROCKET_PROX_R, ROCKET_BLAST_R, ROCKET_DMG, ROCKETS_PER_AAGUN, ROCKET_HIT_R, BOMB_HIT_R, WHIZ_R, WHIZ_R_ROCKET, MAX_MARKERS, BASE_DMG, SPEED_MIN, SPEED_MAX, SENS, TOUCH_SENS, WIN_ROUNDS, MAX_AIM, TURN_RATE, PITCH_RATE, SCOPE_SENS, MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX, SPLASH_R, SPLASH_DMG, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, PING_KICK_MS, PING_SAMPLES, AAGUN_DMG, FUSE_R, KILL_FEED_MAX, KILL_FEED_TTL, VOICE_RATE, VOICE_CHUNK, AAGUN_BODY_R, BULLET_DRAG_Q, BULLET_GRAVITY, ROCKET_DRAG_Q } from './config.js?v=1614';
+} from './combat.js?v=1615';
+import { Bot, AAGunBot } from './ai.js?v=1615';
+import { backToMenu } from './reset.js?v=1615';
+import { toggleMicSend, toggleVoiceRx, syncVoiceBtn, setVoiceBtnsVisible, onVoiceMsg, voiceDropPeer } from './voice.js?v=1615';
+import { rebuildWorld, showMenuScene, updateMenuScene, clearMenuProps, menuSceneType, menuCamOrbitYaw, menuCamOrbitPitch, menuCamDist } from './scene3d.js?v=1615';
+import { spec, specPick, specTargetObj, specUpdateActive, updateRoster } from './spectate.js?v=1615';
+import { spawnPos, aagunSpawnPos, clearUnits, makeAAGunUnit, buildAllUnits } from './units.js?v=1615';
+import { updateMarkers } from './markers.js?v=1615';
+import { updateLiveHud, toggleLiveStats } from './live.js?v=1615';   // 左上战术地图 + F 实时战绩（v3.22）
+import { updateCamera } from './camera.js?v=1615';
+import { updateWreckSystem, wreckDebug } from './wreck.js?v=1615';   // v3.57：统一残骸 / 解体 / 入水下沉
+import { updateKillcam } from './killcam.js?v=1615';
+import { hideAllPanels, showMenuBox, renderMapCards, renderSideCards, startMapLobby, blockedByAAGun, setMenuGm, refreshPracticePanel } from './lobby.js?v=1615';
+import { sideLabelOf, returnToLobby, setupPickUI, upsertRoster, resetPickCounts } from './pick.js?v=1615';
+import { netBroadcast, netSendState, netSendEventTo, wireNet, broadcastRoster, onPeerClose, onPeerState, onPeerEvent, requestRematch } from './netev.js?v=1615';
+import { beginMatch } from './sdp.js?v=1615';
+import { resetState, applyRematch, hasOpponent, lockPointer } from './match.js?v=1615';
+import { pushWorldSync } from './netev.js?v=1615';
+import { GAME_VERSION, MODE_SIZE, SPAWN_Z, AAGUN_HP, ROCKET_AVG_SPEED, ROCKET_BOOST_ACCEL, ROCKET_FUEL_T, ROCKET_IGNITE_T, ROCKET_V_MAX, ROCKET_GRAVITY, ROCKET_LIFE, ROCKET_PROX_R, ROCKET_BLAST_R, ROCKET_DMG, ROCKETS_PER_AAGUN, ROCKET_HIT_R, BOMB_HIT_R, WHIZ_R, WHIZ_R_ROCKET, MAX_MARKERS, BASE_DMG, SPEED_MIN, SPEED_MAX, SENS, TOUCH_SENS, WIN_ROUNDS, MAX_AIM, TURN_RATE, PITCH_RATE, SCOPE_SENS, MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX, SPLASH_R, SPLASH_DMG, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, PING_KICK_MS, PING_SAMPLES, AAGUN_DMG, FUSE_R, KILL_FEED_MAX, KILL_FEED_TTL, VOICE_RATE, VOICE_CHUNK, AAGUN_BODY_R, BULLET_DRAG_Q, BULLET_GRAVITY, ROCKET_DRAG_Q } from './config.js?v=1615';
 
 /* 版本标签 / 设备检测 / 渲染器 / 场景 / 相机 / 特效 / 音频 已移至 js/core.js（v3.4） */
 
@@ -71,7 +71,7 @@ let firing = false;   // 开火（aimYaw/aimPitch/zoom 已迁 state.js —— �
 function syncMagWeapon() {
   const k = magKeyNow();
   if (k === magLoaded) return;
-  playerMagSelect(k);   // 同枪管只改"下一夹装什么"；装填中会被拒；不同枪管立刻换仓
+  playerMagSelect(k);   // 同枪管只改"下一夹装什么"（换弹中切也排到下一夹）；不同枪管立刻换仓
 }
 
 function magGate(on) {
@@ -285,6 +285,10 @@ function updateCasingWinds() {
 const _gunDirTmp = new THREE.Vector3();  // v3.46：模式自定义机炮方向的临时向量
 const _sndRight = new THREE.Vector3(); // 相机右向量（声音左右定位）
 let whizT = 0;                         // "擦身而过"音效的全局节流（秒）
+const _sndVel = new THREE.Vector3();   // v3.62：听者（相机）速度，供真实多普勒用
+const _sndPrev = new THREE.Vector3();
+const _sndTmp = new THREE.Vector3();
+let _sndPrevOk = false;
 
 
 /* DOM 引用 / 提示层 / 比分圆点已移至 js/hud.js（v3.4） */
@@ -762,7 +766,7 @@ function tick() {
                      ② 装填中不能换弹种。旧版 AI 是 he / gun 两套独立弹仓，目标一飞远就切机炮，
                         等于把高爆的 5 秒换弹直接打断 —— 玩家按 1/2 却被锁死，仍然双标。 */
                   /* v3.38：与玩家共用 js/magazine.js 的同一套规则。
-                     b.magPick 就是玩家的 selectWeapon：同枪管只改"下一夹装什么"，装填中返回 false；
+                     b.magPick 就是玩家的 selectWeapon：同枪管只改"下一夹装什么"（换弹中切换排到下一夹）；
                      b.magGate / b.magSpend 就是玩家的 magGate / consumeMag。 */
                   if (!b.magPick(dist < 1000 ? 'he' : 'gun')) {
                     committed = true;                                   // 装填中不能改弹种
@@ -1199,17 +1203,18 @@ function tick() {
       // ★ v3.14：初速提到 880 后一帧能走 15~50m，原来的单点检测会"穿楼" → 改沿线段采样
       if (bulletHitWorld(b)) { effects.sparks(b.pos, 0xcfd6dd); b.active = false; b.mesh.visible = false; continue; }
 
-      // ---- 擦身而过（v3.14）：别人的弹道从机身附近掠过 → 撕裂声 + 多普勒 ----
-      // 只判一次（b._whiz），且要求"还在朝我接近"（掠过后再触发会晚一拍、听感错位）
+      // ---- 擦身而过（v3.14 / v3.62 强化）：别人的弹道从机身附近掠过 → 嗖嗖声 + 多普勒 ----
+      // 只判一次（b._whiz）；"是否还在接近"用**上一帧位置**判断 ——
+      // 子弹一帧飞 15m，若用 b.pos 判，恰好在这一帧越过最近点的近失弹会被判成"已远离"而漏响。
       if (b.src !== 'me' && !b._whiz && !spec.active && whizT <= 0) {
         const mp = meIsAAGun ? (myAAGun && myAAGun.group.position) : (myPlane && myPlane.group.position);
         if (mp) {
           const dBody = bulletPointDist(b, mp);
           if (dBody < WHIZ_R) {
-            const toward = (mp.x - b.pos.x) * b.vel.x + (mp.y - b.pos.y) * b.vel.y + (mp.z - b.pos.z) * b.vel.z;
+            const toward = (mp.x - b.prev.x) * b.vel.x + (mp.y - b.prev.y) * b.vel.y + (mp.z - b.prev.z) * b.vel.z;
             if (toward > 0) {
               b._whiz = 1;
-              whizT = 0.11;                                  // 全局节流：密集弹幕只留最近的一两发
+              whizT = 0.075;                                 // 全局节流：连发弹幕保留"嗖嗖"的连续感
               audio.whizz(b.pos, b.vel, false, dBody);
             }
           }
@@ -1278,7 +1283,7 @@ function tick() {
           const _exR = b.splashR || 0;
           const _ex = _exR > 0 ? splashDamageAt(ag, ag.aagun.group.position, _exR, b.dmg) : 0;
           const _fatal = ag.hp - (dmg + _ex) <= 0;
-          effects.sparks(b.pos, 0xffe08a); audio.hitConfirm(); effects.shake(0.2);
+          effects.sparks(b.pos, 0xffe08a); audio.hitConfirm();   // v3.62：删掉命中目标时的震屏
           if (_ex > 0) {
             /* 爆炸段以**车体中心**为爆心：b.pos 是这一帧弹道的末端（可能已飞过车 40m），
                拿它当圆心会把旁边的车全判成 0 伤害。 */
@@ -1769,7 +1774,16 @@ function tick() {
   updateCamera(dt);
   /* 声音（v3.14）：听者跟随相机；把"声波已经到达"的世界音效排出去。
      必须放在 updateCamera 之后 —— 这一帧相机的位置/朝向才是听者的准确位姿。 */
-  audio.setListener(camera.position, _sndRight.set(1, 0, 0).applyQuaternion(camera.quaternion));
+  /* v3.62：听者速度（相机帧间位移，低通平滑 + 限幅 260m/s 防传送/切镜头尖峰）→ 真实多普勒相对速度 */
+  if (!_sndPrevOk) { _sndPrev.copy(camera.position); _sndPrevOk = true; _sndVel.set(0, 0, 0); }
+  else {
+    const _iv = 1 / Math.max(0.001, Math.min(0.1, dt || 0.016));
+    _sndTmp.copy(camera.position).sub(_sndPrev).multiplyScalar(_iv);
+    _sndPrev.copy(camera.position);
+    if (_sndTmp.lengthSq() < 260 * 260) _sndVel.lerp(_sndTmp, 0.35);
+    else _sndVel.multiplyScalar(0.8);
+  }
+  audio.setListener(camera.position, _sndRight.set(1, 0, 0).applyQuaternion(camera.quaternion), _sndVel);
   audio.update();
   post.render(scene, camera);
 }

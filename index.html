@@ -96,7 +96,7 @@
   --pad:clamp(16px,3.2vw,48px);
 }
 
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;overflow-x:clip}
 html.js{scroll-behavior:smooth}
 body{
   font-family:var(--sans);color:var(--ink);background:var(--paper);
@@ -316,7 +316,7 @@ html.js .hero-title span{animation:blkIn .85s var(--spring) forwards;animation-d
 .marq span i{width:7px;height:7px;background:var(--orange);display:block;transform:rotate(45deg)}
 
 /* ============ 分区 ============ */
-.sec{position:relative;z-index:1;padding:clamp(56px,7vw,104px) 0 clamp(40px,5vw,72px)}
+.sec{position:relative;z-index:1;padding:clamp(56px,7vw,104px) 0 clamp(40px,5vw,72px);scroll-margin-top:66px}
 .sec::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:linear-gradient(180deg,rgba(252,253,255,.70),rgba(250,252,255,.84) 40%,rgba(252,253,255,.70))}
 .sec-head{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,300px);gap:clamp(14px,2vw,28px);
@@ -790,6 +790,99 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
 .wall-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}
 .wall-actions .btn{flex:1 1 auto}
 
+/* ============ 海报拆版印版（v3.62） ============ */
+.pbox-view{position:relative;background:#0B1B3F;box-shadow:0 24px 50px -30px rgba(11,27,63,.6);display:flex;align-items:center;justify-content:center;min-height:220px}
+.pbox-view img{display:block;width:100%;height:auto;max-height:74svh;object-fit:contain;background:#0B1B3F;box-shadow:none}
+.pbox-view img[hidden]{display:none}
+.pbox-view canvas{display:block;width:100%;height:auto;max-height:74svh;object-fit:contain;background:#F4F1E8}
+.pbox-view canvas[hidden],.pbox-plate-tag[hidden]{display:none}
+.pbox-plate-tag{position:absolute;left:10px;top:10px;z-index:2;padding:4px 9px;background:rgba(8,16,34,.74);color:#fff;
+  font-family:var(--mono);font-size:9px;letter-spacing:.14em;text-transform:uppercase;pointer-events:none}
+.plate-ui{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.plate-head{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font-family:var(--disp);font-size:9.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted)}
+.plate-toggle{appearance:none;border:0;cursor:pointer;padding:5px 10px;background:rgba(11,27,63,.07);
+  font-family:var(--sans);font-weight:600;font-size:11px;color:var(--navy);transition:background .2s,color .2s}
+.plate-toggle[aria-pressed="true"]{background:var(--orange);color:#fff}
+.plate-chips{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:10px}
+.plate-chip{appearance:none;border:0;cursor:pointer;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:3px;
+  background:rgba(255,255,255,.6);box-shadow:inset 0 0 0 1px var(--line-strong);
+  font-family:var(--sans);font-size:10px;font-weight:600;color:var(--ink-2);transition:background .2s,color .2s}
+.plate-chip i{display:block;width:13px;height:13px;border-radius:50%;background:var(--ink,#17233F)}
+.plate-chip[aria-pressed="true"]{background:var(--navy);color:#fff}
+.plate-chip[aria-pressed="true"] i{box-shadow:0 0 0 2px #fff,0 0 0 3px var(--orange)}
+.plate-tip{margin-top:8px;font-size:10.5px;line-height:1.6;color:var(--muted)}
+#pboxPlateDl{margin-top:10px;width:100%}
+#pboxPlateDl[hidden]{display:none}
+
+/* ============ 壁纸拆层底片（v3.62） ============ */
+.wall-layer-name{font-family:var(--mono);font-size:10px;color:var(--navy);letter-spacing:.08em}
+.wall-layers{display:flex;gap:6px;flex-wrap:wrap}
+.wall-layer{appearance:none;border:0;cursor:pointer;padding:6px 10px;background:rgba(255,255,255,.55);
+  box-shadow:inset 0 0 0 1px var(--line-strong);font-family:var(--sans);font-weight:600;font-size:11px;color:var(--ink-2);
+  transition:background .2s,color .2s}
+.wall-layer:hover{background:rgba(11,27,63,.07)}
+.wall-layer[aria-pressed="true"]{background:var(--navy);color:#fff}
+
+/* ============ 08 作战转盘（v3.62） ============ */
+#dial{--accent:var(--c3)}
+.dialbox{display:grid;grid-template-columns:minmax(0,1fr) 340px;
+  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);
+  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));overflow:hidden}
+.dial-stage{position:relative;aspect-ratio:1/.72;min-height:420px;border-right:1px solid var(--line);overflow:hidden;
+  background:radial-gradient(circle at 50% 48%,#f8fbff 0%,#e8f0fb 60%,#dce8f8 100%)}
+.dial-stage::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(rgba(11,27,63,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(11,27,63,.055) 1px,transparent 1px);
+  background-size:40px 40px;
+  -webkit-mask-image:radial-gradient(circle at 50% 50%,#000 0%,transparent 76%);
+  mask-image:radial-gradient(circle at 50% 50%,#000 0%,transparent 76%)}
+.dial-wrap{position:absolute;left:50%;top:50%;width:min(82%,560px);aspect-ratio:1/1;transform:translate(-50%,-50%);
+  touch-action:none;cursor:grab;outline:none;user-select:none;-webkit-user-select:none}
+.dial-wrap.drag{cursor:grabbing}
+.dial-bezel,.dial-rotor{position:absolute;inset:0}
+.dial-bezel svg,.dial-rotor svg{width:100%;height:100%;display:block;overflow:visible}
+.dial-rotor{will-change:transform;filter:drop-shadow(0 18px 26px rgba(11,27,63,.16))}
+.dial-plate{fill:rgba(255,255,255,.8);stroke:rgba(11,27,63,.22);stroke-width:2;transition:fill .25s,stroke .25s}
+.dial-edge{stroke:rgba(11,27,63,.24);stroke-width:2}
+.dial-no{font-family:var(--block);font-weight:900;font-size:46px;fill:var(--navy);letter-spacing:-.02em}
+.dial-name{font-family:var(--sans);font-weight:700;font-size:27px;fill:var(--navy-2);letter-spacing:.04em}
+.dial-code{font-family:var(--mono);font-size:17px;fill:var(--muted);letter-spacing:.14em}
+.dial-sector.on .dial-plate{fill:rgba(255,106,26,.16);stroke:var(--orange);stroke-width:3.2}
+.dial-sector.on .dial-no{fill:var(--orange)}
+.dial-sector.on .dial-edge{stroke:var(--orange)}
+.dial-hub{position:absolute;left:50%;top:50%;width:29%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;
+  background:rgba(255,255,255,.94);
+  box-shadow:0 0 0 1px rgba(11,27,63,.14),0 18px 34px -18px rgba(11,27,63,.55),inset 0 1px 0 #fff;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  transition:transform .35s var(--spring),box-shadow .25s}
+.dial-hub:hover{transform:translate(-50%,-50%) scale(1.035)}
+.dial-hub:active{transform:translate(-50%,-50%) scale(.98)}
+.dial-hub:focus-visible{outline:2px solid var(--orange);outline-offset:4px}
+.dial-hub-code{font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--orange)}
+.dial-hub-name{font-family:var(--block);font-weight:900;font-size:clamp(15px,1.7vw,22px);color:var(--navy);letter-spacing:-.02em;line-height:1}
+.dial-hub-deg{font-family:var(--mono);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dial-hint{position:absolute;left:14px;bottom:12px;z-index:3;pointer-events:none;padding:5px 10px;
+  background:rgba(255,255,255,.84);box-shadow:inset 0 0 0 1px rgba(11,27,63,.14);
+  font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--ink-2)}
+.dial-side{display:flex;flex-direction:column;min-width:0;padding:20px 20px 18px;gap:12px}
+.dial-side .dial-no{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--orange);font-variant-numeric:tabular-nums}
+.dial-side h3{font-family:var(--block);font-weight:900;font-size:30px;letter-spacing:-.03em;color:var(--navy);line-height:1}
+.dial-desc{font-size:12px;line-height:1.75;color:var(--ink-2)}
+.dial-tags{border-top:1px solid var(--line);margin-top:2px}
+.dial-tags div{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.dial-tags dt{font-family:var(--disp);font-weight:400;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.dial-tags dd{font-size:12px;font-weight:600;color:var(--navy);text-align:right}
+.dial-guide{list-style:none;display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.dial-guide li{position:relative;padding-left:14px;font-size:11px;line-height:1.6;color:var(--muted)}
+.dial-guide li::before{content:"";position:absolute;left:0;top:6px;width:6px;height:6px;background:var(--orange);transform:rotate(45deg)}
+.dial-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.dial-actions .btn{flex:1 1 auto}
+.dial-sound{appearance:none;border:0;background:none;cursor:pointer;padding:4px 0;text-align:left;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--muted);transition:color .2s}
+.dial-sound:hover{color:var(--navy)}
+
 /* ============ 响应式 ============ */
 @media (max-width:1180px){
   .nav-links{display:none}
@@ -821,6 +914,9 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   .poster-deck{height:clamp(380px,62vw,520px)}
   .poster-side{max-width:520px;margin-inline:auto;width:100%}
   .wallbox{grid-template-columns:1fr}
+  .dialbox{grid-template-columns:1fr}
+  .dial-stage{border-right:0;border-bottom:1px solid var(--line);aspect-ratio:1/1;min-height:0}
+  .dial-side{max-width:560px;margin-inline:auto;width:100%}
   .pbox-body{grid-template-columns:1fr}
   .pbox-side .pbox-actions{flex-direction:row;flex-wrap:wrap}
   .pbox-actions .btn{width:auto;flex:1 1 140px}
@@ -845,6 +941,9 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   .map-slider input[type="range"]{width:84px}
   .w3d-range input[type="range"]{width:110px}
   .pcard{width:clamp(190px,52vw,250px)}
+  .dial-hint{left:8px;bottom:8px;font-size:8px;padding:4px 7px}
+  .plate-chips{grid-template-columns:repeat(5,1fr);gap:4px}
+  .plate-chip{font-size:9px}
 }
 
 @media (prefers-reduced-motion:reduce){
@@ -935,6 +1034,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
     <a href="#guide" data-spy="guide">Manual<span class="cn">手册</span></a>
     <a href="#posters" data-spy="posters">Posters<span class="cn">海报</span></a>
     <a href="#wallpapers" data-spy="wallpapers">Wallpapers<span class="cn">壁纸</span></a>
+    <a href="#dial" data-spy="dial">Dial<span class="cn">转盘</span></a>
     <a href="#tech" data-spy="tech">Devlog<span class="cn">专栏</span></a>
   </nav>
   <a class="btn btn-sm js-enter" href="/play/" style="margin-left:auto">进入战场</a>
@@ -1444,10 +1544,14 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         </div>
         <div class="wall-themes" id="wallThemes" role="group" aria-label="壁纸主题"></div>
         <div class="wall-row">
+          <label>拆层底片 <span class="wall-layer-name" id="wallLayerName">全景</span></label>
+          <div class="wall-layers" id="wallLayers" role="group" aria-label="壁纸拆层"></div>
+        </div>
+        <div class="wall-row">
           <label for="wallSil">剪影强度 <output id="wallSilVal">0%</output></label>
           <input type="range" id="wallSil" min="0" max="100" value="0">
         </div>
-        <p class="wall-tip">移动鼠标查看景深视差：远山、机群、前景云层以不同速度位移。剪影拉满后天空压成高对比渐变，景物变为纯黑剪影。</p>
+        <p class="wall-tip">移动鼠标查看景深视差：远山、机群、前景云层以不同速度位移。拆层后只显示天幕 / 中景 / 主体 / 前景中的一层；剪影拉满后天空压成高对比渐变，景物变为纯黑剪影。</p>
         <div class="wall-actions">
           <button class="btn btn-sm" type="button" id="wallSave">保存壁纸 PNG</button>
           <button class="btn btn-sm btn-ghost" type="button" id="wallReset">复位视角</button>
@@ -1457,10 +1561,57 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   </div>
 </section>
 
-<section class="sec" id="tech">
+<section class="sec" id="dial">
   <div class="wrap">
     <div class="sec-head">
       <div class="sec-idx rv rv-left" style="--i:0">08</div>
+      <div>
+        <h2 class="rv rv-up" style="--i:1">转一下，决定今天怎么飞</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Sortie Dial · Spin the Bearing</div>
+      </div>
+      <p class="rv rv-right" style="--i:2">八格方位盘对应八套地图 × 载具 × 规则组合：拖拽、滚轮、方向键或直接点扇区，松手自动吸附。</p>
+    </div>
+    <div class="dialbox rv rv-up" style="--i:0" id="dialBox">
+      <div class="dial-stage">
+        <div class="dial-wrap" id="dialWrap" tabindex="0" role="group" aria-label="作战转盘：拖拽或方向键旋转，中心按钮随机转动">
+          <div class="dial-bezel" id="dialBezel"></div>
+          <div class="dial-rotor" id="dialRotor"></div>
+          <div class="dial-hub" id="dialHub" role="button" tabindex="0" aria-label="随机转动转盘">
+            <span class="dial-hub-code" id="dialHubCode">SD-01</span>
+            <span class="dial-hub-name" id="dialHubName">海岛制空</span>
+            <span class="dial-hub-deg" id="dialHubDeg">000°</span>
+          </div>
+        </div>
+        <div class="dial-hint">拖拽盘面 · 滚轮微调 · 方向键逐格 · 点中心随机转动</div>
+      </div>
+      <div class="dial-side">
+        <div class="dial-no" id="dialNo">01 / 08</div>
+        <h3 id="dialTitle">海岛制空</h3>
+        <p class="dial-desc" id="dialDesc">—</p>
+        <dl class="dial-tags">
+          <div><dt>Map</dt><dd id="dialMap">—</dd></div>
+          <div><dt>Vehicle</dt><dd id="dialVehicle">—</dd></div>
+          <div><dt>Rule</dt><dd id="dialRule">—</dd></div>
+        </dl>
+        <ul class="dial-guide">
+          <li>拖拽盘面或滚轮微调，松手后棘轮自动吸附到最近扇区</li>
+          <li>点任意扇区直接转到该格；方向键 ← → 逐格切换</li>
+          <li>点中心轮毂或「随机转一次」抽一套配置直接开一局</li>
+        </ul>
+        <div class="dial-actions">
+          <button class="btn btn-orange" type="button" id="dialSpinBtn">随机转一次</button>
+          <a class="btn js-enter" href="/play/">进入战场</a>
+        </div>
+        <button class="dial-sound" type="button" id="dialSoundBtn" aria-pressed="true">音效 开</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="tech">
+  <div class="wrap">
+    <div class="sec-head">
+      <div class="sec-idx rv rv-left" style="--i:0">09</div>
       <div>
         <h2 class="rv rv-up" style="--i:1">联机是怎么做出来的</h2>
         <div class="sec-en rv rv-up" style="--i:2">Devlog · Netcode Under the Hood</div>
@@ -1573,10 +1724,23 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
       </button>
     </div>
     <div class="pbox-body">
-      <img id="pboxImg" alt="海报大图">
+      <div class="pbox-view" id="pboxView">
+        <img id="pboxImg" alt="海报大图">
+        <canvas id="pboxPlateCanvas" hidden aria-label="海报印版"></canvas>
+        <span class="pbox-plate-tag" id="pboxPlateTag" hidden>CYAN · 青版</span>
+      </div>
       <div class="pbox-side">
         <h3 id="pboxName">—</h3>
         <p id="pboxSub">—</p>
+        <div class="plate-ui" id="plateUi">
+          <div class="plate-head">
+            <span>套色印版 · CMYK</span>
+            <button class="plate-toggle" type="button" id="pboxPlateToggle" aria-pressed="false">拆版</button>
+          </div>
+          <div class="plate-chips" id="pboxPlates" role="group" aria-label="印版选择"></div>
+          <p class="plate-tip">把海报按像素拆成青 / 品红 / 黄 / 墨四块网点印版，点印版切换查看，可单独下载。</p>
+          <button class="btn btn-sm btn-ghost" type="button" id="pboxPlateDl" hidden>下载当前印版 PNG</button>
+        </div>
         <div class="pbox-actions">
           <button class="btn btn-orange" type="button" id="pboxDownload">下载 PNG</button>
           <button class="btn btn-ghost" type="button" id="pboxPrev">上一张</button>
@@ -1591,6 +1755,6 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   <div class="curtain-in"><b>进入战场</b><i></i></div>
 </div>
 
-<script type="module" src="./js/landing.js?v=1489"></script>
+<script type="module" src="./js/landing.js?v=1490"></script>
 </body>
 </html>

@@ -7,22 +7,22 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1614';
+import { scene, camera, effects, audio } from '../../core.js?v=1615';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
   planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
-} from '../../state.js?v=1614';
+} from '../../state.js?v=1615';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1614';
-import { showPart, setReticleVisible } from '../../hud.js?v=1614';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1614';
-import { HeliDuelBot } from './ai.js?v=1614';
-import { partDamageHeli2 } from '../../damage.js?v=1614';   // 全游戏部位倍率表（v3.32.9 合表）
-import { RIGS } from './maps/oilrig.js?v=1614';
-import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1614';   // v3.44 练习编成零件
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1614';
+} from '../../combat.js?v=1615';
+import { showPart, setReticleVisible } from '../../hud.js?v=1615';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1615';
+import { HeliDuelBot } from './ai.js?v=1615';
+import { partDamageHeli2 } from '../../damage.js?v=1615';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1615';
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1615';   // v3.44 练习编成零件
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1615';
 
 // ── 本模式参数 ──
 export const DUEL = {
@@ -137,7 +137,7 @@ function fireMachineGun(f, ctx) {
   const dir = camAimValid ? _aim.clone().sub(mz).normalize() : mgDirection(f).clone();
   const shot = fireGun(f, 'me', { dir, muzzle: mz.clone(), muzzleScale: 0.05 });
   if (ctx.audio) ctx.audio.shoot();
-  effects.shake(0.028);
+  // v3.62：开火抖动统一由 fireGun(src='me') 负责（火箭/炸弹不抖）
   if (ctx.mode !== 'practice') {
     const fid = ctx.myFireSeq + 1;
     ctx.setMyFireSeq(fid);

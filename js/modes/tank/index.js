@@ -10,26 +10,26 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1614';
+import { scene, camera, effects, audio } from '../../core.js?v=1615';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1614';
+} from '../../state.js?v=1615';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1614';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1614';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1614';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1614';
-import { TankBot } from './ai.js?v=1614';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1614';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1614';   // 全游戏部位倍率表
+} from '../../combat.js?v=1615';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1615';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1615';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1615';
+import { TankBot } from './ai.js?v=1615';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1615';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1615';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1614';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1614';
-import { wreckNear, wreckCount } from '../../wreck.js?v=1614';   // v3.57：残骸系统已全局化
+} from './maps/farm.js?v=1615';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1615';
+import { wreckNear, wreckCount } from '../../wreck.js?v=1615';   // v3.57：残骸系统已全局化
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -434,7 +434,8 @@ function fireShell(ent, kind, ctx, src, team, owner) {
   effects.muzzle(_o, kind === 'ap' ? 2.4 : 1.8);
   /* v3.45：大弹壳。穿甲弹亮黄铜、燃烧弹（成型装药）铜红 —— 玩家余光就能分清自己打的是哪种弹。 */
   effects.casing(_o, _dir, kind === 'heat' ? 'tank_heat' : 'tank_ap', _bodyV);
-  effects.shake(kind === 'ap' ? 0.24 : 0.18);
+  /* v3.62：开炮小幅视角抖动（仅玩家自己开炮；只转镜头、不影响炮塔瞄准方向） */
+  if ((src || 'me') === 'me') effects.shake(kind === 'ap' ? 0.18 : 0.14);
   /* v3.28：炮声按音速传播 —— 自己的车立即响，别人的车按距离延迟（343 m/s）。
      炮口火光（effects.muzzle）仍是光速，只有声音会晚到。 */
   if ((src || 'me') === 'me') {
@@ -475,8 +476,7 @@ export function ammoBlast(posArr, shooterId, excludeId) {
   const c = _blastC.fromArray(posArr || [0, 0, 0]);
   effects.explosion(c, 4.4);
   effects.explosion(c, 2.4);
-  audio.explosionAt(c);
-  effects.shake(1.1);
+  audio.explosionAt(c);   // v3.62：震屏由 explosion → shakeAt 按冲击波延迟
   if (mode !== 'practice') sendEvt({ k: 'ammoBlow', p: [c.x, c.y, c.z] });
 
   const R = DUEL.blastR;
@@ -716,7 +716,7 @@ export function respawnReset(id) {
   const rid = id || myPeerId;
   clearTankFire(rid);
   const ent = rid === myPeerId ? meAAGun : (aaguns[rid] && aaguns[rid].ent);
-  if (ent) { ent.burning = 0; ent.heat = 0; ent.tankReload = 0; ent.tankLoaded = 'mg'; ent.tankNext = 'mg'; ent.__jy = 0; ent.__jp = 0; ent.burnAge = 0; }
+  if (ent) { ent.burning = 0; ent.heat = 0; ent.tankReload = 0; ent.tankLoaded = 'mg'; ent.tankNext = 'mg'; ent.tankReloadKind = 'mg'; ent.__jy = 0; ent.__jp = 0; ent.burnAge = 0; }
 }
 
 /* =====================================================================
@@ -920,10 +920,13 @@ export function fireGround(ent, weapon, ctx) {
   /* v3.35：1/2 号共用一根炮管 —— 按 1/2 只改"下一发装什么"（tankNext），
      炮膛里已经装好的那发（tankLoaded）照常打出去；装填计时也只有一套（tankReload）。
      旧版 AP/HEAT 各自计时，打完 AP 立刻切 HEAT 可以白嫖一发，很不真实。 */
-  /* v3.36：装填中不能改"下一发" —— 1/2 在换弹时被 switchAAGunWeapon 拦掉；
-     这里再把"开火时写 next"放到装填检查之后，双保险。 */
+  /* v3.62：换弹中按 1/2 不再被拦 —— 切换只改 tankNext（排到下一夹）；
+     正在装的这一夹在开火时锁进 tankReloadKind，装填完成前不受 1/2 影响。 */
   if (ent.tankReload > 0) { ctx.setFireT(0.12); return; }
-  ent.tankNext = weapon === 'rocket' ? 'rocket' : 'mg';
+  /* 开火瞬间玩家当前选中的弹种就是"下一夹"要装的（换弹途中改选过也算数） */
+  const nextSel = weapon === 'rocket' ? 'rocket' : 'mg';
+  ent.tankNext = nextSel;
+  ent.tankReloadKind = nextSel;
   const kind = ent.tankLoaded === 'rocket' ? 'heat' : 'ap';
   ent.tankReload = (kind === 'heat' ? TANK.heatReload : TANK.apReload) * heatK;
   fireShell(ent, kind, ctx);
@@ -942,6 +945,7 @@ export function botFireGround(ag, target, ent) {
   if (ent.tankReload > 0) return true;          // 共用装填：一发没装完不能打第二发
   /* 和玩家一样：这里选的是"下一发"，当前这发打的是炮膛里已经装好的 tankLoaded。 */
   ent.tankNext = (dist < 300 && Math.random() < 0.35) ? 'rocket' : 'mg';
+  ent.tankReloadKind = ent.tankNext;   // v3.62：本夹装填锁定
   const kind = ent.tankLoaded === 'rocket' ? 'heat' : 'ap';
   ent.tankReload = (kind === 'heat' ? TANK.heatReload : TANK.apReload) * (1 + TANK.heatReloadPenalty * (ent.heat || 0));
   fireShell(ent, kind, {}, 'bot', ag.team, ag.id);
@@ -1000,12 +1004,16 @@ export function tickTank(dt) {
   if (meAAGun) ents.push(meAAGun);
   for (const id in aaguns) if (aaguns[id].ent) ents.push(aaguns[id].ent);
   for (const ent of ents) {
-    /* v3.35：一根炮管一套装填 —— 共用 tankReload；装填完成才把"下一发"（tankNext）装上。
-       玩家按 1/2 只改 tankNext，炮膛里已装好的那发不受影响。 */
+    /* v3.35：一根炮管一套装填 —— 共用 tankReload；装填完成才把"下一发"装上。
+       v3.62：装填中按 1/2 只改 tankNext（玩家选中项）→ 排到下一夹；本夹按 tankReloadKind 装完。 */
     if (ent === meAAGun && ent.tankReload <= 0) ent.tankNext = aagunWeapon === 'rocket' ? 'rocket' : 'mg';
     if (ent.tankReload > 0) {
       ent.tankReload = Math.max(0, ent.tankReload - dt);
-      if (ent.tankReload <= 0) ent.tankLoaded = ent.tankNext || ent.tankLoaded;
+      if (ent.tankReload <= 0) {
+        const lk = ent.tankReloadKind || ent.tankNext || ent.tankLoaded;
+        ent.tankLoaded = lk;
+        ent.tankReloadKind = lk;
+      }
     }
     ent.burning = Math.max(0, (ent.burning || 0) - dt);
     /* v3.54：着火时长（从被点着那一刻算起）—— 决定镜头抖动的强度曲线，
@@ -1276,7 +1284,7 @@ function updateScopeUi() {
   if (stt) {
     stt.textContent = lk === 'rocket' ? '火控 · HEAT' : '火控 · APFSDS';
     const sel = aagunWeapon === 'rocket' ? 'rocket' : 'mg';
-    if (sel !== lk) stt.textContent += ' → ' + (sel === 'rocket' ? 'HEAT' : 'APFSDS');
+    if (sel !== lk) stt.textContent += ' → ' + (sel === 'rocket' ? 'HEAT' : 'APFSDS') + (left > 0.05 ? '（下夹）' : '');
   }
   const an = document.getElementById('tsAmmoName');
   if (an) an.textContent = lk === 'rocket' ? '燃烧弹' : '穿甲弹';
@@ -1375,8 +1383,7 @@ export function netEvent(d) {
       const c = new THREE.Vector3().fromArray(d.p || [0, 0, 0]);
       effects.explosion(c, 4.4);
       effects.explosion(c, 2.4);
-      audio.explosionAt(c);
-      effects.shake(0.9);
+      audio.explosionAt(c);   // v3.62：震屏由 explosion → shakeAt 按冲击波延迟
       break;
     }
     case 'tankFire': {
@@ -1420,9 +1427,9 @@ export function roundReset() {
   /* 清"失去动力"：新回合（含死斗重生）所有车必须能动 */
   for (const id in aaguns) {
     const e = aaguns[id].ent;
-    if (e) { e.tankReload = 0; e.tankLoaded = 'mg'; e.tankNext = 'mg'; e.heat = 0; e.burning = 0; e.__jy = 0; e.__jp = 0; e.immobilized = null; e.trackL = false; e.trackR = false; e.engOut = false; e.turretJammed = false; e.__lockYaw = undefined; }
+    if (e) { e.tankReload = 0; e.tankLoaded = 'mg'; e.tankNext = 'mg'; e.tankReloadKind = 'mg'; e.heat = 0; e.burning = 0; e.__jy = 0; e.__jp = 0; e.immobilized = null; e.trackL = false; e.trackR = false; e.engOut = false; e.turretJammed = false; e.__lockYaw = undefined; }
   }
-  if (meAAGun) { meAAGun.tankReload = 0; meAAGun.tankLoaded = 'mg'; meAAGun.tankNext = 'mg'; meAAGun.heat = 0; meAAGun.burning = 0; meAAGun.__jy = 0; meAAGun.__jp = 0; meAAGun.immobilized = null; meAAGun.trackL = false; meAAGun.trackR = false; meAAGun.engOut = false; meAAGun.turretJammed = false; meAAGun.__lockYaw = undefined; }
+  if (meAAGun) { meAAGun.tankReload = 0; meAAGun.tankLoaded = 'mg'; meAAGun.tankNext = 'mg'; meAAGun.tankReloadKind = 'mg'; meAAGun.heat = 0; meAAGun.burning = 0; meAAGun.__jy = 0; meAAGun.__jp = 0; meAAGun.immobilized = null; meAAGun.trackL = false; meAAGun.trackR = false; meAAGun.engOut = false; meAAGun.turretJammed = false; meAAGun.__lockYaw = undefined; }
   seenEvt = new Set();
   setScopeViewmodelVisible(false);
   updateScopeUi();

@@ -5,7 +5,7 @@
 // 这样拆分无需大规模改写引用，显著降低回归风险。
 
 /* ---------- 容器（直接改属性/增删键，无需求 setter） ---------- */
-import { makePeerId } from './net.js?v=1614';
+import { makePeerId } from './net.js?v=1615';
 
 // 本机玩家 ID（全生命周期不变，故用 const 导出）
 export const myPeerId = makePeerId();
@@ -68,6 +68,10 @@ export let magReload = 0;
    HUD 的武器名、开火伤害类型都读它，而不是读 planeWeapon/aagunWeapon。 */
 export let magLoaded = 'gun';
 export function setMagLoaded(v) { magLoaded = v; }
+/* v3.62：本次换弹锁定的弹种 —— 换弹中切武器只改 want，这一夹仍按 loadKind 装完，
+   切到的弹种排到下一个弹夹（与 js/magazine.js 的 loadKind 对应）。 */
+export let magLoadKind = 'gun';
+export function setMagLoadKind(v) { magLoadKind = v; }
 /* v3.24：多弹夹武器的分仓（直升机对决：机炮 100 / 双管霰弹 6）。
    只在切换武器时读写；换回合、重生时由 match/combat 调 clearMagSwap() 清空，保证新一局满夹。 */
 export let magSwap = Object.create(null);

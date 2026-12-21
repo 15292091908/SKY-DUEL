@@ -1,7 +1,7 @@
 // 纯 Web Audio API 合成音效：引擎、风声、机炮、命中、受击、爆炸、告警、回合音乐
 // v3.14：加入「声音传播」（按距离延迟，声速 343m/s）、多普勒音高、子弹/火箭擦身而过音效。
 // v3.14.4：改成**声波球**模型 —— 以声源为球心、以 343m/s 膨胀的球面，听者碰到球面才播。
-import { SPEED_OF_SOUND, SOUND_MAX_DIST, WHIZ_R, WHIZ_R_ROCKET } from './config.js?v=1614';
+import { SPEED_OF_SOUND, SOUND_MAX_DIST, WHIZ_R, WHIZ_R_ROCKET } from './config.js?v=1615';
 
 export class AudioEngine {
   constructor() {
@@ -13,6 +13,7 @@ export class AudioEngine {
     this.bubbles = [];
     this._lx = 0; this._ly = 0; this._lz = 0;
     this._rx = 1; this._ry = 0; this._rz = 0;
+    this._lvx = 0; this._lvy = 0; this._lvz = 0;   // 听者（相机/载具）速度：真实多普勒要算相对速度
     this._hasListener = false;
   }
 
@@ -61,10 +62,12 @@ export class AudioEngine {
   }
 
   /* ================= 听者（每帧由主循环写入相机位置与右向量） ================= */
-  setListener(pos, right) {
+  setListener(pos, right, vel) {
     if (!pos) return;
     this._lx = pos.x; this._ly = pos.y; this._lz = pos.z;
     if (right) { this._rx = right.x; this._ry = right.y; this._rz = right.z; }
+    if (vel) { this._lvx = vel.x; this._lvy = vel.y; this._lvz = vel.z; }
+    else { this._lvx = 0; this._lvy = 0; this._lvz = 0; }
     this._hasListener = true;
   }
   _distTo(p) {
@@ -81,13 +84,26 @@ export class AudioEngine {
   }
   // 距离衰减：越远越轻，但留一点底（不做硬截断，免得远处爆炸完全没声反而怪）
   _falloff(d) { return d === null ? 1 : Math.max(0.12, Math.min(1, 1 - (d / SOUND_MAX_DIST) * 0.9)); }
-  // 多普勒：用「此刻」听者相对弹丸速度的径向接近速度算音高（夹 ±18%）
+  /* 多普勒（v3.62 现实公式）：f' = f · (c − v_听者径向) / (c − v_声源径向)
+     · 声源径向速度 vs = 声源速度在「声源→听者」方向的投影（>0 接近，<0 远离）
+     · 听者径向速度 vl = 听者速度在同一方向的投影（>0 顺着声波方向远离声源）
+     · 亚音速/跨音速限制：接近分量最高按 0.82c 计（再快就是激波，不是多普勒），
+       结果夹在 0.30×~3.0× —— 普通载具 170 m/s 迎面 ≈ 1.98×、背向 ≈ 0.67×，与实测听感一致。 */
+  _doppler(vs, vl) {
+    const C = SPEED_OF_SOUND;
+    const s = Math.max(-C * 0.95, Math.min(C * 0.82, vs));
+    const l = Math.max(-C * 0.6, Math.min(C * 0.6, vl || 0));
+    const f = (C - l) / Math.max(C * 0.18, C - s);
+    return Math.max(0.30, Math.min(3.0, f));
+  }
   _pitchOf(b, d) {
     if (!b.vel) return 1;
     const dx = this._lx - b.x, dy = this._ly - b.y, dz = this._lz - b.z;
     const len = d || 1;
-    const toward = (b.vel.x * dx + b.vel.y * dy + b.vel.z * dz) / len;   // >0 = 朝我飞来
-    return 1 + 0.18 * Math.tanh(toward / 500);
+    const ux = dx / len, uy = dy / len, uz = dz / len;
+    const vs = b.vel.x * ux + b.vel.y * uy + b.vel.z * uz;   // >0 = 朝我飞来
+    const vl = this._lvx * ux + this._lvy * uy + this._lvz * uz;
+    return this._doppler(vs, vl);
   }
 
   /* ================= 声波球（v3.14.4） =================
@@ -287,35 +303,53 @@ export class AudioEngine {
     // 音量按"弹道离机身多近"算（第三人称相机在机身后十几米，用相机距离会把声音压没）
     const dBody = (typeof distToBody === 'number') ? distToBody : dCam;
     const r = big ? WHIZ_R_ROCKET : WHIZ_R;
-    const vol = Math.max(0.035, Math.min(0.42, (big ? 0.5 : 0.42) * (1 - dBody / r)));
+    /* v3.62：擦身音效整体抬高（旧版 0.42 上限被枪声压住，用户几乎听不到"嗖"） */
+    const vol = Math.max(0.06, Math.min(0.7, (big ? 0.72 : 0.62) * (1 - dBody / r) + 0.05));
     let pitch = 1;
     if (vel) {
       const dx = this._lx - pos.x, dy = this._ly - pos.y, dz = this._lz - pos.z;
       const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-      const toward = (vel.x * dx + vel.y * dy + vel.z * dz) / len;
-      pitch = 1 + (big ? 0.16 : 0.22) * Math.tanh(toward / 500);
+      /* 用径向速率绝对值：帧步进下触发点可能刚好越过最近点，符号会翻转；
+         擦身音高只关心"掠过的速度有多快"，始终按接近侧取高音再在合成器里一路下滑。 */
+      const toward = Math.abs((vel.x * dx + vel.y * dy + vel.z * dz) / len);
+      pitch = this._doppler(toward, 0);
     }
     this._spawn('whizz', pos, { vol, pitch, big: !!big });
   }
+  /* v3.62 重写「嗖」声：宽频气流撕裂（bandpass 噪声）+ 一条下滑的口哨音（正弦），
+     起音极快、尾音快速收窄 —— 迎面音高最高、掠过后一路掉下去（多普勒掠过曲线）。 */
   _whizzCore(vol, pitch, pan, big) {
     const t = this.ctx.currentTime;
     const nodes = [];
-    const dur = big ? 0.34 : 0.2;
-    const f0 = (big ? 1500 : 2700) * pitch;
-    const f1 = (big ? 360 : 780) * pitch;
+    const dur = big ? 0.46 : 0.26;
+    const f0 = (big ? 1350 : 2350) * pitch;
+    const f1 = Math.max(110, f0 * (big ? 0.20 : 0.24));
+    const out = this._out(pan, nodes);
+    // ① 气流噪声：bandpass 中心频率从高到低扫过
     const s = this.ctx.createBufferSource();
     s.buffer = this._nb; s.loop = true;
     const flt = this.ctx.createBiquadFilter();
-    flt.type = 'bandpass'; flt.Q.value = big ? 1.1 : 1.9;
-    flt.frequency.setValueAtTime(f0, t);
-    flt.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);   // 掠过 → 音高下滑
+    flt.type = 'bandpass'; flt.Q.value = big ? 1.2 : 2.2;
+    flt.frequency.setValueAtTime(f0 * 1.25, t);
+    flt.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.001, vol), t + 0.02);     // 快起音：像"撕"一下
+    g.gain.exponentialRampToValueAtTime(Math.max(0.001, vol), t + 0.018);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    const out = this._out(pan, nodes);
     s.connect(flt); flt.connect(g); g.connect(out);
     s.start(t); s.stop(t + dur + 0.03);
-    if (nodes.length) s.onended = () => this._release(nodes);
+    // ② 口哨音（正弦）：负责"嗖"的辨识度，音量略低于噪声层
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0 * 1.5, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(70, f1 * 0.85), t + dur);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(Math.max(0.001, vol * 0.5), t + 0.024);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(og); og.connect(out);
+    o.start(t); o.stop(t + dur + 0.03);
+    const rel = () => this._release(nodes);
+    if (nodes.length) { s.onended = rel; o.onended = rel; }
   }
 }

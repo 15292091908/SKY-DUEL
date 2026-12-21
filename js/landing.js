@@ -10,8 +10,9 @@
 
 import { mountViewer, currentStage } from './vehicle3d.js?v=5';
 import { WEAPONS, mountWeapon, setWeaponExplode, weaponParts, currentWeaponStage } from './landing-weapon3d.js?v=1';
-import { posterCount, posterMeta, posterPreviewURL, downloadPoster } from './landing-posters.js?v=1';
-import { mountWallpaper, saveWallpaper, wallpaperThemes } from './landing-wallpapers.js?v=1';
+import { posterCount, posterMeta, posterPreviewURL, downloadPoster, plateDefs, buildPosterPlates, downloadPlate } from './landing-posters.js?v=2';
+import { mountWallpaper, saveWallpaper, wallpaperThemes, wallpaperLayers } from './landing-wallpapers.js?v=2';
+import { mountDial } from './landing-dial.js?v=1';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const NS = 'http://www.w3.org/2000/svg';
@@ -695,6 +696,62 @@ function initPosters() {
   const cards = [];
   const order = Array.from({ length: N }, (_, i) => i);
   let flipping = false, built = false, viewIdx = 0;
+  /* v3.62 印刷拆版状态 */
+  const plateToggle = $('#pboxPlateToggle'), plateChipsEl = $('#pboxPlates'), plateDl = $('#pboxPlateDl');
+  const plateCanvas = $('#pboxPlateCanvas'), plateTag = $('#pboxPlateTag');
+  const PDEFS = plateDefs();
+  let plateOn = false, plateKey = 'c', plates = null, platesIdx = -1;
+  const ensurePlates = () => {
+    if (!plates || platesIdx !== viewIdx) { plates = buildPosterPlates(viewIdx); platesIdx = viewIdx; }
+    return plates;
+  };
+  const drawPlate = () => {
+    if (!plateCanvas) return;
+    let ps;
+    try { ps = ensurePlates(); } catch (e) { console.error('[landing] 拆版失败', e); return; }
+    const cv = ps[plateKey] || ps.all;
+    if (plateCanvas.width !== cv.width) plateCanvas.width = cv.width;
+    if (plateCanvas.height !== cv.height) plateCanvas.height = cv.height;
+    const g = plateCanvas.getContext('2d');
+    g.clearRect(0, 0, plateCanvas.width, plateCanvas.height);
+    g.drawImage(cv, 0, 0);
+    const def = PDEFS.find((p) => p.key === plateKey) || PDEFS[PDEFS.length - 1];
+    if (plateTag) { plateTag.hidden = false; plateTag.textContent = def.en + ' · ' + def.name; }
+    if (plateChipsEl) $$('.plate-chip', plateChipsEl).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.key === plateKey)));
+    if (plateDl) { plateDl.hidden = false; plateDl.textContent = '下载' + def.name + ' PNG'; }
+  };
+  const setPlateOn = (on) => {
+    plateOn = !!on;
+    if (plateToggle) { plateToggle.setAttribute('aria-pressed', String(plateOn)); plateToggle.textContent = plateOn ? '看原图' : '拆版'; }
+    if (boxImg) boxImg.hidden = plateOn;
+    if (plateCanvas) plateCanvas.hidden = !plateOn;
+    if (plateTag) plateTag.hidden = !plateOn;
+    if (plateDl) plateDl.hidden = !plateOn;
+    if (plateChipsEl) plateChipsEl.hidden = false;
+    if (plateOn) drawPlate();
+  };
+  if (plateChipsEl) {
+    PDEFS.forEach((p) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'plate-chip'; b.dataset.key = p.key;
+      b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = '<i style="--ink:' + (p.ink || 'linear-gradient(135deg,#1B8FD8 0 25%,#D83A78 0 50%,#F0BC2A 0 75%,#17233F 0)') + '"></i>' + p.name;
+      b.addEventListener('click', () => {
+        plateKey = p.key;
+        if (!plateOn) setPlateOn(true);
+        else drawPlate();
+      });
+      plateChipsEl.appendChild(b);
+    });
+  }
+  if (plateToggle) plateToggle.addEventListener('click', () => setPlateOn(!plateOn));
+  if (plateDl) plateDl.addEventListener('click', async () => {
+    const old = plateDl.textContent;
+    plateDl.disabled = true; plateDl.textContent = '正在导出…';
+    try { await downloadPlate(viewIdx, plateKey); plateDl.textContent = '已下载 PNG'; }
+    catch (e) { console.error(e); plateDl.textContent = '导出失败'; }
+    setTimeout(() => { plateDl.disabled = false; plateDl.textContent = old; }, 1400);
+  });
 
   const layout = () => {
     order.forEach((idx, d) => {
@@ -767,10 +824,12 @@ function initPosters() {
     if (boxEn) boxEn.textContent = m.en;
     if (boxName) boxName.textContent = m.title;
     if (boxSub) boxSub.textContent = m.sub;
+    if (plateOn) { plates = null; platesIdx = -1; drawPlate(); }
   };
   const openBox = (i) => {
     if (!box) return;
     viewIdx = ((i % N) + N) % N;
+    setPlateOn(false);
     fillBox();
     box.hidden = false;
     document.body.classList.add('noscroll');
@@ -834,13 +893,22 @@ function initWallpapers() {
   const stageEl = $('#wallStage');
   if (!sec || !canvas || !stageEl) return;
   const themes = wallpaperThemes();
+  const layers = wallpaperLayers();
   const themesEl = $('#wallThemes'), sil = $('#wallSil'), silVal = $('#wallSilVal');
+  const layersEl = $('#wallLayers'), layerNameEl = $('#wallLayerName');
   const nameEl = $('#wallName'), modeEl = $('#wallMode'), saveBtn = $('#wallSave'), resetBtn = $('#wallReset');
-  let stage = null, theme = 0, silV = 0, built = false;
+  let stage = null, theme = 0, silV = 0, layer = 0, built = false;
 
   const syncMode = () => {
-    if (modeEl) modeEl.textContent = silV > 0.85 ? '剪影' : (silV > 0.08 ? '混合' : '彩色');
+    if (modeEl) modeEl.textContent = layer > 0 ? '拆层 · ' + (layers[layer] || '') : (silV > 0.85 ? '剪影' : (silV > 0.08 ? '混合' : '彩色'));
     if (silVal) silVal.textContent = Math.round(silV * 100) + '%';
+    if (layerNameEl) layerNameEl.textContent = layers[layer] || '全景';
+  };
+  const setLayer = (n) => {
+    layer = clamp(n | 0, 0, layers.length - 1);
+    if (layersEl) $$('.wall-layer', layersEl).forEach((b, k) => b.setAttribute('aria-pressed', String(k === layer)));
+    syncMode();
+    if (stage) stage.setLayer(layer);
   };
   const build = () => {
     if (built) return;
@@ -858,6 +926,16 @@ function initWallpapers() {
           if (stage) stage.setTheme(i);
         });
         themesEl.appendChild(b);
+      });
+    }
+    if (layersEl) {
+      layers.forEach((name, k) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'wall-layer';
+        b.setAttribute('aria-pressed', String(k === 0));
+        b.textContent = name;
+        b.addEventListener('click', () => setLayer(k));
+        layersEl.appendChild(b);
       });
     }
     syncMode();
@@ -886,8 +964,9 @@ function initWallpapers() {
   });
   if (resetBtn) resetBtn.addEventListener('click', () => {
     if (sil) sil.value = '0';
-    silV = 0; syncMode();
-    if (stage) { stage.setSil(0); stage.resetParallax(); }
+    silV = 0;
+    setLayer(0);
+    if (stage) { stage.setSil(0); stage.setLayer(0); stage.resetParallax(); }
   });
   if (saveBtn) saveBtn.addEventListener('click', async () => {
     const old = saveBtn.textContent;
@@ -896,6 +975,13 @@ function initWallpapers() {
     catch (e) { console.error(e); saveBtn.textContent = '保存失败'; }
     setTimeout(() => { saveBtn.disabled = false; saveBtn.textContent = old; }, 1600);
   });
+}
+
+/* ------------------------------------------------------------------ 6e. 作战转盘（v3.62） */
+function initDial() {
+  const host = $('#dialBox');
+  if (!host) return;
+  try { mountDial(host); } catch (e) { console.error('[landing] 转盘初始化失败', e); }
 }
 
 /* ------------------------------------------------------------------ 7. 手册切换 */
@@ -939,6 +1025,7 @@ function boot() {
   initWeapons();
   initPosters();
   initWallpapers();
+  initDial();
   initGuide();
   initEnter();
 }

@@ -11,7 +11,7 @@
    ========================================================================== */
 
 import * as THREE from 'three';
-import { createWorld } from './world/index.js?v=1614';
+import { createWorld } from './world/index.js?v=1615';
 
 const MAP_IDS = ['island', 'city', 'base', 'oilrig', 'farm'];
 const LAYER_N = 4;
@@ -20,9 +20,9 @@ let mapsReady = null;
 function ensureMaps() {
   if (!mapsReady) {
     mapsReady = Promise.all([
-      import('./modes/air/maps.js?v=1614'),      // island / city（同时登记 base）
-      import('./modes/heli2/maps.js?v=1614'),    // oilrig
-      import('./modes/tank/maps.js?v=1614'),     // farm
+      import('./modes/air/maps.js?v=1615'),      // island / city（同时登记 base）
+      import('./modes/heli2/maps.js?v=1615'),    // oilrig
+      import('./modes/tank/maps.js?v=1615'),     // farm
     ]).catch((e) => { mapsReady = null; throw e; });
   }
   return mapsReady;

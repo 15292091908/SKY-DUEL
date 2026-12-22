@@ -732,7 +732,9 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   transform-origin:50% 62%;transition:transform .62s var(--ease),opacity .45s var(--ease);will-change:transform}
 .pcard img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
 .pcard.noanim{transition:none!important}
-.pcard.out{transform:translate(-50%,-50%) translateX(64%) rotate(15deg) rotateY(-62deg) scale(.92)!important;opacity:0!important}
+.pcard.dragging{transition:none!important;cursor:grabbing}
+.pcard.out-l{transform:translate(-50%,-50%) translateX(-86%) rotate(-14deg) rotateY(58deg) scale(.9)!important;opacity:0!important}
+.pcard.out-r{transform:translate(-50%,-50%) translateX(86%) rotate(14deg) rotateY(-58deg) scale(.9)!important;opacity:0!important}
 .pcard.single{transition:transform .45s var(--ease),opacity .45s var(--ease)}
 .poster-side{padding:18px;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(1.6);backdrop-filter:blur(20px) saturate(1.6);
   box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
@@ -741,7 +743,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
 .poster-side h3{margin-top:8px;font-family:var(--block);font-weight:900;font-size:24px;letter-spacing:-.03em;color:var(--navy);line-height:1.05}
 .poster-side p{margin-top:8px;font-size:12px;line-height:1.7;color:var(--ink-2)}
 .poster-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-.poster-actions .btn{flex:1 1 calc(50% - 4px)}
+.poster-actions .btn{flex:1 1 calc(33.333% - 6px)}
 .poster-tip{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;line-height:1.65;color:var(--muted)}
 .pbox{position:fixed;inset:0;z-index:92;display:grid;place-items:center;padding:clamp(10px,2vw,28px)}
 .pbox[hidden]{display:none}
@@ -824,65 +826,6 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
 .wall-layer:hover{background:rgba(11,27,63,.07)}
 .wall-layer[aria-pressed="true"]{background:var(--navy);color:#fff}
 
-/* ============ 08 作战转盘（v3.62） ============ */
-#dial{--accent:var(--c3)}
-.dialbox{display:grid;grid-template-columns:minmax(0,1fr) 340px;
-  background:var(--glass);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);
-  box-shadow:inset 0 0 0 1px var(--glass-b),var(--sh);
-  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px));overflow:hidden}
-.dial-stage{position:relative;aspect-ratio:1/.72;min-height:420px;border-right:1px solid var(--line);overflow:hidden;
-  background:radial-gradient(circle at 50% 48%,#f8fbff 0%,#e8f0fb 60%,#dce8f8 100%)}
-.dial-stage::before{content:"";position:absolute;inset:0;pointer-events:none;
-  background-image:linear-gradient(rgba(11,27,63,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(11,27,63,.055) 1px,transparent 1px);
-  background-size:40px 40px;
-  -webkit-mask-image:radial-gradient(circle at 50% 50%,#000 0%,transparent 76%);
-  mask-image:radial-gradient(circle at 50% 50%,#000 0%,transparent 76%)}
-.dial-wrap{position:absolute;left:50%;top:50%;width:min(82%,560px);aspect-ratio:1/1;transform:translate(-50%,-50%);
-  touch-action:none;cursor:grab;outline:none;user-select:none;-webkit-user-select:none}
-.dial-wrap.drag{cursor:grabbing}
-.dial-bezel,.dial-rotor{position:absolute;inset:0}
-.dial-bezel svg,.dial-rotor svg{width:100%;height:100%;display:block;overflow:visible}
-.dial-rotor{will-change:transform;filter:drop-shadow(0 18px 26px rgba(11,27,63,.16))}
-.dial-plate{fill:rgba(255,255,255,.8);stroke:rgba(11,27,63,.22);stroke-width:2;transition:fill .25s,stroke .25s}
-.dial-edge{stroke:rgba(11,27,63,.24);stroke-width:2}
-.dial-no{font-family:var(--block);font-weight:900;font-size:46px;fill:var(--navy);letter-spacing:-.02em}
-.dial-name{font-family:var(--sans);font-weight:700;font-size:27px;fill:var(--navy-2);letter-spacing:.04em}
-.dial-code{font-family:var(--mono);font-size:17px;fill:var(--muted);letter-spacing:.14em}
-.dial-sector.on .dial-plate{fill:rgba(255,106,26,.16);stroke:var(--orange);stroke-width:3.2}
-.dial-sector.on .dial-no{fill:var(--orange)}
-.dial-sector.on .dial-edge{stroke:var(--orange)}
-.dial-hub{position:absolute;left:50%;top:50%;width:29%;aspect-ratio:1/1;transform:translate(-50%,-50%);border-radius:50%;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;
-  background:rgba(255,255,255,.94);
-  box-shadow:0 0 0 1px rgba(11,27,63,.14),0 18px 34px -18px rgba(11,27,63,.55),inset 0 1px 0 #fff;
-  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
-  transition:transform .35s var(--spring),box-shadow .25s}
-.dial-hub:hover{transform:translate(-50%,-50%) scale(1.035)}
-.dial-hub:active{transform:translate(-50%,-50%) scale(.98)}
-.dial-hub:focus-visible{outline:2px solid var(--orange);outline-offset:4px}
-.dial-hub-code{font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--orange)}
-.dial-hub-name{font-family:var(--block);font-weight:900;font-size:clamp(15px,1.7vw,22px);color:var(--navy);letter-spacing:-.02em;line-height:1}
-.dial-hub-deg{font-family:var(--mono);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
-.dial-hint{position:absolute;left:14px;bottom:12px;z-index:3;pointer-events:none;padding:5px 10px;
-  background:rgba(255,255,255,.84);box-shadow:inset 0 0 0 1px rgba(11,27,63,.14);
-  font-family:var(--mono);font-size:9px;letter-spacing:.1em;color:var(--ink-2)}
-.dial-side{display:flex;flex-direction:column;min-width:0;padding:20px 20px 18px;gap:12px}
-.dial-side .dial-no{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--orange);font-variant-numeric:tabular-nums}
-.dial-side h3{font-family:var(--block);font-weight:900;font-size:30px;letter-spacing:-.03em;color:var(--navy);line-height:1}
-.dial-desc{font-size:12px;line-height:1.75;color:var(--ink-2)}
-.dial-tags{border-top:1px solid var(--line);margin-top:2px}
-.dial-tags div{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
-.dial-tags dt{font-family:var(--disp);font-weight:400;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
-.dial-tags dd{font-size:12px;font-weight:600;color:var(--navy);text-align:right}
-.dial-guide{list-style:none;display:flex;flex-direction:column;gap:6px;margin-top:2px}
-.dial-guide li{position:relative;padding-left:14px;font-size:11px;line-height:1.6;color:var(--muted)}
-.dial-guide li::before{content:"";position:absolute;left:0;top:6px;width:6px;height:6px;background:var(--orange);transform:rotate(45deg)}
-.dial-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
-.dial-actions .btn{flex:1 1 auto}
-.dial-sound{appearance:none;border:0;background:none;cursor:pointer;padding:4px 0;text-align:left;
-  font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--muted);transition:color .2s}
-.dial-sound:hover{color:var(--navy)}
-
 /* ============ 响应式 ============ */
 @media (max-width:1180px){
   .nav-links{display:none}
@@ -914,9 +857,6 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   .poster-deck{height:clamp(380px,62vw,520px)}
   .poster-side{max-width:520px;margin-inline:auto;width:100%}
   .wallbox{grid-template-columns:1fr}
-  .dialbox{grid-template-columns:1fr}
-  .dial-stage{border-right:0;border-bottom:1px solid var(--line);aspect-ratio:1/1;min-height:0}
-  .dial-side{max-width:560px;margin-inline:auto;width:100%}
   .pbox-body{grid-template-columns:1fr}
   .pbox-side .pbox-actions{flex-direction:row;flex-wrap:wrap}
   .pbox-actions .btn{width:auto;flex:1 1 140px}
@@ -941,7 +881,6 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   .map-slider input[type="range"]{width:84px}
   .w3d-range input[type="range"]{width:110px}
   .pcard{width:clamp(190px,52vw,250px)}
-  .dial-hint{left:8px;bottom:8px;font-size:8px;padding:4px 7px}
   .plate-chips{grid-template-columns:repeat(5,1fr);gap:4px}
   .plate-chip{font-size:9px}
 }
@@ -1034,7 +973,6 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
     <a href="#guide" data-spy="guide">Manual<span class="cn">手册</span></a>
     <a href="#posters" data-spy="posters">Posters<span class="cn">海报</span></a>
     <a href="#wallpapers" data-spy="wallpapers">Wallpapers<span class="cn">壁纸</span></a>
-    <a href="#dial" data-spy="dial">Dial<span class="cn">转盘</span></a>
     <a href="#tech" data-spy="tech">Devlog<span class="cn">专栏</span></a>
   </nav>
   <a class="btn btn-sm js-enter" href="/play/" style="margin-left:auto">进入战场</a>
@@ -1232,7 +1170,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <h2 class="rv rv-up" style="--i:1">五张战场，没有一张是平的</h2>
         <div class="sec-en rv rv-up" style="--i:2">Battlefields · Terrain Is Your Cover</div>
       </div>
-      <p class="rv rv-left" style="--i:2">建筑是实心碰撞体，山挡弹道，木屋塌成瓦砾。</p>
+      <p class="rv rv-left" style="--i:2">白模、线稿、斜切剖面（黄色剖切面 + 等高线总图）、五层地层拆解，全部由真实地图几何实时生成。</p>
     </div>
 
     <div class="mapbox rv rv-up" style="--i:0">
@@ -1246,8 +1184,9 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
             <button type="button" data-view="section" aria-pressed="false">剖面</button>
             <button type="button" data-view="layers" aria-pressed="false">分层</button>
           </div>
-          <label class="map-slider" id="mapCutRow" hidden>剖切高度<input type="range" id="mapCut" min="0" max="100" value="42"><output id="mapCutVal">—</output></label>
-          <label class="map-slider" id="mapGapRow" hidden>层间距<input type="range" id="mapGap" min="0" max="100" value="50"><output id="mapGapVal">50%</output></label>
+          <label class="map-slider" id="mapCutRow" hidden>剖切位置<input type="range" id="mapCut" min="0" max="100" value="50"><output id="mapCutVal">—</output></label>
+          <label class="map-slider" id="mapAngleRow" hidden>剖切角度<input type="range" id="mapAngle" min="0" max="180" value="0"><output id="mapAngleVal">—</output></label>
+          <label class="map-slider" id="mapGapRow" hidden>层间距<input type="range" id="mapGap" min="0" max="100" value="55"><output id="mapGapVal">55%</output></label>
         </div>
         <div class="map-badge" id="mapBadge">拖拽旋转 · 滚轮缩放</div>
         <div class="map-load" id="mapLoad">正在构建战场…</div>
@@ -1511,12 +1450,11 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <h3 id="posterTitle">—</h3>
         <p id="posterSub">—</p>
         <div class="poster-actions">
-          <button class="btn btn-sm btn-ghost" type="button" id="posterPrev">上一张</button>
           <button class="btn btn-sm" type="button" id="posterNext">下一张</button>
           <button class="btn btn-sm btn-ghost" type="button" id="posterZoom">放大观看</button>
           <button class="btn btn-sm btn-orange" type="button" id="posterDownload">下载 PNG</button>
         </div>
-        <p class="poster-tip">直接点击最上面的海报也能放大；在卡组上左右拖动即可翻页。</p>
+        <p class="poster-tip">点「下一张」，或在卡组上向左 / 向右拖动：最上面那张朝对应方向翻出，压回卡组最底下。点击最上面的海报可放大观看。</p>
       </div>
     </div>
   </div>
@@ -1561,57 +1499,10 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   </div>
 </section>
 
-<section class="sec" id="dial">
-  <div class="wrap">
-    <div class="sec-head">
-      <div class="sec-idx rv rv-left" style="--i:0">08</div>
-      <div>
-        <h2 class="rv rv-up" style="--i:1">转一下，决定今天怎么飞</h2>
-        <div class="sec-en rv rv-up" style="--i:2">Sortie Dial · Spin the Bearing</div>
-      </div>
-      <p class="rv rv-right" style="--i:2">八格方位盘对应八套地图 × 载具 × 规则组合：拖拽、滚轮、方向键或直接点扇区，松手自动吸附。</p>
-    </div>
-    <div class="dialbox rv rv-up" style="--i:0" id="dialBox">
-      <div class="dial-stage">
-        <div class="dial-wrap" id="dialWrap" tabindex="0" role="group" aria-label="作战转盘：拖拽或方向键旋转，中心按钮随机转动">
-          <div class="dial-bezel" id="dialBezel"></div>
-          <div class="dial-rotor" id="dialRotor"></div>
-          <div class="dial-hub" id="dialHub" role="button" tabindex="0" aria-label="随机转动转盘">
-            <span class="dial-hub-code" id="dialHubCode">SD-01</span>
-            <span class="dial-hub-name" id="dialHubName">海岛制空</span>
-            <span class="dial-hub-deg" id="dialHubDeg">000°</span>
-          </div>
-        </div>
-        <div class="dial-hint">拖拽盘面 · 滚轮微调 · 方向键逐格 · 点中心随机转动</div>
-      </div>
-      <div class="dial-side">
-        <div class="dial-no" id="dialNo">01 / 08</div>
-        <h3 id="dialTitle">海岛制空</h3>
-        <p class="dial-desc" id="dialDesc">—</p>
-        <dl class="dial-tags">
-          <div><dt>Map</dt><dd id="dialMap">—</dd></div>
-          <div><dt>Vehicle</dt><dd id="dialVehicle">—</dd></div>
-          <div><dt>Rule</dt><dd id="dialRule">—</dd></div>
-        </dl>
-        <ul class="dial-guide">
-          <li>拖拽盘面或滚轮微调，松手后棘轮自动吸附到最近扇区</li>
-          <li>点任意扇区直接转到该格；方向键 ← → 逐格切换</li>
-          <li>点中心轮毂或「随机转一次」抽一套配置直接开一局</li>
-        </ul>
-        <div class="dial-actions">
-          <button class="btn btn-orange" type="button" id="dialSpinBtn">随机转一次</button>
-          <a class="btn js-enter" href="/play/">进入战场</a>
-        </div>
-        <button class="dial-sound" type="button" id="dialSoundBtn" aria-pressed="true">音效 开</button>
-      </div>
-    </div>
-  </div>
-</section>
-
 <section class="sec" id="tech">
   <div class="wrap">
     <div class="sec-head">
-      <div class="sec-idx rv rv-left" style="--i:0">09</div>
+      <div class="sec-idx rv rv-left" style="--i:0">08</div>
       <div>
         <h2 class="rv rv-up" style="--i:1">联机是怎么做出来的</h2>
         <div class="sec-en rv rv-up" style="--i:2">Devlog · Netcode Under the Hood</div>
@@ -1755,6 +1646,6 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
   <div class="curtain-in"><b>进入战场</b><i></i></div>
 </div>
 
-<script type="module" src="./js/landing.js?v=1490"></script>
+<script type="module" src="./js/landing.js?v=1491"></script>
 </body>
 </html>

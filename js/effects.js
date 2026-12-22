@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { SPEED_OF_SOUND, SHOCK_MAX_DIST } from './config.js?v=1615';
+import { SPEED_OF_SOUND, SHOCK_MAX_DIST } from './config.js?v=1616';
 
-/* 镜头震屏参数（v3.32.8）：shakeAmp = 1 时最大偏角（度）。
-   0.9° 在 16:9 / 900px 高、FOV70 下约 11px，比旧版的 30px 小一个档，但爆炸仍明显有感。 */
-const SHAKE_DEG = 0.9;
+/* 镜头震屏参数：shakeAmp = 1 时最大偏角（度）。
+   v3.63：用户反馈「开枪和爆炸的视角抖动太小了，感受不到」—— 0.9° 上限太保守（≈11px），
+   调到 2.6°（≈32px）；同时把开火 / 爆炸的注入幅度同步加大（见 combat.js / tank / explosion）。 */
+const SHAKE_DEG = 2.6;
 const _shE = new THREE.Euler(0, 0, 0, 'YXZ');
 const _shQ = new THREE.Quaternion();
 
@@ -83,7 +84,7 @@ export class Effects {
 
   /* 震屏强度（v3.32.8）：a 是"这一次事件有多猛"，累加后统一交给 applyShake。
      上限从 1.4 收到 1.0、增益 0.75 —— 用户反馈整体抖动太大。 */
-  shake(a) { this.shakeAmp = Math.min(1.0, this.shakeAmp + a * 0.75); }
+  shake(a) { this.shakeAmp = Math.min(1.6, this.shakeAmp + a * 0.75); }
 
   /* v3.62：爆炸震屏按冲击波传播延迟（不再"不管多远爆炸瞬间都抖"）。
      现实参考：空气中冲击波/声波传播速度约 343 m/s（15℃）—— 100m 外约 0.29s 后才晃到，
@@ -395,7 +396,8 @@ export class Effects {
     this.flashLight.intensity = 12;
     /* v3.62：震屏不再立即触发 —— 交给冲击波队列，按距离/声速延迟到达并按距离衰减。
        基础幅度随爆炸规模 scale 增长（0.45 小爆 ≈0.39，2.4 火箭 ≈1.02，4.4 殉爆 ≈1.66）。 */
-    this.shakeAt(pos, Math.min(1.8, 0.25 + 0.32 * scale));
+    /* v3.63：基础幅度抬高（贴脸火箭 ≈1.8 → 约 3.5° 偏角；小爆炸 ≈0.75 → 约 1.5°） */
+    this.shakeAt(pos, Math.min(2.8, 0.55 + 0.55 * scale));
   }
 
   /* ================= 水花（v3.57） =================

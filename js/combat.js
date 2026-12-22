@@ -1,7 +1,7 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1615';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1616';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,8 +9,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1615';
-import { playerMagSelect, magReset } from './magazine.js?v=1615';
+} from './state.js?v=1616';
+import { playerMagSelect, magReset } from './magazine.js?v=1616';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,19 +18,19 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX, MATCH_END_HOLD_MS, DM_DRAW_WINDOW_MS,
-} from './config.js?v=1615';
-import { effects, audio, scene } from './core.js?v=1615';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1615';
-import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1615';
-import { forwardOf } from './plane.js?v=1615';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1615';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1615';
-import { showKillcam, clearKillcam } from './killcam.js?v=1615';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1615';
-import { nextRound } from './match.js?v=1615';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1615';
+} from './config.js?v=1616';
+import { effects, audio, scene } from './core.js?v=1616';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1616';
+import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1616';
+import { forwardOf } from './plane.js?v=1616';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1616';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1616';
+import { showKillcam, clearKillcam } from './killcam.js?v=1616';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1616';
+import { nextRound } from './match.js?v=1616';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1616';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1615';
+import { deathPos, setFiring } from './loop.js?v=1616';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -289,8 +289,9 @@ export function fireGun(fighter, src, opts) {
      载具速度一起传进去，弹壳才会被气流带出弧线。 */
   b.casing = he ? 1 : 0;
   effects.casing(_gunPos, _fireDir, he ? 'he' : 'mg', b.iv);
-  /* v3.62：开火小幅视角抖动（只转镜头、不改弹道/瞄准；火箭与航空炸弹不走这里，不抖） */
-  if (src === 'me') effects.shake(0.022);
+  /* v3.62：开火小幅视角抖动（只转镜头、不改弹道/瞄准；火箭与航空炸弹不走这里，不抖）
+     v3.63：0.022 注入后 shakeAmp 只有 0.016（≈0.04°）根本看不见 → 提到 0.075（连发累积约 1°） */
+  if (src === 'me') effects.shake(0.075);
   return { origin: _gunPos.clone(), dir: _fireDir.clone(), bullet: b, he };
 }
 // 机载火箭（v3.2 空战模式飞机 2 号武器）：机制/参数与防空车火箭完全相同，从机翼挂架发射
@@ -696,7 +697,7 @@ export function fireGunAAGun(ag, src) {
   effects.muzzle(_agMuzzle);
   /* v3.45：防空车与飞机共用同一种机枪弹壳 */
   if (b) effects.casing(_agMuzzle, _agDir, 'mg', _agCarrier);
-  if (src === 'me') effects.shake(0.022);   // v3.62：开火小幅视角抖动（不影响弹道）
+  if (src === 'me') effects.shake(0.075);   // v3.62 开火抖动 / v3.63 加大到可感知（不影响弹道）
   return { origin: _agMuzzle.clone(), dir: _agDir.clone(), bullet: b };
 }
 

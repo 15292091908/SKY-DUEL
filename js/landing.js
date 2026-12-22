@@ -12,7 +12,7 @@ import { mountViewer, currentStage } from './vehicle3d.js?v=5';
 import { WEAPONS, mountWeapon, setWeaponExplode, weaponParts, currentWeaponStage } from './landing-weapon3d.js?v=1';
 import { posterCount, posterMeta, posterPreviewURL, downloadPoster, plateDefs, buildPosterPlates, downloadPlate } from './landing-posters.js?v=2';
 import { mountWallpaper, saveWallpaper, wallpaperThemes, wallpaperLayers } from './landing-wallpapers.js?v=2';
-import { mountDial } from './landing-dial.js?v=1';
+import { installLandingSfx } from './landing-sfx.js?v=1';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const NS = 'http://www.w3.org/2000/svg';
@@ -520,9 +520,9 @@ function initPager() {
 
   const loadEl = $('#mapLoad');
   const seg = $('#mapViewSeg');
-  const cutRow = $('#mapCutRow'), gapRow = $('#mapGapRow');
-  const cut = $('#mapCut'), gap = $('#mapGap');
-  const cutVal = $('#mapCutVal'), gapVal = $('#mapGapVal');
+  const cutRow = $('#mapCutRow'), gapRow = $('#mapGapRow'), angleRow = $('#mapAngleRow');
+  const cut = $('#mapCut'), gap = $('#mapGap'), angle = $('#mapAngle');
+  const cutVal = $('#mapCutVal'), gapVal = $('#mapGapVal'), angleVal = $('#mapAngleVal');
   const badge = $('#mapBadge');
 
   const setLoad = (on, text) => {
@@ -533,9 +533,18 @@ function initPager() {
   const syncUi = (view, st) => {
     if (seg) $$('button', seg).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === view)));
     if (cutRow) cutRow.hidden = view !== 'section';
+    if (angleRow) angleRow.hidden = view !== 'section';
     if (gapRow) gapRow.hidden = view !== 'layers';
-    if (view === 'section' && st && cutVal) cutVal.textContent = Math.round(st.yMin + (st.maxY - st.yMin) * st.cut) + ' m';
-    if (view === 'layers' && st && gapVal) gapVal.textContent = Math.round(st.gap * 100) + '%';
+    if (view === 'section' && st) {
+      if (cut && document.activeElement !== cut) cut.value = String(Math.round(st.cut * 100));
+      if (angle && document.activeElement !== angle) angle.value = String(Math.round(st.angleDeg || 0));
+      if (cutVal) cutVal.textContent = (st.cutS >= 0 ? '+' : '') + Math.round(st.cutS) + ' m';
+      if (angleVal) angleVal.textContent = Math.round(st.angleDeg || 0) + '°';
+    }
+    if (view === 'layers' && st) {
+      if (gap && document.activeElement !== gap) gap.value = String(Math.round(st.gap * 100));
+      if (gapVal) gapVal.textContent = Math.round(st.gap * 100) + '%';
+    }
     if (badge) badge.textContent = '拖拽旋转 · 滚轮缩放 · ' + (MAP_VIEW_NAME[view] || '实景');
   };
 
@@ -543,7 +552,7 @@ function initPager() {
   const ensure = () => {
     if (stage || loadingWanted) return;
     loadingWanted = true;
-    import('./landing-map3d.js?v=1').then((M) => {
+    import('./landing-map3d.js?v=2').then((M) => {
       if (stage) return;
       stage = M.createMapStage($('#map3d'), {
         onLoading: (on) => setLoad(on),
@@ -579,6 +588,7 @@ function initPager() {
     });
   }
   if (cut) cut.addEventListener('input', () => { if (stage) stage.setCut((Number(cut.value) || 0) / 100); });
+  if (angle) angle.addEventListener('input', () => { if (stage) stage.setAngle(Number(angle.value) || 0); });
   if (gap) gap.addEventListener('input', () => { if (stage) stage.setGap((Number(gap.value) || 0) / 100); });
 
   const render = (rows) => {
@@ -796,25 +806,23 @@ function initPosters() {
     layout();
   };
 
-  const flipNext = () => {
+  /* v3.63：卡组只向"后"翻 —— 向左拖 → 顶张向左翻出；向右拖 → 顶张向右翻出；
+     两个方向都是把顶张插回最底下（没有"上一张/卡片回来"机制）。dir: -1 左, +1 右 */
+  const flipCard = (dir) => {
     if (flipping || !built) return;
     flipping = true;
     const idx = order[0], el = cards[idx];
-    el.classList.add('out');
+    el.classList.remove('dragging');
+    el.classList.add(dir < 0 ? 'out-l' : 'out-r');
     setTimeout(() => {
       order.push(order.shift());
       el.classList.add('noanim');
-      el.classList.remove('out');
+      el.classList.remove('out-l', 'out-r');
       layout();
       void el.offsetWidth;
       el.classList.remove('noanim');
       flipping = false;
     }, 430);
-  };
-  const flipPrev = () => {
-    if (flipping || !built) return;
-    order.unshift(order.pop());
-    layout();
   };
 
   const fillBox = () => {
@@ -842,9 +850,8 @@ function initPosters() {
     setTimeout(() => { if (!box.classList.contains('open')) box.hidden = true; }, 320);
   };
 
-  const nextBtn = $('#posterNext'), prevBtn = $('#posterPrev'), zoomBtn = $('#posterZoom'), dlBtn = $('#posterDownload');
-  if (nextBtn) nextBtn.addEventListener('click', flipNext);
-  if (prevBtn) prevBtn.addEventListener('click', flipPrev);
+  const nextBtn = $('#posterNext'), zoomBtn = $('#posterZoom'), dlBtn = $('#posterDownload');
+  if (nextBtn) nextBtn.addEventListener('click', () => flipCard(-1));
   if (zoomBtn) zoomBtn.addEventListener('click', () => openBox(order[0]));
   if (dlBtn) dlBtn.addEventListener('click', () => downloadPoster(order[0]));
   const pboxDl = $('#pboxDownload'), pboxPrev = $('#pboxPrev'), pboxNext = $('#pboxNext');
@@ -859,24 +866,52 @@ function initPosters() {
     if (e.key === 'ArrowRight') { viewIdx = (viewIdx + 1) % N; fillBox(); }
   });
 
-  /* 卡组：左右拖动翻页；轻点最上面那张 → 放大观看 */
-  let downX = null, downY = null, moved = false;
-  deck.addEventListener('pointerdown', (e) => { if (!built) return; downX = e.clientX; downY = e.clientY; moved = false; });
-  deck.addEventListener('pointermove', (e) => {
+  /* 卡组：左右拖动让顶张跟手位移，松手超过阈值 → 朝该方向翻出并压回最底；轻点顶张 → 放大观看 */
+  let downX = null, downY = null, moved = false, dragEl = null, dragId = null, downCard = null;
+  const endDrag = (snapBack) => {
     if (downX === null) return;
-    if (Math.abs(e.clientX - downX) > 10) moved = true;
+    downX = null; dragId = null; downCard = null;
+    if (dragEl) {
+      dragEl.classList.remove('dragging');
+      if (snapBack) layout();
+      dragEl = null;
+    }
+  };
+  deck.addEventListener('pointerdown', (e) => {
+    if (!built || flipping) return;
+    downX = e.clientX; downY = e.clientY; moved = false; dragId = e.pointerId;
+    dragEl = cards[order[0]] || null;
+    /* 指针捕获后 pointerup 的 target 会变成 deck 本身 → 必须在按下时记住点的是不是顶张 */
+    downCard = e.target && e.target.closest ? e.target.closest('.pcard') : null;
+    try { deck.setPointerCapture(e.pointerId); } catch (err) {}
   });
-  deck.addEventListener('pointerup', (e) => {
+  deck.addEventListener('pointermove', (e) => {
+    if (downX === null || !dragEl) return;
+    const dx = e.clientX - downX, dy = e.clientY - downY;
+    if (!moved && Math.abs(dx) > 6) { moved = true; dragEl.classList.add('dragging'); }
+    if (!moved) return;
+    if (Math.abs(dx) <= Math.abs(dy)) return;      // 纵向滑动不跟手（避免页面滚动时卡片乱晃）
+    dragEl.style.transform = 'translate(-50%,-50%) translateX(' + dx.toFixed(1) + 'px) rotate(' + (-1.6 + dx * 0.035).toFixed(2) + 'deg) rotateY(' + (-dx * 0.05).toFixed(2) + 'deg)';
+  });
+  const finishDrag = (e) => {
     if (downX === null) return;
     const dx = e.clientX - downX, dy = e.clientY - downY;
-    downX = null;
-    if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy)) { if (dx < 0) flipNext(); else flipPrev(); return; }
-    if (!moved && Math.abs(dx) < 8 && Math.abs(dy) < 8) {
-      const card = e.target.closest && e.target.closest('.pcard');
-      if (card && card.dataset.idx === String(order[0])) openBox(order[0]);
+    const wasMoved = moved;
+    if (wasMoved && Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy)) {
+      downX = null; dragId = null; dragEl = null;     // flipCard 接管顶张（先移除 dragging 再上翻出动画）
+      const el = cards[order[0]];
+      if (el) el.classList.remove('dragging');
+      flipCard(dx < 0 ? -1 : 1);
+      return;
     }
-  });
-  deck.addEventListener('pointercancel', () => { downX = null; });
+    const tapCard = downCard;
+    endDrag(true);
+    if (!wasMoved && Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+      if (tapCard && tapCard.dataset.idx === String(order[0])) openBox(order[0]);
+    }
+  };
+  deck.addEventListener('pointerup', finishDrag);
+  deck.addEventListener('pointercancel', () => endDrag(true));
 
   /* 进入视口附近再生成 6 张海报（每张 1200×1680 绘制 + 编码约 40~80ms） */
   const sec = $('#posters');
@@ -977,13 +1012,6 @@ function initWallpapers() {
   });
 }
 
-/* ------------------------------------------------------------------ 6e. 作战转盘（v3.62） */
-function initDial() {
-  const host = $('#dialBox');
-  if (!host) return;
-  try { mountDial(host); } catch (e) { console.error('[landing] 转盘初始化失败', e); }
-}
-
 /* ------------------------------------------------------------------ 7. 手册切换 */
 function initGuide() {
   const tabs = $$('.tab');
@@ -1016,6 +1044,7 @@ function initEnter() {
 
 /* ------------------------------------------------------------------ 启动 */
 function boot() {
+  installLandingSfx();
   initWall();
   initHero();
   initScroll();
@@ -1025,7 +1054,6 @@ function boot() {
   initWeapons();
   initPosters();
   initWallpapers();
-  initDial();
   initGuide();
   initEnter();
 }

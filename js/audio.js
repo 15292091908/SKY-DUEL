@@ -1,7 +1,7 @@
 // 纯 Web Audio API 合成音效：引擎、风声、机炮、命中、受击、爆炸、告警、回合音乐
 // v3.14：加入「声音传播」（按距离延迟，声速 343m/s）、多普勒音高、子弹/火箭擦身而过音效。
 // v3.14.4：改成**声波球**模型 —— 以声源为球心、以 343m/s 膨胀的球面，听者碰到球面才播。
-import { SPEED_OF_SOUND, SOUND_MAX_DIST, WHIZ_R, WHIZ_R_ROCKET } from './config.js?v=1615';
+import { SPEED_OF_SOUND, SOUND_MAX_DIST, WHIZ_R, WHIZ_R_ROCKET } from './config.js?v=1616';
 
 export class AudioEngine {
   constructor() {
@@ -312,40 +312,43 @@ export class AudioEngine {
       /* 用径向速率绝对值：帧步进下触发点可能刚好越过最近点，符号会翻转；
          擦身音高只关心"掠过的速度有多快"，始终按接近侧取高音再在合成器里一路下滑。 */
       const toward = Math.abs((vel.x * dx + vel.y * dy + vel.z * dz) / len);
-      pitch = this._doppler(toward, 0);
+      /* v3.63：擦身音不再用满速多普勒（子弹 900m/s 会把音高顶到 3× 变得极尖），
+         限制在 0.72~1.45 倍之间，只保留"迎面偏尖、掠过变沉"的走向 */
+      pitch = Math.max(0.72, Math.min(1.45, this._doppler(Math.min(toward, 480), 0)));
     }
     this._spawn('whizz', pos, { vol, pitch, big: !!big });
   }
-  /* v3.62 重写「嗖」声：宽频气流撕裂（bandpass 噪声）+ 一条下滑的口哨音（正弦），
-     起音极快、尾音快速收窄 —— 迎面音高最高、掠过后一路掉下去（多普勒掠过曲线）。 */
+  /* v3.63 调低「嗖」声：v3.62 的 2.3k~3.5kHz 口哨被用户反馈"太尖、怪怪的"。
+     改成以中低频气流噪声为主的"呼—嗖"：噪声带通 1.0k→220Hz，正弦只留很轻的一条下滑气哨
+     （1.3k→260Hz，音量 0.22×），整体听感更接近弹丸掠过的破风声而不是哨子。 */
   _whizzCore(vol, pitch, pan, big) {
     const t = this.ctx.currentTime;
     const nodes = [];
-    const dur = big ? 0.46 : 0.26;
-    const f0 = (big ? 1350 : 2350) * pitch;
-    const f1 = Math.max(110, f0 * (big ? 0.20 : 0.24));
+    const dur = big ? 0.5 : 0.24;
+    const f0 = (big ? 640 : 1020) * pitch;
+    const f1 = Math.max(90, f0 * (big ? 0.24 : 0.22));
     const out = this._out(pan, nodes);
     // ① 气流噪声：bandpass 中心频率从高到低扫过
     const s = this.ctx.createBufferSource();
     s.buffer = this._nb; s.loop = true;
     const flt = this.ctx.createBiquadFilter();
-    flt.type = 'bandpass'; flt.Q.value = big ? 1.2 : 2.2;
-    flt.frequency.setValueAtTime(f0 * 1.25, t);
+    flt.type = 'bandpass'; flt.Q.value = big ? 0.9 : 1.25;
+    flt.frequency.setValueAtTime(f0 * 1.1, t);
     flt.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(Math.max(0.001, vol), t + 0.018);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.001, vol * 0.95), t + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(flt); flt.connect(g); g.connect(out);
     s.start(t); s.stop(t + dur + 0.03);
-    // ② 口哨音（正弦）：负责"嗖"的辨识度，音量略低于噪声层
+    // ② 轻口哨（正弦）：只做一点点"嗖"的辨识度，不再主导音色
     const o = this.ctx.createOscillator();
     o.type = 'sine';
-    o.frequency.setValueAtTime(f0 * 1.5, t);
+    o.frequency.setValueAtTime(f0 * 1.28, t);
     o.frequency.exponentialRampToValueAtTime(Math.max(70, f1 * 0.85), t + dur);
     const og = this.ctx.createGain();
     og.gain.setValueAtTime(0.0001, t);
-    og.gain.exponentialRampToValueAtTime(Math.max(0.001, vol * 0.5), t + 0.024);
+    og.gain.exponentialRampToValueAtTime(Math.max(0.001, vol * 0.22), t + 0.03);
     og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(og); og.connect(out);
     o.start(t); o.stop(t + dur + 0.03);

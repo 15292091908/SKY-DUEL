@@ -7,22 +7,22 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1615';
+import { scene, camera, effects, audio } from '../../core.js?v=1616';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
   planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
-} from '../../state.js?v=1615';
+} from '../../state.js?v=1616';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1615';
-import { showPart, setReticleVisible } from '../../hud.js?v=1615';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1615';
-import { HeliDuelBot } from './ai.js?v=1615';
-import { partDamageHeli2 } from '../../damage.js?v=1615';   // 全游戏部位倍率表（v3.32.9 合表）
-import { RIGS } from './maps/oilrig.js?v=1615';
-import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1615';   // v3.44 练习编成零件
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1615';
+} from '../../combat.js?v=1616';
+import { showPart, setReticleVisible } from '../../hud.js?v=1616';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1616';
+import { HeliDuelBot } from './ai.js?v=1616';
+import { partDamageHeli2 } from '../../damage.js?v=1616';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1616';
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1616';   // v3.44 练习编成零件
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1616';
 
 // ── 本模式参数 ──
 export const DUEL = {
@@ -242,7 +242,7 @@ function fireShotgun(f, ctx) {
   }
   if (ctx.audio) ctx.audio.shoot();
   effects.muzzle(origin, 1.1);
-  effects.shake(DUEL.shotRecoil);
+  effects.shake(DUEL.shotRecoil * 2.4);   // v3.63：霰弹后坐震屏随整体幅度加大
   /* v3.45：弹巢里的最后一颗打出去 → 把整个弹巢抛下来（霰弹没有单颗弹壳）
      v3.58：左右两侧吊舱的弹巢一起抛（旧版只抛了最后一发射击的那一侧 = 永远右边） */
   if (magAmmo <= 1) dropDrumsBothSides(f.plane, _sDir, origin);

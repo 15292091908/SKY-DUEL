@@ -12,7 +12,7 @@ import { mountViewer, currentStage } from './vehicle3d.js?v=5';
 import { WEAPONS, mountWeapon, setWeaponExplode, weaponParts, currentWeaponStage } from './landing-weapon3d.js?v=1';
 import { posterCount, posterMeta, posterPreviewURL, downloadPoster, plateDefs, buildPosterPlates, downloadPlate } from './landing-posters.js?v=2';
 import { mountWallpaper, saveWallpaper, wallpaperThemes, wallpaperLayers } from './landing-wallpapers.js?v=2';
-import { installLandingSfx } from './landing-sfx.js?v=1';
+import { installLandingSfx } from './landing-sfx.js?v=4';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const NS = 'http://www.w3.org/2000/svg';

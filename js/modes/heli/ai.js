@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Bot } from '../../ai.js?v=1616';
-import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1616';
+import { Bot } from '../../ai.js?v=1618';
+import { BULLET_MUZZLE, bulletFlightTime } from '../../config.js?v=1618';
 
 const _hv = new THREE.Vector3();   // 本模块专用（不复用 ai.js 的内部向量）
 
@@ -117,9 +117,7 @@ export class HeliBot extends Bot {
     this.targetStrafe = (this.phase === 'hold' && this.bombRunT <= 0) ? Math.sin(this.orbitT * 0.55) * 11 : 0;
 
     // 瞄准：按真实弹道飞行时间打提前量（打的是机枪，弹速 ≈ 880）
-    const flyT = BULLET_DRAG_Q > 0
-      ? (Math.exp(BULLET_DRAG_Q * dist) - 1) / (BULLET_DRAG_Q * BULLET_MUZZLE)
-      : dist / BULLET_MUZZLE;
+    const flyT = bulletFlightTime(dist, BULLET_MUZZLE);
     _hv.copy(mePos).addScaledVector(this._tv, Math.min(0.9, flyT));
 
     return { aimPoint: _hv, wantSpeed, mode: 'attack' };

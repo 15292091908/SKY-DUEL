@@ -15,14 +15,15 @@
 // 避免 combat ↔ wreck 循环依赖（api 由 loop.js 构造，内部用 hostSettleHit / applyMeDamage 等）。
 
 import * as THREE from 'three';
-import { scene, effects } from './core.js?v=1616';
+import { scene, effects } from './core.js?v=1618';
 import {
   STATE, planes, aaguns, me, myPlane, myAAGun, meAAGun, meIsAAGun, world, mode, iAmHost, myPeerId,
-} from './state.js?v=1616';
-import { modeField } from './mode.js?v=1616';
+} from './state.js?v=1618';
+import { modeField } from './mode.js?v=1618';
 
 const GRAVITY = 9.8;
-const AIR_DRAG = 1.4e-4;       // 二次阻力（1/m）：kg 级残骸在空中会缓慢减速
+const AIR_DRAG = 1.4e-4;       // 二次阻力基准（1/m）
+const SPIN_AIR_DAMP = 0.18;    // 自旋角速度的空气阻力矩衰减（1/s）：高空翻滚逐渐变慢
 const WATER_DRAG = 3.2;        // 入水后的线性阻力（1/s）
 const SINK_SPEED = -2.4;       // 水中下沉终速（m/s）：金属残骸缓慢下沉
 const WRECK_HIT_MIN_SPEED = 12;   // 低于这个速度的碎片不造成伤害（落地滚动的碎片不该杀人）
@@ -352,7 +353,7 @@ function spawnDebris(id, group, pos, quat, vel) {
     const spin = 1.2 + rand() * 3.6;
     DEBRIS.push({
       obj, pos: worldCenter.clone(), prev: worldCenter.clone(), vel: v,
-      axis, spin, r: Math.max(0.45, Math.min(3.0, part.radius)),
+      axis, spin, spinAngle: rand() * 6.283, r: Math.max(0.45, Math.min(3.0, part.radius)),
       ownerId: id, age: 0, settled: false, inWater: false, waterT: 0, hitSet: new Set(), cls: part.key,
     });
     added++;
@@ -426,13 +427,22 @@ function updateDebris(dt, api) {
     }
     if (c.settled) continue;
 
-    /* 空中：只受重力 + 二次空气阻力 */
+    /* 空中（v3.64 气动姿态）：重力 + 二次空气阻力；不规则碎块翻滚时迎风面积随转角周期变化，
+       阻力在 0.5~1.29 倍间脉动（均值 0.5 + 0.7854·(2/π) ≈ 1.0，平均轨迹与原版一致、与帧率解耦）；
+       自旋角速度受空气阻力矩阻尼缓慢衰减，而不是无限恒速自旋。 */
     c.prev.copy(c.pos);
+    const sp0 = c.vel.length();
+    c.spinAngle = (c.spinAngle || 0) + c.spin * dt;
+    if (sp0 > 0.01) {
+      const kAir = AIR_DRAG * (0.5 + 0.7854 * Math.abs(Math.sin(c.spinAngle)));
+      c.vel.multiplyScalar(1 / (1 + kAir * sp0 * dt));
+    }
     c.vel.y -= GRAVITY * dt;
-    const sp = c.vel.length();
-    if (sp > 0.01) c.vel.multiplyScalar(1 / (1 + AIR_DRAG * sp * dt));
     c.pos.addScaledVector(c.vel, dt);
-    if (c.spin > 0.01 && sp > 0.2) { _q1.setFromAxisAngle(c.axis, c.spin * dt); c.obj.quaternion.premultiply(_q1); }
+    if (c.spin > 0.01) {
+      if (sp0 > 0.2) { _q1.setFromAxisAngle(c.axis, c.spin * dt); c.obj.quaternion.premultiply(_q1); }
+      c.spin *= Math.exp(-SPIN_AIR_DAMP * dt);
+    }
 
     /* 砸中其它存活单位（只由权威端结算：房主 / 练习本地） */
     if (authority && c.age > 0.02 && sp > WRECK_HIT_MIN_SPEED && c.hitSet.size < 4) {

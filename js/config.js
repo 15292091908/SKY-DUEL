@@ -1,7 +1,7 @@
 // js/config.js — 《苍穹对决》全局可调参数（v3.3 从 main.js 抽出）
 // 所有游戏性数值集中在此：改数值不必翻主文件。导出后各模块按需 import。
 
-export const GAME_VERSION = 'v3.63.0';
+export const GAME_VERSION = 'v3.64.1';
 export const MODE_SIZE = { 'net': 2 };
 export const SPAWN_Z = 900;
 export const AAGUN_HP = 150;
@@ -59,14 +59,14 @@ export const BULLET_MUZZLE = 880;
 
      v(0) = dir·BULLET_MUZZLE + v_carrier     （伽利略速度叠加，一条矢量）
      dv/dt = -c·|v|·v - g·ŷ                 （真实二次阻力 + 重力，每帧三条公式）
-     伤害 = 基础 × (|v_hit − v_target| / 枪口初速)²   （动能 ∝ v²，v3.59 起按**相对目标速度**结算）
+     伤害 = 基础 × (|v_hit| / 枪口初速)²            （侵彻动能 ∝ 弹丸相对空气速度²，v3.64 改回空气参考系）
 
    ★ v3.32.4：伤害分母改成**这门武器自己的枪口初速**（不再用"这一发的合初速"）。
    ★ v3.59：分子改成子弹相对目标的速度（目标参考系里的弹速）：
      合初速 = 枪口 + 载机，所以载机越快，弹丸绝对速度越高、伤害越高：
-     悬停/静止（目标也静止）= 1.00×，飞机巡航 95 ≈ 1.23×，飞机满速 170 ≈ 1.51×（贴脸），
-     倒飞/后退开火则低于 1×（子弹真的更慢）。目标同向逃跑会降低相对速度（A 慢速咬尾 B 高速 → 伤害下降），
-     迎头对飞会提高相对速度（伤害上升）。打得远仍然按阻力掉速衰减。
+     侵彻力取决于弹丸相对空气的速度 ½m|v_air|²：载机越快弹丸绝对速度越高（悬停 880 = 1.00×、
+     巡航 975 ≈ 1.23×、满速 170 贴脸 ≈ 1.51×），倒飞/后退开火低于 1×；远距离仍按阻力掉速衰减。
+     目标自身的运动不再人为放大/缩小弹丸动能（迎头/追尾只改变弹着角与相对冲量，不改变弹丸自带动能）。
 
    前进时向下射：前进速度自然进入 v(0)，弹道斜向前下；
    后退时前射：v_carrier 反向，合速度降到 840（比悬停 880 慢）；
@@ -88,7 +88,44 @@ export const BULLET_INHERIT_MAX = 200;    // 载具速度上限（m/s）：夹�
    30mm 机炮：m=0.36kg、A=7.07e-4m²、Cd≈0.30、ρ=1.225 → c ≈ 3.6e-4 /m。
    实际弹道：悬停开火（880 m/s 出膛）600m 伤害剩 65%；飞机巡航（975 出膛）
    600m 约剩 80% —— 但巡航本身起点就高，绝对值仍比悬停高约 23%。 */
-export const BULLET_DRAG_Q = 3.6e-4;      // 二次阻力系数（1/m）；作用于整条速度矢量，不含任何方向分支
+export const BULLET_DRAG_Q = 3.6e-4;      // 基准二次阻力系数（1/m）；作用于整条速度矢量，不含任何方向分支
+
+/* ===== v3.64：空气阻力系数随弹速变化（马赫数曲线）=====
+   真实弹丸的阻力系数 Cd 不是常数：亚音速平缓，跨音速 M0.95~1.2 出现波阻峰（Cd 可达亚音速 2~3 倍），
+   超音速后随马赫数升高逐步回落。空气密度/弹形/质量合并进基准系数 baseQ（1/m），此处只给相对倍率曲线
+   dragQFactor(m) 并以各弹种自己的典型初速 refSpeed 归一化：出膛瞬间 q = baseQ（不破坏原有弹道基准），
+   飞行途中速度变化时阻力系数随之改变（跨音速物体掉速进波阻峰时减速明显加剧）。
+   兼容性与平衡：机炮常用速度区间 (700~1050 m/s, M≈2.0~3.1) 处于曲线平缓段，q 与 baseQ 相差仅几个百分点，
+   对射程/下坠/存速影响极小；主要差异体现在低速弹丸（炸弹下落初段）与跨音速段。 */
+export function dragQFactor(m) {
+  m = Math.max(0, Number(m) || 0);
+  const wave = 0.55 * Math.exp(-Math.pow((m - 1.05) / 0.24, 2));   // 跨音速波阻峰（峰在 M≈1.05）
+  const transonic = 0.28 * Math.exp(-Math.pow((m - 0.92) / 0.45, 2)); // 跨音速过渡抬升
+  const superSonic = 0.26 / (1 + 0.45 * Math.max(0, m - 1));         // 超音速段随马赫数回落
+  return 0.20 + wave + transonic + superSonic;
+}
+export function dragQAt(speed, baseQ = BULLET_DRAG_Q, refSpeed = BULLET_MUZZLE) {
+  if (!(baseQ > 0)) return 0;
+  const v = Math.max(0, Number(speed) || 0);
+  const ref = Math.max(1, Number(refSpeed) || BULLET_MUZZLE);
+  const ratio = dragQFactor(v / SPEED_OF_SOUND) / dragQFactor(ref / SPEED_OF_SOUND);
+  return baseQ * Math.max(0.35, Math.min(4.0, ratio));   // 限幅防极端倍率破坏手感
+}
+/* 含阻力与速度相关 Cd 的子弹飞行时间（供 AI 抬枪/提前量）：
+   区间平均阻力系数迭代 3 次 + 该等效系数下的解析解 s = ln(1+q·v0·t)/q → t = (e^{q·s}−1)/(q·v0)。 */
+export function bulletFlightTime(dist, v0, muzzle = BULLET_MUZZLE) {
+  const d = Math.max(0, Number(dist) || 0), v = Math.max(1, Number(v0) || BULLET_MUZZLE);
+  if (d <= 0.01) return 0;
+  const base = BULLET_DRAG_Q;
+  if (!(base > 0)) return d / v;
+  let t = d / v;
+  for (let i = 0; i < 4; i++) {
+    const vAvg = d / Math.max(1e-4, t);                   // 本段平均速度估计
+    const q = dragQAt(0.5 * (v + vAvg), base, muzzle);
+    t = (Math.exp(q * d) - 1) / (q * v);
+  }
+  return t;
+}
 export const BULLET_GRAVITY = 9.8;        // 子弹重力（m/s²，真实值）
 export const BULLET_DMG_MIN = 0.35;       // 伤害衰减下限（远距离不会完全挠痒）
 /* 伤害系数上限：相对目标速度 / 枪口初速。

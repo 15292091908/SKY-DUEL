@@ -1,32 +1,93 @@
 /* ==========================================================================
-   落地页界面音效（v3.63）
-   直接照搬 YHMX-main/src/runtime.js 的界面合成音：同一套 AudioContext 总线
-   （gain 0.19）、同一段白噪声缓冲、同一个 ping() 包络与 beep() 各类音色
-   （click / hover / page / menu / back / shutter / plates / type）。
-   仅在用户首次交互后初始化 AudioContext（浏览器自动播放策略）。
+   落地页界面音效（v3.64.1）
+   音色与 YHMX runtime.js 一致。生命周期针对「只有第一次进网页响、后面都不响」根修：
+   实测发现浏览器会给出 state === 'running' 但 currentTime 完全冻结（不推进）的假运行
+   AudioContext，此时音符照常调度却永远不响，且只查 state / start() 根本看不出来。
+   修复 = 看门狗监测音频时钟推进（冻结则自动 close 重建并补播）+ 离开 pagehide 立即 close
+   + 隐藏时 suspend + closed 重建 + 手势内按冻结时钟直接调度（不等 resume promise）。
    ========================================================================== */
 
-let audio = null, bus = null, noise = null, last = 0, lastPin = -1, soundOff = false;
+let audio = null, bus = null, noise = null, last = -1, lastPin = -1, soundOff = false;
 const log = [];
+let lastInteract = -1e9, lastClock = 0, lastClockAt = 0, pending = null, retries = 0;
+
+function dropAudio() {
+  if (audio) { try { const p = audio.close(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+  audio = null; bus = null; noise = null;
+}
+
+function buildAudio() {
+  const AudioEngine = window.AudioContext || window.webkitAudioContext;
+  if (!AudioEngine) { soundOff = true; return false; }
+  audio = new AudioEngine();
+  bus = audio.createGain(); bus.gain.value = 0.19; bus.connect(audio.destination);
+  noise = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.24), audio.sampleRate);
+  const data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  lastClock = audio.currentTime; lastClockAt = performance.now();
+  return true;
+}
 
 export function enableAudio() {
   if (soundOff) return false;
   try {
+    if (audio && audio.state === 'closed') dropAudio();
     if (!audio) {
-      const AudioEngine = window.AudioContext || window.webkitAudioContext;
-      if (!AudioEngine) { soundOff = true; return false; }
-      audio = new AudioEngine();
-      bus = audio.createGain(); bus.gain.value = 0.19; bus.connect(audio.destination);
-      noise = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.24), audio.sampleRate);
-      const data = noise.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      if (!buildAudio()) return false;
+    } else if (audio.state === 'suspended') {
+      const p = audio.resume();
+      if (p && p.catch) p.catch(() => {});
     }
-    if (audio.state === 'suspended') audio.resume().catch(() => {});
     return true;
   } catch (e) {
-    soundOff = true;
+    dropAudio();   // 偶发构造失败不永久锁死，下次手势再试
     return false;
   }
+}
+
+/* 对外统一入口：保证发出去的这一声能真正被听到（处理 closed / suspended / 假 running 冻结时钟） */
+export function beep(kind = 'click', section = '') {
+  if (log.length > 60) log.shift();
+  log.push([kind, section]);
+  const nowMs = performance.now();
+  if (kind !== 'hover') lastInteract = nowMs;
+  pending = { kind, section, at: nowMs };
+  if (kind === 'hover' && (!audio || audio.state !== 'running')) return;  // hover 不在未运行 context 上积压
+  if (!enableAudio() || !audio) return;
+  if (audio.state !== 'running') {
+    const ua = typeof navigator !== 'undefined' ? navigator.userActivation : null;
+    if (ua && !ua.isActive) return;
+    /* suspended 时 currentTime 冻结，先按当前时钟排音，context 恢复即播 */
+  }
+  beepNow(kind, section);
+}
+
+/* 看门狗：每 250ms 检查一次运行中的 context 音频时钟是否真正推进 */
+function watchdog() {
+  if (!audio) return;
+  const nowMs = performance.now();
+  if (document.hidden || audio.state !== 'running') { lastClock = audio.currentTime; lastClockAt = nowMs; return; }
+  const dt = nowMs - lastClockAt;
+  if (dt < 450) return;
+  const adv = audio.currentTime - lastClock;
+  if (adv < (dt / 1000) * 0.05) {
+    /* state 是 running 但时钟冻结 = 僵尸 context：关掉重建；若近期有交互且之前补播未超次数，补播这一声 */
+    dropAudio();
+    retries = (pending && nowMs - pending.at < 2000) ? retries + 1 : 0;
+    if (retries <= 2 && enableAudio() && audio) {
+      try { const p = audio.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+      const toPlay = pending;
+      setTimeout(() => {
+        if (audio && toPlay && performance.now() - toPlay.at < 3000) {
+          if (audio.state !== 'running') { try { audio.resume(); } catch (e) {} }
+          if (audio.state === 'running') beepNow(toPlay.kind, toPlay.section);
+        }
+      }, 120);
+    }
+    return;
+  }
+  retries = 0;
+  lastClock = audio.currentTime; lastClockAt = nowMs;
 }
 
 /* 与 YHMX runtime.js 的 ping() 完全一致：
@@ -52,9 +113,7 @@ function ping(start, freq, end, duration, volume, noiseType = false) {
 }
 
 /* 与 YHMX runtime.js 的 beep() 同一套音色表。 */
-export function beep(kind = 'click', section = '') {
-  if (log.length > 60) log.shift();
-  log.push([kind, section]);
+function beepNow(kind, section) {
   if (!audio || audio.state !== 'running') return;
   const now = audio.currentTime;
   if (kind === 'type') {
@@ -140,24 +199,33 @@ function kindFor(el) {
 }
 
 export function installLandingSfx() {
-  /* 首次手势就初始化 AudioContext（pointerdown 在 click 之前，保证第一下点击也有声） */
+  /* 首次手势就初始化 AudioContext（pointerdown 在 click 之前） */
   document.addEventListener('pointerdown', () => enableAudio(), { capture: true, passive: true });
   document.addEventListener('keydown', () => enableAudio(), { capture: true });
 
   document.addEventListener('click', (e) => {
     const target = e.target && e.target.closest ? e.target.closest('a,button,.pcard,.mode') : null;
-    if (!target || target.disabled || e.defaultPrevented) return;
+    if (!target || target.disabled) return;
     enableAudio();
     const [kind, section] = kindFor(target);
     beep(kind, section);
   });
 
-  /* 悬停轻响（与 YHMX 一致：仅鼠标、仅进入元素时、105ms 节流） */
   document.addEventListener('pointerover', (e) => {
     if (e.pointerType !== 'mouse') return;
     const el = e.target && e.target.closest ? e.target.closest('button,a') : null;
     if (el && !el.contains(e.relatedTarget)) beep('hover');
   }, { passive: true });
+
+  setInterval(watchdog, 250);
+
+  /* 离开页面立即 close 释放音频流（不用 unload 以保留 bfcache）；切后台 suspend 让出音频输出 */
+  window.addEventListener('pagehide', () => { pending = null; dropAudio(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!audio || audio.state === 'closed') return;
+    if (document.hidden) { try { const p = audio.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+  });
+  window.addEventListener('pageshow', () => { if (audio && audio.state === 'closed') dropAudio(); });
 
   window.__landingSfx = { beep, enableAudio, log };
 }

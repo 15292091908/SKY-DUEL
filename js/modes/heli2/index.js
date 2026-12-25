@@ -7,22 +7,22 @@
 //   地图：五座可打炸的海上石油钻井平台。打炸后甲板起火：
 //             火焰外缘每秒灼伤，进入火焰核心直接击毁；平台残骸保留（仍可当掩体/落脚点）。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1616';
+import { scene, camera, effects, audio } from '../../core.js?v=1618';
 import {
   STATE, planes, me, myPlane, myPeerId, myTeam, mode, iAmHost, hostPeerId,
   planeWeapon, setAimYaw, setAimPitch, setMyFireSeq, setLastDmgFrom, magAmmo, magReload,
-} from '../../state.js?v=1616';
+} from '../../state.js?v=1618';
 import {
   spawnBullet, bulletNetParams, bulletDmgFactor, fireGun, updateWeaponHud,
   applyMeDamage, peerDie, hostSettleHit,
-} from '../../combat.js?v=1616';
-import { showPart, setReticleVisible } from '../../hud.js?v=1616';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1616';
-import { HeliDuelBot } from './ai.js?v=1616';
-import { partDamageHeli2 } from '../../damage.js?v=1616';   // 全游戏部位倍率表（v3.32.9 合表）
-import { RIGS } from './maps/oilrig.js?v=1616';
-import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1616';   // v3.44 练习编成零件
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1616';
+} from '../../combat.js?v=1618';
+import { showPart, setReticleVisible } from '../../hud.js?v=1618';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, setCamUi } from '../../heli.js?v=1618';
+import { HeliDuelBot } from './ai.js?v=1618';
+import { partDamageHeli2 } from '../../damage.js?v=1618';   // 全游戏部位倍率表（v3.32.9 合表）
+import { RIGS } from './maps/oilrig.js?v=1618';
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1618';   // v3.44 练习编成零件
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1618';
 
 // ── 本模式参数 ──
 export const DUEL = {
@@ -228,7 +228,7 @@ function fireShotgun(f, ctx) {
     const ax = (Math.random() * 2 - 1) * DUEL.shotSpread;
     const ay = (Math.random() * 2 - 1) * DUEL.shotSpread * 0.85;
     const d = _sDir.clone().addScaledVector(_sRight, Math.tan(ax)).addScaledVector(_sUp, Math.tan(ay)).normalize();
-    const b = spawnBullet(origin, d, DUEL.shotSpeed, 'me', DUEL.shotDmg, 0, f.vel, 12);   // 霰弹弹丸穿深低
+    const b = spawnBullet(origin, d, DUEL.shotSpeed, 'me', DUEL.shotDmg, 0, f.vel);
     if (!b) break;
     b.life = DUEL.shotLife;
     b.casing = 2;   // v3.45：霰弹不抛单颗弹壳（8 颗弹丸共用一发，抛壳交给下面的弹巢）
@@ -286,7 +286,7 @@ export function botFire(botEnt, id, dist) {
       .addScaledVector(_bSgRight, Math.tan(ax))
       .addScaledVector(_sUp, Math.tan(ay))
       .normalize();
-    const b = spawnBullet(origin, d, DUEL.shotSpeed, 'bot', DUEL.shotDmg, 0, botEnt.vel, 12);
+    const b = spawnBullet(origin, d, DUEL.shotSpeed, 'bot', DUEL.shotDmg, 0, botEnt.vel);
     if (!b) break;
     b.life = DUEL.shotLife;
     b.owner = botEnt.id || 'bot';   // v3.44：多台 AI 的霰弹各自归因

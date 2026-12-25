@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { forwardOf } from './plane.js';
 import { forwardOfTurret } from './aagun.js';
-import { BULLET_GRAVITY, BULLET_MUZZLE, BULLET_DRAG_Q, AAGUN_HP } from './config.js?v=1616';
-import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1616';
+import { BULLET_GRAVITY, BULLET_MUZZLE, bulletFlightTime, AAGUN_HP } from './config.js?v=1618';
+import { magNew, magSelect, magGate, magUse, magTick } from './magazine.js?v=1618';
 /* v3.44：练习模式 AI 难度（低/中/高）。lv(bot, 字段, 缺省) 只读乘数，
    不烘焙进实例字段 —— 各模式 reset() 会重写 swayScale 之类的参数，烘焙进去会失效。 */
-import { lv } from './aidiff.js?v=1616';
+import { lv } from './aidiff.js?v=1618';
 
 /* 对地瞄点修正用的临时向量（tactics 里在用 _v1/_v2/_v3，不能借） */
 const _mp = new THREE.Vector3();
@@ -16,9 +16,7 @@ const _mp = new THREE.Vector3();
    再乘 ½·g·t² 得到下坠量，换算成角度。 */
 function dropComp(aimDist, k) {
   const v0 = BULLET_MUZZLE * 0.9;                       // 载机速度让实际初速更高，取保守值
-  const t = BULLET_DRAG_Q > 0
-    ? (Math.exp(BULLET_DRAG_Q * aimDist) - 1) / (BULLET_DRAG_Q * v0)
-    : aimDist / v0;
+  const t = bulletFlightTime(aimDist, v0);
   const tt = Math.min(2.0, t);
   /* k < 1 = 只补偿一部分（v3.18.1）。真人不可能把下坠算到小数点，
      全额补偿会让 AI 变成弹道计算机 —— 这是"防空车一轮就死"的根因之一。 */
@@ -181,9 +179,7 @@ export class Bot {
     } else {
       /* 攻击：按子弹真实飞行时间打提前量。
          真实二次阻力下 s = ln(1+c·v0·t)/c → t = (e^(c·s)−1)/(c·v0)。 */
-      const flyT = BULLET_DRAG_Q > 0
-        ? (Math.exp(BULLET_DRAG_Q * dist) - 1) / (BULLET_DRAG_Q * BULLET_MUZZLE)
-        : dist / BULLET_MUZZLE;
+      const flyT = bulletFlightTime(dist, BULLET_MUZZLE);
       const lead = Math.min(1.2, flyT);
       aimPoint.copy(mePos).addScaledVector(this._tv, lead);
     }
@@ -364,9 +360,7 @@ export class AAGunBot {
        完全没有横向提前量，所以防空车 AI 只在迎头/远离的航路上能打中（用户反馈：
        5v5 最高难度下队友只在开局拿两个人头，之后一个都打不到）。
        现在用 loop 每帧估计好的目标速度 tgtVel，按子弹真实飞行时间外推（含二次阻力解析解）。 */
-    const _flyT = BULLET_DRAG_Q > 0
-      ? (Math.exp(BULLET_DRAG_Q * dist) - 1) / (BULLET_DRAG_Q * BULLET_MUZZLE)
-      : dist / BULLET_MUZZLE;
+    const _flyT = bulletFlightTime(dist, BULLET_MUZZLE);
     const aimPt = _v3.copy(t);
     if (this.tgtVel && this.tgtVel.lengthSq() > 1) {
       /* 0.92：留 8% 的系统性偏差 —— 真人高炮手也追不满提前量，别让它变成激光武器 */

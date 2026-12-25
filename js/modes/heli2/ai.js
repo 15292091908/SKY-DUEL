@@ -6,8 +6,8 @@
 //   · 全程带提前量（目标 100 m/s 横向机动，1 秒飞行时间就是 100m 偏移）；
 //   · 不做喷气机那种"脱离再进入"，直升机没有能量优势，脱离只会白挨打。
 import * as THREE from 'three';
-import { Bot } from '../../ai.js?v=1616';
-import { BULLET_DRAG_Q, BULLET_MUZZLE } from '../../config.js?v=1616';
+import { Bot } from '../../ai.js?v=1618';
+import { BULLET_MUZZLE, bulletFlightTime } from '../../config.js?v=1618';
 
 const _hv = new THREE.Vector3();   // 本模块专用（不复用 ai.js 的内部向量）
 
@@ -85,9 +85,7 @@ export class HeliDuelBot extends Bot {
     this.targetStrafe = (this.phase === 'hold' && this.rushT <= 0) ? Math.sin(this.orbitT * 0.6) * 10 : 0;
 
     // 提前量：真实二次阻力下的飞行时间（和基类同一个公式）
-    const flyT = BULLET_DRAG_Q > 0
-      ? (Math.exp(BULLET_DRAG_Q * dist) - 1) / (BULLET_DRAG_Q * BULLET_MUZZLE)
-      : dist / BULLET_MUZZLE;
+    const flyT = bulletFlightTime(dist, BULLET_MUZZLE);
     _hv.copy(mePos).addScaledVector(this._tv, Math.min(1.1, flyT));
 
     return { aimPoint: _hv, wantSpeed, mode: 'attack' };

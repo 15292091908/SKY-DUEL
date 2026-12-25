@@ -10,26 +10,27 @@
 //   地图：乡村（起伏地形、木屋、草垛、栅栏、麦田、稻草人）。木屋可被炮弹开洞 /
 //         打中承重梁倒塌 / 被燃烧弹点燃烧塌；炮弹落地留下不会消失的弹坑。
 import * as THREE from 'three';
-import { scene, camera, effects, audio } from '../../core.js?v=1616';
+import { scene, camera, effects, audio } from '../../core.js?v=1618';
+import { dragQAt } from '../../config.js?v=1618';
 import {
   STATE, me, myPlane, myAAGun, meAAGun, myTeam, myPeerId, planes, aaguns,
   aagunWeapon, zoom, mode, iAmHost, hostPeerId, myFireSeq, setMyFireSeq, setLastDmgFrom, world,
-} from '../../state.js?v=1616';
+} from '../../state.js?v=1618';
 import {
   hostSettleHit, applyMeAAGunDamage, peerDie, updateWeaponHud,
-} from '../../combat.js?v=1616';
-import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1616';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1616';
-import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1616';
-import { TankBot } from './ai.js?v=1616';
-import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1616';   // v3.44 练习编成零件
-import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1616';   // 全游戏部位倍率表
+} from '../../combat.js?v=1618';
+import { showPart, banner, setReticleVisible, ensureScopeSkin } from '../../hud.js?v=1618';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun } from '../../aagun.js?v=1618';
+import { buildTank, makeTank, buildScopeViewmodel, TANK, applyTankDamage, tankMobility } from '../../tank.js?v=1618';
+import { TankBot } from './ai.js?v=1618';
+import { addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1618';   // v3.44 练习编成零件
+import { partDamageTank, TANK_MULT, TANK_RICOCHET, TANK_TURRET_FRONT_DEG } from '../../damage.js?v=1618';   // 全游戏部位倍率表
 import {
   MAP, PROPS, FIRES, CRATERS, farmGroundY, raycastProp, addCrater, addFireAt,
   igniteProp, carveHole, collapseHouse, breakProp, ramProps, tickFarm, resetFarm, flattenWheatAt, nearBeam,
-} from './maps/farm.js?v=1616';
-import { netBroadcast, netSendEventTo } from '../../netev.js?v=1616';
-import { wreckNear, wreckCount } from '../../wreck.js?v=1616';   // v3.57：残骸系统已全局化
+} from './maps/farm.js?v=1618';
+import { netBroadcast, netSendEventTo } from '../../netev.js?v=1618';
+import { wreckNear, wreckCount } from '../../wreck.js?v=1618';   // v3.57：残骸系统已全局化
 
 // ── 本模式参数 ──
 /* 弹道全部按现实数值填（M829A2 级 120mm APFSDS）：
@@ -736,16 +737,16 @@ function updateShells(dt) {
     let dead = false;
     for (let k = 0; k < n; k++) {
       s.prev.copy(s.pos);
-      const sp0 = s.vel.length();
-      s.pos.addScaledVector(s.vel, h);
-      s.vel.y -= 9.8 * h;
-      const segLen = s.prev.distanceTo(s.pos);
-      s.dist += segLen;
-      /* 空气阻力：按本步走过的距离衰减 v（v(x)=v0·exp(-k·x)）。
-         AP 弹用真实系数；燃烧弹按弹体形状给一个粗估（k 取 3 倍）。 */
+      /* v3.64 修正阻力与重力的耦合：旧版把整条速度（含刚加上去的重力分量）一起乘 exp(-k·Δs)，
+         等于让空气阻力去衰减重力。现在阻尼力只作用于相对空气的速度矢量（先衰减速度、再独立加重力），
+         阻力系数随马赫数变化（以炮口初速 DUEL.apV0 为基准锚点，存速水平与原版基本一致）。
+         燃烧弹仍按弹体形状给 3 倍基准系数。 */
       const dk = s.kind === 'ap' ? DUEL.apDragK : DUEL.apDragK * 3;
-      const decay = Math.exp(-dk * segLen);
-      s.vel.multiplyScalar(decay);
+      const sp0 = s.vel.length();
+      if (sp0 > 0.01) s.vel.multiplyScalar(1 / (1 + dragQAt(sp0, dk, DUEL.apV0) * sp0 * h));
+      s.vel.y -= 9.8 * h;
+      s.pos.addScaledVector(s.vel, h);
+      s.dist += s.prev.distanceTo(s.pos);
       if (s.kind === 'ap') s.ke = 0.5 * DUEL.apMass * s.vel.lengthSq();
       else s.ke = 0.5 * 18 * s.vel.lengthSq();
 

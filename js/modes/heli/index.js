@@ -5,14 +5,15 @@
 //   一号武器 机枪（右键 = 机头枪镜：隐藏常规准星，改用摄像机准星，能看到枪口火焰）
 //   二号武器 航空炸弹（继承载机速度的抛物线，顶部投弹视角 + 大号落点投影，不穿模）
 import * as THREE from 'three';
-import { scene, camera, effects } from '../../core.js?v=1616';
-import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1616';
-import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1616';
-import { showPart, setReticleVisible } from '../../hud.js?v=1616';
-import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1616';
-import { HeliBot } from './ai.js?v=1616';
-import { partDamageHeli } from '../../damage.js?v=1616';   // 全游戏部位倍率表（v3.32.9 合表）
-import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1616';
+import { scene, camera, effects } from '../../core.js?v=1618';
+import { dragQAt } from '../../config.js?v=1618';
+import { me, meIsAAGun, planeWeapon, myPeerId, setPlaneWeapon, planes, aaguns, setAimYaw, setAimPitch, magAmmo, magReload } from '../../state.js?v=1618';
+import { spawnRocketFx, fireGun, bulletNetParams, updateWeaponHud } from '../../combat.js?v=1618';
+import { showPart, setReticleVisible } from '../../hud.js?v=1618';
+import { buildHeli, makeHeli, flightHeli, aimHeli as aimHeliBase, mgDirection, viewDirection, resetHeli, buildBomb, setCamUi } from '../../heli.js?v=1618';
+import { HeliBot } from './ai.js?v=1618';
+import { partDamageHeli } from '../../damage.js?v=1618';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, addBotGround, nextBotId, nameBot } from '../../practice-units.js?v=1618';
 
 // ── 本模式参数 ──
 export const HELI_MODE = {
@@ -236,19 +237,18 @@ export function spawnRemoteBomb(o, dir, v, g, br, lr, life, dq) {
 }
 
 /* ================= 落点预测（与炸弹同一套物理）=================
-   v3.62：加入与 loop.js 弹体积分完全一致的空气阻力（半隐式欧拉，dt=0.02s）：
-     v *= 1/(1+q|v|dt); v.y -= g dt; pos += v dt
-   旧版纯抛物线解析解在加阻力后会系统性偏近（真实落点更近），所以这里直接跑同一套步进。 */
+   v3.64：与 loop.js 弹体积分同一套物理（半隐式欧拉、先速度后位置、240Hz 细子步）：
+     v *= 1/(1+q(sp)|v|h); v.y -= g·h; pos += v·h，阻力系数 q 随弹速马赫数变化。 */
 const _imp = new THREE.Vector3(), _rel = new THREE.Vector3();
 export function predictImpact(f, out) {
   const p = f.plane.group.position;
   const v = f.vel || _rel.set(0, 0, 0);
   let x = p.x, y = Math.max(1, p.y - 0.56), z = p.z;
   let vx = v.x, vy = v.y - HELI_MODE.bombEject, vz = v.z;   // 离架瞬间：继承载机速度 + 向下弹射
-  const g = HELI_MODE.bombFallAccel, q = HELI_MODE.bombDragQ, dt = 0.02;
+  const g = HELI_MODE.bombFallAccel, q = HELI_MODE.bombDragQ, dt = 1 / 240;
   for (let i = 0; i < 3000; i++) {
     const sp = Math.hypot(vx, vy, vz);
-    const k = 1 / (1 + q * sp * dt);
+    const k = 1 / (1 + dragQAt(sp, q, 120) * sp * dt);
     vx *= k; vy *= k; vz *= k;
     vy -= g * dt;
     const py = y;

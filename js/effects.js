@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SPEED_OF_SOUND, SHOCK_MAX_DIST } from './config.js?v=1616';
+import { SPEED_OF_SOUND, SHOCK_MAX_DIST } from './config.js?v=1618';
 
 /* 镜头震屏参数：shakeAmp = 1 时最大偏角（度）。
    v3.63：用户反馈「开枪和爆炸的视角抖动太小了，感受不到」—— 0.9° 上限太保守（≈11px），

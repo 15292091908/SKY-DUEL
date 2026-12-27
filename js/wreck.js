@@ -15,11 +15,11 @@
 // 避免 combat ↔ wreck 循环依赖（api 由 loop.js 构造，内部用 hostSettleHit / applyMeDamage 等）。
 
 import * as THREE from 'three';
-import { scene, effects } from './core.js?v=1618';
+import { scene, effects } from './core.js?v=1619';
 import {
   STATE, planes, aaguns, me, myPlane, myAAGun, meAAGun, meIsAAGun, world, mode, iAmHost, myPeerId,
-} from './state.js?v=1618';
-import { modeField } from './mode.js?v=1618';
+} from './state.js?v=1619';
+import { modeField } from './mode.js?v=1619';
 
 const GRAVITY = 9.8;
 const AIR_DRAG = 1.4e-4;       // 二次阻力基准（1/m）
@@ -431,16 +431,16 @@ function updateDebris(dt, api) {
        阻力在 0.5~1.29 倍间脉动（均值 0.5 + 0.7854·(2/π) ≈ 1.0，平均轨迹与原版一致、与帧率解耦）；
        自旋角速度受空气阻力矩阻尼缓慢衰减，而不是无限恒速自旋。 */
     c.prev.copy(c.pos);
-    const sp0 = c.vel.length();
+    const sp = c.vel.length();
     c.spinAngle = (c.spinAngle || 0) + c.spin * dt;
-    if (sp0 > 0.01) {
+    if (sp > 0.01) {
       const kAir = AIR_DRAG * (0.5 + 0.7854 * Math.abs(Math.sin(c.spinAngle)));
-      c.vel.multiplyScalar(1 / (1 + kAir * sp0 * dt));
+      c.vel.multiplyScalar(1 / (1 + kAir * sp * dt));
     }
     c.vel.y -= GRAVITY * dt;
     c.pos.addScaledVector(c.vel, dt);
     if (c.spin > 0.01) {
-      if (sp0 > 0.2) { _q1.setFromAxisAngle(c.axis, c.spin * dt); c.obj.quaternion.premultiply(_q1); }
+      if (sp > 0.2) { _q1.setFromAxisAngle(c.axis, c.spin * dt); c.obj.quaternion.premultiply(_q1); }
       c.spin *= Math.exp(-SPIN_AIR_DAMP * dt);
     }
 

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   落地页界面音效（v3.64.1）
+   落地页界面音效（v3.64.3：调大音量 + 启动期 suspended 直接排音，鼠标首点即响）
    音色与 YHMX runtime.js 一致。生命周期针对「只有第一次进网页响、后面都不响」根修：
    实测发现浏览器会给出 state === 'running' 但 currentTime 完全冻结（不推进）的假运行
    AudioContext，此时音符照常调度却永远不响，且只查 state / start() 根本看不出来。
@@ -20,7 +20,7 @@ function buildAudio() {
   const AudioEngine = window.AudioContext || window.webkitAudioContext;
   if (!AudioEngine) { soundOff = true; return false; }
   audio = new AudioEngine();
-  bus = audio.createGain(); bus.gain.value = 0.19; bus.connect(audio.destination);
+  bus = audio.createGain(); bus.gain.value = 0.35; bus.connect(audio.destination);   // 音量较 YHMX 原 0.19 提高约 1.8 倍
   noise = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.24), audio.sampleRate);
   const data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -114,7 +114,8 @@ function ping(start, freq, end, duration, volume, noiseType = false) {
 
 /* 与 YHMX runtime.js 的 beep() 同一套音色表。 */
 function beepNow(kind, section) {
-  if (!audio || audio.state !== 'running') return;
+  /* suspended 时同样允许排音：currentTime 冻结，resume 完成后立即播放；绝不能在启动期丢声 */
+  if (!audio || audio.state === 'closed') return;
   const now = audio.currentTime;
   if (kind === 'type') {
     if (document.hidden) return;
@@ -146,7 +147,7 @@ function beepNow(kind, section) {
   if (kind === 'hover') {
     if (now - last < 0.105) return;
     last = now;
-    ping(now, 1680, 1710, 0.036, 0.095); ping(now, 4000, 2200, 0.02, 0.15, true);
+    ping(now, 1680, 1710, 0.036, 0.15); ping(now, 4000, 2200, 0.02, 0.22, true);
     return;
   }
   if (kind === 'shutter' || section === 'gallery') {
@@ -179,7 +180,7 @@ function beepNow(kind, section) {
   } else if (kind === 'back') {
     ping(now, 831, 610, 0.13, 0.21); ping(now + 0.04, 417, 366, 0.13, 0.22);
   } else {
-    ping(now, 765, 1010, 0.075, 0.18); ping(now + 0.028, 1420, 1520, 0.08, 0.15);
+    ping(now, 765, 1010, 0.075, 0.28); ping(now + 0.028, 1420, 1520, 0.08, 0.24);
   }
 }
 

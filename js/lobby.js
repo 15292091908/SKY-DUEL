@@ -4,15 +4,15 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1620';
-import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1620';
-import { modeField, loadMode, modeList } from './mode.js?v=1620';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1620';
-import { audio } from './core.js?v=1620';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1620';
-import { backToMenu } from './reset.js?v=1620';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1620';
-import { startPickPhase } from './pick.js?v=1620';
+} from './state.js?v=1621';
+import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1621';
+import { modeField, loadMode, modeList } from './mode.js?v=1621';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1621';
+import { audio } from './core.js?v=1621';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1621';
+import { backToMenu } from './reset.js?v=1621';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1621';
+import { startPickPhase } from './pick.js?v=1621';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {

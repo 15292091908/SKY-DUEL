@@ -1,5 +1,5 @@
 /* ==========================================================================
-   落地页界面音效（v3.64.3：调大音量 + 启动期 suspended 直接排音，鼠标首点即响）
+   落地页界面音效（v3.64.4：加载即初始化 + hover 零输入直响，不依赖点击/按键）
    音色与 YHMX runtime.js 一致。生命周期针对「只有第一次进网页响、后面都不响」根修：
    实测发现浏览器会给出 state === 'running' 但 currentTime 完全冻结（不推进）的假运行
    AudioContext，此时音符照常调度却永远不响，且只查 state / start() 根本看不出来。
@@ -7,9 +7,10 @@
    + 隐藏时 suspend + closed 重建 + 手势内按冻结时钟直接调度（不等 resume promise）。
    ========================================================================== */
 
-let audio = null, bus = null, noise = null, last = -1, lastPin = -1, soundOff = false;
+let audio = null, bus = null, noise = null, last = -1e9, lastPin = -1, soundOff = false;
 const log = [];
 let lastInteract = -1e9, lastClock = 0, lastClockAt = 0, pending = null, retries = 0;
+let pendingHover = false, lastResumeTry = 0, lastPassiveTry = 0;
 
 function dropAudio() {
   if (audio) { try { const p = audio.close(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
@@ -52,9 +53,14 @@ export function beep(kind = 'click', section = '') {
   const nowMs = performance.now();
   if (kind !== 'hover') lastInteract = nowMs;
   pending = { kind, section, at: nowMs };
-  if (kind === 'hover' && (!audio || audio.state !== 'running')) return;  // hover 不在未运行 context 上积压
+  /* 页面加载即初始化；hover 也不再依赖点击/按键，浏览器放行 AudioContext 后划过按钮立即响 */
   if (!enableAudio() || !audio) return;
   if (audio.state !== 'running') {
+    if (kind === 'hover') {
+      /* suspended 时不积压音符：只记一次待播 hover，context 恢复后由 watchdog 补播 */
+      pendingHover = true;
+      return;
+    }
     const ua = typeof navigator !== 'undefined' ? navigator.userActivation : null;
     if (ua && !ua.isActive) return;
     /* suspended 时 currentTime 冻结，先按当前时钟排音，context 恢复即播 */
@@ -62,11 +68,29 @@ export function beep(kind = 'click', section = '') {
   beepNow(kind, section);
 }
 
-/* 看门狗：每 250ms 检查一次运行中的 context 音频时钟是否真正推进 */
+/* 看门狗：每 250ms 检查时钟推进 / 持续争取启动 / 补播待播 hover */
 function watchdog() {
-  if (!audio) return;
   const nowMs = performance.now();
-  if (document.hidden || audio.state !== 'running') { lastClock = audio.currentTime; lastClockAt = nowMs; return; }
+  if (!audio) {
+    /* 页面加载后持续低频尝试初始化（不涉及用户输入，浏览器允许时立即就绪） */
+    if (!document.hidden && !soundOff && nowMs - lastPassiveTry > 1000) { lastPassiveTry = nowMs; enableAudio(); }
+    return;
+  }
+  if (document.hidden) { lastClock = audio.currentTime; lastClockAt = nowMs; return; }
+  if (audio.state === 'suspended') {
+    /* 低频重试 resume（滚动/移动/交互后浏览器可能放行），成功且有待播 hover 时补播 */
+    if (nowMs - lastResumeTry > 1000) {
+      lastResumeTry = nowMs;
+      const p = audio.resume();
+      if (p && p.then) p.then(() => {
+        if (audio && audio.state === 'running' && pendingHover) { pendingHover = false; beepNow('hover'); }
+      }, () => {});
+    }
+    lastClock = audio.currentTime; lastClockAt = nowMs;
+    return;
+  }
+  if (audio.state !== 'running') { lastClock = audio.currentTime; lastClockAt = nowMs; return; }
+  if (pendingHover) { pendingHover = false; beepNow('hover'); }
   const dt = nowMs - lastClockAt;
   if (dt < 450) return;
   const adv = audio.currentTime - lastClock;
@@ -145,8 +169,10 @@ function beepNow(kind, section) {
     return;
   }
   if (kind === 'hover') {
-    if (now - last < 0.105) return;
-    last = now;
+    /* 节流用墙钟毫秒：suspended 时 currentTime 冻结，用音频时钟会把后续 hover 永久节流掉 */
+    const ms = performance.now();
+    if (ms - last < 105) return;
+    last = ms;
     ping(now, 1680, 1710, 0.036, 0.15); ping(now, 4000, 2200, 0.02, 0.22, true);
     return;
   }
@@ -200,9 +226,20 @@ function kindFor(el) {
 }
 
 export function installLandingSfx() {
-  /* 首次手势就初始化 AudioContext（pointerdown 在 click 之前） */
+  /* 页面加载即初始化 AudioContext 并争取自动播放（不依赖任何点击/按键；YHMX 的 pointerover 直接 beep 同思路） */
+  enableAudio();
+  if (document.readyState !== 'complete') window.addEventListener('load', () => enableAudio(), { once: true });
+
   document.addEventListener('pointerdown', () => enableAudio(), { capture: true, passive: true });
   document.addEventListener('keydown', () => enableAudio(), { capture: true });
+  /* 滚动与鼠标移动也推动浏览器放行音频上下文（无输入时只能靠页面自身的加载/交互信号） */
+  document.addEventListener('scroll', () => enableAudio(), { passive: true });
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse' && performance.now() - lastPassiveTry > 300) {
+      lastPassiveTry = performance.now();
+      enableAudio();
+    }
+  }, { passive: true });
 
   document.addEventListener('click', (e) => {
     const target = e.target && e.target.closest ? e.target.closest('a,button,.pcard,.mode') : null;
@@ -221,12 +258,13 @@ export function installLandingSfx() {
   setInterval(watchdog, 250);
 
   /* 离开页面立即 close 释放音频流（不用 unload 以保留 bfcache）；切后台 suspend 让出音频输出 */
-  window.addEventListener('pagehide', () => { pending = null; dropAudio(); });
+  window.addEventListener('pagehide', () => { pending = null; pendingHover = false; dropAudio(); });
   document.addEventListener('visibilitychange', () => {
     if (!audio || audio.state === 'closed') return;
     if (document.hidden) { try { const p = audio.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+    else enableAudio();   // 回到页面即争取恢复，配合 hover 无需按键
   });
-  window.addEventListener('pageshow', () => { if (audio && audio.state === 'closed') dropAudio(); });
+  window.addEventListener('pageshow', () => { if (audio && audio.state === 'closed') dropAudio(); else enableAudio(); });
 
   window.__landingSfx = { beep, enableAudio, log };
 }

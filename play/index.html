@@ -248,8 +248,18 @@
     .gmPill{min-width:104px;padding:7px 11px 7px 12px}
     .gmPill .d{display:none}
   }
-  .menuBottom{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:18px;
+  .menuBottom{position:absolute;bottom:0;left:0;right:0;display:flex;flex-wrap:wrap;justify-content:center;gap:14px;
     padding:28px 20px 36px;z-index:5}
+  .menuBottom .bigPill{padding:15px 34px}
+  .mmLocked{opacity:.45;pointer-events:none;filter:grayscale(.35)}
+  .mmCompact .sizeChoice{margin:8px 0 10px;gap:10px;justify-content:space-between}
+  .mmCompact .sizeCard{padding:9px 6px;max-width:none}
+  .mmRulesBox{margin-top:8px;padding:10px 12px;border:1px solid var(--app-border);border-radius:14px;background:rgba(255,255,255,.45)}
+  .mmStatusBig{font-size:14px;line-height:1.6;text-align:left;color:var(--app-text);min-height:22px}
+  .mmCurGm{margin:4px 0 8px;padding:8px 12px;border-radius:12px;background:rgba(37,99,235,.08);
+    border:1px solid rgba(37,99,235,.22);font-weight:700;color:var(--app-accent);font-size:14px;letter-spacing:1px}
+  .mmUrlRow input{flex:1;min-width:0;font-size:14px;color:var(--app-text);background:rgba(255,255,255,.75);
+    border:1px solid rgba(37,99,235,.16);border-radius:10px;padding:9px 12px;font-family:inherit}
   .bigPill{border:1px solid rgba(255,255,255,.95);border-radius:999px;padding:16px 42px;font-size:17px;letter-spacing:3px;
     color:#1e293b;background:linear-gradient(135deg,rgba(255,255,255,.78),rgba(255,255,255,.34));
     backdrop-filter:blur(18px) saturate(1.95);cursor:pointer;position:relative;
@@ -527,6 +537,7 @@ window.addEventListener('unhandledrejection', function(e) {
     <button class="bigPill" id="btnPractice" data-page-node-id="vQBBFZRZ6TMcIAE8emHhug">练习模式</button>
     <button class="bigPill" id="btnHost" data-page-node-id="wIaqQSfPOxMD0mGHvCA6Nh">创建房间</button>
     <button class="bigPill" id="btnJoin" data-page-node-id="2ii5K7qN4TDX6Rvs2dQFVr">加入房间</button>
+    <button class="bigPill" id="btnMm">匹配模式</button>
   </div>
 
   <!-- 二级面板容器（点主按钮后弹出） -->
@@ -650,6 +661,56 @@ window.addEventListener('unhandledrejection', function(e) {
       <div class="btnRow" style="justify-content:flex-start" data-page-node-id="Cg9XL2gza6JIokhclzEXRJ"><button class="small" id="btnBackFromJoin" data-page-node-id="EfyEHZGrAjJffYNwlyMLnq">返回</button></div>
     </div>
 
+    <!-- 匹配模式（v3.65）：自建匹配服撮合 + 星型 SDP 转发；DOM id 统一 mm 前缀，避免与结算面板 #matchPanel 冲突 -->
+    <div id="mmPanel" class="sigPanel mmCompact hidden">
+      <h3>匹配模式</h3>
+      <div class="step" style="text-align:left;margin-top:4px">匹配服务器链接</div>
+      <div class="nameRow mmUrlRow" style="margin-top:4px">
+        <input id="mmUrl" type="text" placeholder="填写服务器域名或链接，如 match.example.com">
+        <button class="small" id="mmProbeBtn" type="button">检测连接</button>
+      </div>
+      <div class="status" id="mmProbeStatus" style="text-align:left;margin:4px 0 2px">未检测 · 检测通过后才能开始匹配</div>
+
+      <div id="mmConfigArea" class="mmLocked">
+        <div class="nameRow"><span>你的名字</span><input id="mmName" maxlength="12" placeholder="必填：队友与对手都会看到这个名字"></div>
+        <div class="step" style="text-align:left;margin-top:8px">当前玩法<span style="font-weight:400;color:#64748b;font-size:11px;margin-left:6px">（直接沿用大厅上方已选玩法，切换上方卡片即可更换）</span></div>
+        <div class="mmCurGm" id="mmCurGm">空战对决</div>
+        <div class="step" style="text-align:left;margin-top:4px">人数规模</div>
+        <div class="sizeChoice" id="mmSizeChoice">
+          <div class="sizeCard sel" data-size="2"><div class="sizeName">1v1</div><div class="sizeDesc">双人对决</div></div>
+          <div class="sizeCard" data-size="6"><div class="sizeName">3v3</div><div class="sizeDesc">六人组队</div></div>
+          <div class="sizeCard" data-size="10"><div class="sizeName">5v5</div><div class="sizeDesc">十人决战</div></div>
+        </div>
+        <div class="step" style="text-align:left;margin-top:2px">对局模式</div>
+        <div class="sizeChoice" id="mmMtChoice">
+          <div class="sizeCard sel" data-mt="elim"><div class="sizeName">歼灭</div><div class="sizeDesc">五局三胜 · 阵亡后观战</div></div>
+          <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">阵亡 3 秒重生 · 先到目标击杀</div></div>
+        </div>
+      </div>
+
+      <div class="mmStatusBig status" id="mmStatus"></div>
+
+      <div id="mmRulesBox" class="mmRulesBox hidden">
+        <div class="step" id="mmRulesTitle" style="text-align:left">死斗 · 击杀目标</div>
+        <div id="mmKtInputRow" class="hidden">
+          <div class="ktRow" style="justify-content:flex-start;margin-top:6px">
+            <button class="small" id="mmKtMinus" type="button">−</button>
+            <input id="mmKtNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
+            <button class="small" id="mmKtPlus" type="button">+</button>
+            <button class="small" id="mmKtOk" type="button">确认规则并开始连接</button>
+          </div>
+          <div class="step" style="text-align:left;margin-top:2px">1–100，确认后立即为全员建立连接</div>
+        </div>
+      </div>
+
+      <div class="btnRow" style="justify-content:flex-start;margin-top:12px">
+        <button class="small" id="mmStartBtn" type="button">开始匹配</button>
+        <button class="small hidden" id="mmCancelBtn" type="button">取消匹配</button>
+        <button class="small" id="mmBackBtn" type="button">返回</button>
+      </div>
+      <div class="step" style="text-align:left;margin-top:8px;color:#64748b">匹配完成后自动断开匹配服务器，由随机指定的房主选图；纯 P2P 直连（不使用 STUN / TURN）。</div>
+    </div>
+
     <div id="mapLobbyPanel" class="sigPanel hidden" data-page-node-id="kGZg2qRFLerJCpJkS8qdF1">
       <h3 id="mapLobbyTitle" data-page-node-id="J1djUoeHMpXbTmvCWlfUmb">选择空域</h3>
       <div class="mapChoice" id="lobbyMapChoice" data-page-node-id="XbwTmhvNdSdZNC4BGHACDu">
@@ -716,6 +777,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1621"></script>
+<script type="module" src="../js/main.js?v=1623"></script>
 </body>
 </html>

@@ -4,19 +4,19 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1621';
-import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1621';
-import { modeField, loadMode, modeList } from './mode.js?v=1621';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1621';
-import { audio } from './core.js?v=1621';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1621';
-import { backToMenu } from './reset.js?v=1621';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1621';
-import { startPickPhase } from './pick.js?v=1621';
+} from './state.js?v=1623';
+import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1623';
+import { modeField, loadMode, modeList } from './mode.js?v=1623';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1623';
+import { audio } from './core.js?v=1623';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1623';
+import { backToMenu } from './reset.js?v=1623';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1623';
+import { startPickPhase } from './pick.js?v=1623';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 export function hideAllPanels() {
-  ['practicePanel', 'hostPanel', 'joinPanel', 'mapLobbyPanel', 'pickPanel'].forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
+  ['practicePanel', 'hostPanel', 'joinPanel', 'mapLobbyPanel', 'pickPanel', 'mmPanel'].forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
   const mb = $('menuBoxBody'); if (mb) mb.style.display = 'none';   // 二级面板容器
   /* 网页版（play/index.html）已把「帮助」移到落地页的「游戏指南」，这里查不到元素即跳过；
      帮助弹层若存在（老版页面残留），也要随面板一起收。 */
@@ -242,6 +242,7 @@ let switchSeq = 0;                       // 切换序号：只让最后一次切
 export async function setMenuGm(gm) {
   const seq = ++switchSeq;
   setGamemode(gm);
+  try { window.dispatchEvent(new CustomEvent('sd-gm-change', { detail: gm })); } catch (e) {}   // 通知匹配面板同步当前玩法
   document.querySelectorAll('#menuGmTabs .gmPill').forEach(p => p.classList.toggle('on', p.dataset.gm === gm));
   syncGmDeck(false);   // v3.32.9：选中项居中 + 折叠药丸改名 + 左右箭头可用状态
   const run = (async () => {

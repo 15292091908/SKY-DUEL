@@ -12,14 +12,18 @@
 const fs = require('fs');
 const path = require('path');
 
+// 镜像前重算匹配服 manifest.json 的 sha256 并把 .sh 统一为 LF（一键部署/自动更新直接从 GitHub 拉这些文件）
 const ROOT = path.join(__dirname, '..');
 const DST = path.join(ROOT, 'github');
+
+require('./match/gen-manifest.js');
+fs.writeFileSync(path.join(DST, '.gitattributes'), '*.sh text eol=lf\n', 'utf8');
 const SKIP_DIRS = new Set(['.gradle', 'build', '.idea', 'native-backup', 'node_modules']);
 const SKIP_FILES = new Set(['local.properties', 'README.md']);
 const TOP_FILES = ['index.html', 'favicon.svg', 'robots.txt', 'sitemap.xml', 'host-mini-world-arch.html', '部署说明.md', 'LICENSE'];
 const TOP_DIRS = ['play', 'js', 'vendor', 'articles', 'server', 'docs'];
 
-function mirror(src, dst) {
+function mirror(src, dst, isRoot) {
   if (!fs.existsSync(src)) return;
   fs.mkdirSync(dst, { recursive: true });
   const names = new Set(fs.readdirSync(src));
@@ -27,9 +31,10 @@ function mirror(src, dst) {
     const s = path.join(src, n), d = path.join(dst, n);
     if (fs.statSync(s).isDirectory()) {
       if (SKIP_DIRS.has(n)) continue;
-      mirror(s, d);
+      mirror(s, d, false);
     } else {
-      if (SKIP_FILES.has(n)) continue;
+      // 根目录 README.md 由 github/README.md 单独维护不覆盖；子目录 README（如 server/match/README.md）正常镜像
+      if (n === 'local.properties' || (isRoot && n === 'README.md')) continue;
       fs.copyFileSync(s, d);
     }
   }
@@ -52,6 +57,6 @@ for (const d of PURGE_DIRS) {
   if (fs.existsSync(p2)) { fs.rmSync(p2, { recursive: true, force: true }); console.log('  移除旧目录: ' + d); }
 }
 
-for (const d of TOP_DIRS) mirror(path.join(ROOT, d), path.join(DST, d));
+for (const d of TOP_DIRS) mirror(path.join(ROOT, d), path.join(DST, d), false);
 
 console.log('github/ 已镜像到当前代码（README 与 .gitignore 保留不动）');

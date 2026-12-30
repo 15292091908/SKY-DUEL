@@ -66,6 +66,25 @@ h1{
   font-family:var(--mono);font-size:.9em;padding:1px 5px;border:1px solid var(--line);
   background:#fff;color:var(--navy);
 }
+.pre-copy-wrap{margin:0 0 20px;border-radius:10px;overflow:hidden;border:1px solid rgba(11,27,63,.25)}
+.pre-bar{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#132b5c;color:#9fc0ff;font-size:11px;letter-spacing:1px}
+.pre-copy-wrap pre{margin:0!important;border:0!important;border-radius:0!important}
+.content pre{
+  position:relative;background:#0b1b3f;color:#e8f1ff;border-radius:10px;padding:16px 18px;
+  font-family:var(--mono);font-size:13px;line-height:1.75;overflow-x:auto;margin:0 0 20px;
+  border:1px solid rgba(11,27,63,.2);white-space:pre;
+}
+.content pre code{background:transparent;border:0;color:inherit;padding:0;font-size:inherit;white-space:pre}
+.copyBtn{
+  font-family:var(--sans);font-size:11px;font-weight:700;
+  padding:3px 11px;border-radius:6px;border:1px solid rgba(255,255,255,.28);
+  background:rgba(255,255,255,.14);color:#fff;cursor:pointer;
+}
+.copyBtn:hover{background:rgba(255,255,255,.26)}
+.content table{width:100%;border-collapse:collapse;margin:0 0 20px;font-size:13.5px;background:#fff;border:1px solid var(--line-strong)}
+.content th,.content td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;line-height:1.7}
+.content th{background:#eaf2ff;color:var(--navy);font-weight:700;white-space:nowrap}
+.content td code{font-size:.88em;overflow-wrap:anywhere}
 .callout{
   background:#fff;border:1px solid var(--line-strong);border-left:3px solid var(--orange);
   padding:16px 20px;margin:0 0 20px;font-size:14.5px;line-height:1.95;color:var(--ink-2);

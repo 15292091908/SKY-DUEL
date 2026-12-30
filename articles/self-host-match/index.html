@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>玩家自己开一台匹配服：一键部署、后台网页与命令行实战 · 苍穹对决技术专栏</title>
+<meta name="description" content="手把手教你在 Ubuntu / Debian 服务器上一条命令部署《苍穹对决》匹配服务器：域名解析、HTTPS 自动证书、/admin 管理后台、流量图表、skyduel-match 命令行配置与自动更新排错。">
+<meta name="keywords" content="匹配服务器部署,Ubuntu部署,Debian一键脚本,Caddy HTTPS,管理后台,skyduel-match,自动更新,苍穹对决">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#eef6fd">
+<meta property="og:type" content="article">
+<meta property="og:title" content="玩家自己开一台匹配服：一键部署、后台网页与命令行实战">
+<meta property="og:description" content="一条命令在 Ubuntu/Debian 部署匹配服，带 /admin 后台流量图表与 skyduel-match 命令行管理工具。">
+<meta property="og:locale" content="zh_CN">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="canonical" href="https://game.4365754.xyz/articles/self-host-match/">
+<meta property="og:url" content="https://game.4365754.xyz/articles/self-host-match/">
+<meta property="og:image" content="https://game.4365754.xyz/favicon.svg">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "苍穹对决", "item": "https://game.4365754.xyz/" },
+        { "@type": "ListItem", "position": 2, "name": "技术专栏", "item": "https://game.4365754.xyz/#tech" },
+        { "@type": "ListItem", "position": 3, "name": "自建匹配服实战" }
+      ]
+    },
+    {
+      "@type": "BlogPosting",
+      "@id": "https://game.4365754.xyz/articles/self-host-match/#article",
+      "headline": "玩家自己开一台匹配服：一键部署、后台网页与命令行实战",
+      "description": "Ubuntu/Debian 一键部署匹配服：域名解析、HTTPS 证书、/admin 后台、命令行配置与自动更新常见问题。",
+      "inLanguage": "zh-CN",
+      "datePublished": "2026-12-30",
+      "dateModified": "2026-12-30",
+      "author": { "@type": "Organization", "name": "Sky Duel", "url": "https://game.4365754.xyz/" },
+      "publisher": { "@type": "Organization", "name": "Sky Duel", "url": "https://game.4365754.xyz/" },
+      "mainEntityOfPage": "https://game.4365754.xyz/articles/self-host-match/",
+      "articleSection": "联机运维",
+      "about": { "@type": "VideoGame", "name": "苍穹对决", "alternateName": "Sky Duel" }
+    }
+  ]
+}
+</script>
+<link rel="stylesheet" href="/articles/_theme.css">
+</head>
+<body>
+<div class="topbar">
+  <a class="back" href="/">← 返回首页</a>
+  <a class="brand" href="/#tech"><i></i>SKY DUEL · 技术专栏</a>
+</div>
+<div class="wrap">
+  <div class="kicker">SERVER OPS · 07</div>
+  <h1>玩家自己开一台匹配服：一键部署、后台网页与命令行实战</h1>
+  <div class="meta">《苍穹对决》技术专栏 · 联机运维篇 · 约 2100 字 · 阅读 7 分钟</div>
+  <div class="content">
+    <p>《苍穹对决》官方不需要为匹配模式买服务器：谁手里有一台空闲的 VPS，花一条命令就能把「公共红娘」搭起来，把链接丢给朋友或发到群里，大家填上同一个链接就能互相匹配。这一篇是写给<b>打算开服的玩家</b>的完整操作手册：从域名解析、安装命令，到后台网页看流量、用命令行改参数，再到自动更新和排错。</p>
+
+    <h2>一、开服前要准备的三样东西</h2>
+    <ul>
+      <li><b>一台 Ubuntu 或 Debian 服务器</b>：支持 Ubuntu 20.04 / 22.04 / 24.04，Debian 11 / 12 / 13（x86_64 或 arm64 均可）。匹配服非常轻：不中转对局流量、不存数据库、不用 Redis、不用 <code>npm install</code> 任何包，内存 512MB 起步就绰绰有余。</li>
+      <li><b>一个域名，且解析到这台服务器的公网 IP</b>：例如你有 <code>example.com</code>，在域名解析后台加一条 A 记录，主机记录填 <code>match</code>，值填服务器公网 IP，得到 <code>match.example.com</code>。</li>
+      <li><b>开放 TCP 80 与 443 端口</b>：去云服务商控制台的「安全组 / 防火墙」放行 80 和 443（如果系统开了 <code>ufw</code>，安装脚本会自动帮你放行）。80 端口是自动申请 Let's Encrypt 证书时验证域名归属用的，443 端口是玩家连进来用的。</li>
+    </ul>
+    <div class="callout"><b>为什么不能用纯 IP 直接跑？</b>游戏托管在 <code>https://game.4365754.xyz</code>。浏览器有一条硬性安全规定（混合内容拦截）：HTTPS 网页不允许连接明文的 <code>ws://</code> 或 <code>http://</code> 服务，必须连加密的 <code>wss://</code>；而 Let's Encrypt 这类免费证书机构只给域名签发受信任证书，自签证书浏览器会直接拒绝。所以脚本要求你提供域名，由 Caddy 自动搞定证书申请、续期与反代，省心且合规。</div>
+
+    <h2>二、一条命令完成安装</h2>
+    <p>登录你的服务器终端（需要 root 权限，普通用户用 <code>sudo</code>），把命令末尾的 <code>match.example.com</code> 换成你的域名后整段复制执行：</p>
+    <pre>curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --domain match.example.com</pre>
+    <p>如果服务器在境内、拉 GitHub Raw 很慢，可以用 jsDelivr 镜像源版本：</p>
+    <pre>curl -fsSL https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match/install.sh | sudo bash -s -- --domain match.example.com --source https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match</pre>
+    <p>脚本大约 1~2 分钟跑完（主要时间花在 apt 安装与首次申请证书上），它会依次完成：</p>
+    <ol style="margin:0 0 20px;padding-left:22px;line-height:1.95;color:#3C4654">
+      <li>检查系统为 Ubuntu / Debian、检查 <code>--domain</code> 是合法域名而非纯 IP；</li>
+      <li>安装 Node.js 20（若服务器已有 ≥ 18 的 Node 就直接复用）与 curl、sha256sum 等基础工具；</li>
+      <li>下载匹配服程序与 <code>manifest.json</code>，逐个核对 <b>SHA-256 哈希</b>并执行 <code>node --check</code> 语法检查，通过后安装到 <code>/opt/skyduel-match/</code>，并创建全局命令 <code>/usr/local/bin/skyduel-match</code>；</li>
+      <li>创建 systemd 服务 <code>skyduel-match.service</code>（开机自启、崩溃 3 秒后自动拉起）与定时更新任务（默认每天本地时间 <b>00:00</b> 执行一次更新）；</li>
+      <li>安装 Caddy，把 <code>/etc/caddy/Caddyfile</code> 写成你的域名反代到 <code>127.0.0.1:8788</code>（原 Caddyfile 会先备份成 <code>/etc/caddy/Caddyfile.bak.&lt;时间戳&gt;</code>），重启 Caddy 申请 HTTPS 证书。后端端口只绑定 <code>127.0.0.1</code>，外网无法绕过 HTTPS 直连它。</li>
+    </ol>
+    <p>安装完成后，用浏览器打开 <code>https://你的域名/healthz</code>，看到包含 <code>"ok":true</code> 的 JSON 就说明已经在线了。把这个域名（或带 <code>https://</code> 的完整链接）发给朋友，大家在游戏大厅底部点「匹配模式」→ 填入链接 →「检测连接」通过 → 设好人数与歼灭/死斗 → 点「开始匹配」即可。玩法就是大家各自在大厅上方选好的玩法，只有选相同玩法、相同人数和规则的人才会互相匹配到。</p>
+
+    <h2>三、后台管理网页（/admin）：看流量图表与改配置</h2>
+    <p>在浏览器里打开 <code>https://你的域名/admin</code>，就能看到简洁的管理后台：</p>
+    <ul>
+      <li><b>登录凭据</b>：默认用户名 <code>admin</code>，默认密码 <code>admin</code>。<b>公网服务器请务必在登录后立刻到「账号安全」里改掉默认密码</b>。密码在服务器上只保存 scrypt 加盐哈希（不是明文），登录 Cookie 为 <code>HttpOnly</code>（脚本读不到），同一 IP 短时间连续输错 6 次会锁定 5 分钟防爆破。</li>
+      <li><b>流量与状态图表</b>：面板每 2.5 秒自动刷新，保留最近 10 分钟历史。你能看到：当前在线 WebSocket 连接数、各队列排队人数与分布、正在撮合的组数、累计完成匹配局数、整组回队列重排次数、心跳超时踢出次数，以及两张实时折线图——<b>收/发网络吞吐（KB/s）</b>与<b>在线人数 / 排队人数走势</b>。</li>
+      <li><b>运行参数与自动更新设置</b>：可以直接在表单里改下列项并点保存，<b>1 秒内热生效，不重启服务、不断开正在排队的玩家</b>；还可以一键「立即检查更新」或「重启服务」。</li>
+    </ul>
+
+    <h2>四、命令行管理（skyduel-match）：网页能改的，命令全能改</h2>
+    <p>喜欢 SSH 终端、或者想写自动化脚本？所有后台网页能修改的项目，用 <code>skyduel-match</code> 命令行工具全都可以改，而且<b>两者读写的是同一个文件 <code>/etc/skyduel-match/config.json</code></b>（权限 0600，原子写入），改完同样是 1 秒内热生效。</p>
+    <pre># 查看状态与完整配置
+sudo skyduel-match status
+sudo skyduel-match config
+
+# 修改运行参数（支持英文原名或短横线别名）
+sudo skyduel-match set note "老张的公益服"
+sudo skyduel-match set connect-timeout 40        # P2P 连接限时（默认 35，范围 15~120 秒）
+sudo skyduel-match set rules-timeout 40          # 房主确认规则限时（默认 35，范围 10~120 秒）
+sudo skyduel-match set heartbeat-timeout 60      # 心跳超时踢出（默认 45，范围 20~180 秒）
+sudo skyduel-match set max-conns-per-ip 30       # 单 IP 最大连接（默认 20，范围 2~200）
+sudo skyduel-match set msg-rate 50               # 消息速率（默认 40，范围 10~500 条/秒）
+
+# 自动更新与维护窗口（on / off 控制开关）
+sudo skyduel-match set auto-update on
+sudo skyduel-match set update-time 04:00         # 改成每天凌晨 4 点更新，停新接入自动变成 03:55
+sudo skyduel-match set maintenance on
+
+# 修改后台用户名与密码（改密码后其它所有已登录网页会话立即失效）
+sudo skyduel-match set-admin myname
+sudo skyduel-match set-password MyNewPass123
+# 如果忘记后台密码：SSH 登录服务器执行下面命令即可直接重置，不需要旧密码
+sudo skyduel-match set-password</pre>
+    <p>不带密码参数执行 <code>set-password</code> 时会进入交互式输入（打字不回显），适合在旁人面前操作。其余常用维护命令：</p>
+    <table>
+      <thead><tr><th>命令</th><th>作用</th></tr></thead>
+      <tbody>
+        <tr><td><code>sudo skyduel-match update</code></td><td>立即检查并拉取最新服务端代码（不受定时与 autoUpdate 开关限制）</td></tr>
+        <tr><td><code>sudo skyduel-match update --force</code></td><td>强制重装一次当前最新版本</td></tr>
+        <tr><td><code>sudo skyduel-match restart</code></td><td>重启匹配服务（systemd 自动拉起）</td></tr>
+        <tr><td><code>sudo skyduel-match logs</code></td><td>查看最近 60 行运行日志（持续跟踪可用 <code>journalctl -u skyduel-match -f</code>）</td></tr>
+        <tr><td><code>sudo skyduel-match help</code></td><td>列出全部子命令、全部可配置键名及取值范围</td></tr>
+        <tr><td><code>sudo skyduel-match uninstall</code></td><td>卸载匹配服（移除服务、配置与 Caddy 反代，保留 Caddy/Node 本体）</td></tr>
+      </tbody>
+    </table>
+
+    <h2>五、自动更新机制，以及「一天发两个版本」会怎样</h2>
+    <p>很多服主担心无人值守更新会把服务搞坏，或者作者一天连发两版导致版本混乱。这套更新器专门为「随手开源、玩家自跑」的场景做了安全护栏：</p>
+    <ul>
+      <li><b>定时规则</b>：默认每天服务器本地时间 <code>00:00</code> 更新，<code>23:55</code>（提前 5 分钟）起停止新玩家入队（新排队请求会收到维护提示，游戏客户端会每 5 秒自动重试；<b>已经在排队或已经在匹配中的这一轮不受影响，正常跑完</b>）。定时器每 5 分钟唤醒一次脚本核对配置，因此你把 <code>update-time</code> 改成其它时刻（如 <code>04:00</code>）也能在对应时间准点执行且每天只执行一次。</li>
+      <li><b>一天发两个版本会不会出问题？不会。</b>第一，更新判断同时比较<b>版本号与已安装文件的 SHA-256 哈希</b>——即使作者一天发两版却忘了改版本号字符串，只要代码内容变了照样能识别出来。第二，如果两版都在 0 点前发布，下一次定时检查会<b>直接安装最新那一版</b>（无状态服务跳过中间版本完全安全）。第三，如果第二版是在当天 0 点之后才发布的，它默认等到下一次定时时间才更新；你不想等，随时运行一次 <code>sudo skyduel-match update</code> 或在后台点「立即检查更新」就能立刻装上。</li>
+      <li><b>四道安全保险</b>：① 同一时刻只允许一个更新进程运行（原子目录锁）；② 下载到临时目录逐个核对 SHA-256 并做 <code>node --check</code> 语法检查，任一不过绝不碰线上文件；③ 覆盖前自动备份最近 5 份旧版本；④ 覆盖重启后主动探测 <code>/healthz</code>，<b>若新版本起不来，自动回滚到旧版并重新拉起</b>。你的配置文件 <code>config.json</code> 不在更新覆盖清单里，密码和自定义参数永远不会被升级重置。</li>
+    </ul>
+
+    <h2>六、常见问题排查</h2>
+    <ul>
+      <li><b>游戏里点「检测连接」提示失败或超时</b>：① 先确认域名 A 记录已生效（在电脑上 <code>ping 你的域名</code> 看是否解析到服务器 IP）；② 浏览器直接访问 <code>https://你的域名/healthz</code>，打不开说明 80/443 没放行或证书还没签下来（看 <code>journalctl -u caddy -n 50</code>）；③ 确认游戏里没把链接填成 <code>http://</code>，填域名本身最稳妥。</li>
+      <li><b>匹配很快成功，但 P2P 连上后超时回队列</b>：因为坚持不用 STUN/TURN，说明你们这批玩家中有人所在的 NAT 环境无法与房主直接握手。这不会卡住其它人——整组会自动回队列优先重聚换人重试；也可以请房主换网络热点再试。</li>
+      <li><b>后台密码忘了</b>：SSH 登录服务器执行 <code>sudo skyduel-match set-password 新密码</code> 立刻重置，不需要重启服务，旧会话也会自动全部失效。</li>
+    </ul>
+  </div>
+  <div class="pager">
+    <a href="/articles/matchmaker/" class="prev"><div class="dir">← 上一篇</div><div class="pt">匹配服务器只做“红娘”：为什么配对成功后立刻断开</div></a>
+    <a href="/articles/ws-vs-p2p/" class="next"><div class="dir">下一篇 →</div><div class="pt">为什么对局用 P2P、匹配用 WebSocket？</div></a>
+  </div>
+</div>
+<footer><b>SKY DUEL</b> · 苍穹对决 — 纯前端 3D 空战网页游戏 · 技术专栏</footer>
+<script src="/articles/_code.js"></script>
+</body>
+</html>

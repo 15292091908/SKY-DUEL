@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>匹配服务器只做“红娘”：为什么配对成功后立刻断开 · 苍穹对决技术专栏</title>
+<meta name="description" content="《苍穹对决》匹配模式的设计：玩家自部署 WebSocket 匹配服只做凑人、随机指定房主、死斗击杀目标确认与 SDP 转发，P2P 全通后主动断开，对局交回房主星型小世界，且坚持不使用 STUN/TURN。">
+<meta name="keywords" content="匹配服务器,WebRTC信令,自建匹配,随机房主,掉线重聚,优先重聚,P2P游戏,苍穹对决">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#eef6fd">
+<meta property="og:type" content="article">
+<meta property="og:title" content="匹配服务器只做“红娘”：为什么配对成功后立刻断开">
+<meta property="og:description" content="撮合时不碰房主权威，配对完即断开：苍穹对决自建匹配服务器的职责边界与状态机。">
+<meta property="og:locale" content="zh_CN">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="canonical" href="https://game.4365754.xyz/articles/matchmaker/">
+<meta property="og:url" content="https://game.4365754.xyz/articles/matchmaker/">
+<meta property="og:image" content="https://game.4365754.xyz/favicon.svg">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "苍穹对决", "item": "https://game.4365754.xyz/" },
+        { "@type": "ListItem", "position": 2, "name": "技术专栏", "item": "https://game.4365754.xyz/#tech" },
+        { "@type": "ListItem", "position": 3, "name": "匹配服务器只做红娘" }
+      ]
+    },
+    {
+      "@type": "BlogPosting",
+      "@id": "https://game.4365754.xyz/articles/matchmaker/#article",
+      "headline": "匹配服务器只做“红娘”：为什么配对成功后立刻断开",
+      "description": "玩家自部署 WebSocket 匹配服务器只负责凑人、随机指定房主、死斗击杀目标确认与 SDP 转发；P2P 全通后断开连接，对局交回房主星型小世界。",
+      "inLanguage": "zh-CN",
+      "datePublished": "2026-12-30",
+      "dateModified": "2026-12-30",
+      "author": { "@type": "Organization", "name": "Sky Duel", "url": "https://game.4365754.xyz/" },
+      "publisher": { "@type": "Organization", "name": "Sky Duel", "url": "https://game.4365754.xyz/" },
+      "mainEntityOfPage": "https://game.4365754.xyz/articles/matchmaker/",
+      "articleSection": "联机原理",
+      "about": { "@type": "VideoGame", "name": "苍穹对决", "alternateName": "Sky Duel" }
+    }
+  ]
+}
+</script>
+<link rel="stylesheet" href="/articles/_theme.css">
+</head>
+<body>
+<div class="topbar">
+  <a class="back" href="/">← 返回首页</a>
+  <a class="brand" href="/#tech"><i></i>SKY DUEL · 技术专栏</a>
+</div>
+<div class="wrap">
+  <div class="kicker">UNDER THE HOOD · 06</div>
+  <h1>匹配服务器只做“红娘”：为什么配对成功后立刻断开</h1>
+  <div class="meta">《苍穹对决》技术专栏 · 联机原理篇 · 约 1900 字 · 阅读 6 分钟</div>
+  <div class="content">
+    <p>前面五篇讲清楚了一件事：《苍穹对决》的对局不需要游戏服务器——房主就是服务器。但到了陌生人社交场景，新的问题出现了：好友之间可以互相传房间码、复制邀请码，<b>陌生人怎么找到彼此？</b>传统解法是官方租一堆服务器，把登录、队列、房间、结算全管起来。而我们给出的答案更符合这款游戏的性格：<b>把匹配服务器代码开源给玩家，谁想开谁自己部署；它只负责“撮合与牵线”，绝不碰对局。</b></p>
+
+    <h2>一、为什么匹配服务器不承担房主功能</h2>
+    <p>如果把房主功能搬到匹配服务器上，就意味着每一次移动、每一发子弹、每一次命中结算都要经过这台由某位热心玩家租来的机器：它的上行带宽成了十个人的瓶颈，它上面的程序还要做对局模拟，延迟和公平性都会受到影响。更重要的是，那就不再是“完全自部署的无状态小工具”了。</p>
+    <p>所以匹配服务器的职责被刻意压到最薄：<b>它只管两条浏览器握手之前的事</b>——确认你想玩的玩法、人数与规则；把同队列的人凑成一组；随机指定一名玩家当房主；帮这组人互相转交 WebRTC 的“名片”（SDP offer 与 answer）。一旦房间里的人全部跟房主建立起 WebRTC DataChannel、完成 <code>hello / team</code> 握手、并且通过房主发起的延迟门槛检测，匹配服务器就收到房主的 <code>done</code> 信号，向全组广播后立即关闭所有匹配连接。此后的选图、选阵营、命中裁决、击杀计分、掉线与“再来一局”，走的全部是跟好友房一模一样的原有房主代码。</p>
+    <div class="callout">一句话概括：<b>匹配服务器只管开局前的“牵线”，牵完线就退场；进图以后，房主还是唯一的裁判。</b>因此即使匹配服务器在打架中途关机，已经开始的对局也完全不受影响。</div>
+
+    <h2>二、撮合条件与“击杀目标由房主填”</h2>
+    <p>玩家填好服务器链接、点击「检测连接」（客户端用 4 秒超时请求一次 <code>GET /healthz</code>）通过后，就可以开始匹配。<b>玩法不需要在匹配面板里再选一遍</b>——直接沿用大厅上方已经选好的玩法卡，人数（1v1 / 3v3 / 5v5）与对局模式（歼灭 / 死斗）则可以在匹配面板里设定，默认还会跟你刚才在创建房间选好的规模与规则互通。</p>
+    <p>服务器内部按 <code>玩法ID|人数|对局模式</code> 三个维度把队列严格分开。玩 <code>dogfight</code> 1v1 歼灭的人绝不会被塞进 <code>tank</code> 1v1 死斗里——服务器不会硬凑“差不多的人”，宁可让你多等一会儿，也不让你进图后才发现玩法或规则不对。</p>
+    <p>那死斗的击杀目标（1~100）为什么不让排队的人各自填？因为如果每个人填一个数，服务器永远不知道该用谁的。所以流程设计成：<b>成组并随机选出房主后，先停在匹配面板让房主填击杀目标</b>（默认填上次用过的数值，房主有独立的确认倒计时），房主确认后服务器才把 <code>kt</code> 连同名单发给全组，再开始 WebRTC 建连。歼灭模式没有击杀目标概念，跳过这一步直接开始建连。</p>
+
+    <h2>三、星型 SDP 转发：不加一行房主逻辑怎么复用</h2>
+    <p>你的浏览器收到 <code>start</code> 时，本地会先做四件小事：切到匹配对应的模式包（如果你大厅选的就是它，连切换都不用）、按房主规则设置好 <code>matchType / killTarget</code>、把自己标记为房主或加入方（<code>iAmHost</code>）、初始化房主规模 <code>netSize</code>。接下来发生的事情跟「创建房间」没有任何区别：</p>
+    <ul>
+      <li><b>房主</b>为每个非房主成员各 <code>new Net()</code> 并 <code>wireNet</code>，并发生成 offer，经匹配服务器转给对应成员；</li>
+      <li><b>加入方</b>收到服务器转来的房主 offer，用同一个 <code>Net.join()</code> 生成 answer 回传，P2P 通道一打开就自动发出 <code>hello</code>；</li>
+      <li><b>房主</b>收到 <code>hello</code> 后按原有逻辑随机分配红蓝阵营、回传 <code>team</code> 报文（其中自动附带 <code>mt</code> 与 <code>kt</code>）并立即开始延迟采样；</li>
+      <li><b>最后一名玩家延迟达标</b>时，房主端自动触发 <code>startMapLobby()</code> 进入选图大厅，同时向匹配服务器汇报 <code>done</code>，全员一起退出匹配连接。</li>
+    </ul>
+    <p>为了防止有人猜到匹配编号往里乱塞 SDP，服务器给每个连接分配内部成员 ID（<code>m1</code>~<code>m10</code>），所有 <code>sdp</code> 报文只能发给<b>同组内指定的成员 ID</b>，而收件方看到的 <code>from</code> 字段是由服务器根据连接归属填写的，发送者自己写什么都没用。SDP 文本本身也限制最大 32KB 且只接受合法 Base64 字符。</p>
+
+    <h2>四、坚持不用 STUN / TURN，以及失败的代价怎么兜</h2>
+    <p>游戏立项的第一宗旨之一就是不用 STUN 也不用 TURN，匹配模式同样遵守：<code>iceServers: []</code> 原封不动，服务器既不会下发 STUN 地址，更不会把任何玩家的游戏数据当中继流量转发。</p>
+    <p>纯直连的好处是零中转成本、低延迟、玩家 IP 不会暴露给任何流量中继商；代价是陌生人之间如果隔着对称型 NAT 等严格网络环境，P2P 握手有可能失败。既然不做“失败后悄悄改走服务器中转”（那样服务器就要承担海量流量了），那就把失败处理得干脆利落：</p>
+    <ul>
+      <li><b>成组后有人 25~30 秒内没连上（服务端另有整体超时兜底）、P2P 中途断开、被房主延迟门槛踢出或掉线</b> → 只要匹配连接还没正式宣告 <code>done</code>，整组立即作废，所有仍在连接上的成员收到 <code>requeue</code>。</li>
+      <li><b>优先重聚</b>：服务器在发 <code>requeue</code> 时附一个临时的 <code>preferToken</code>，大家自动回到队列并带上这个标记。撮合时队首的种子玩家会优先把带相同标记的同伴拉进同一组，剩下的空位再按先来后到补路人。这样“6 个人里掉了 1 个”不需要 6 个人全拆成陌生人，原班 5 人还能优先聚在一起等 1 个补位。这个标记用一次就消费掉，不会把临时同伴永远绑死在一起。</li>
+      <li><b>主动取消与掉线区分</b>：你自己点「取消匹配」，服务器只把你移出、把其他人送回队列重聚，你自己安静地留在匹配面板；而如果是你掉线，是剩余的人收到重排通知，你重连后作为普通排队者重新入队。</li>
+      <li><b>匹配阶段 WS 断线自动恢复</b>：还没收到 <code>done</code> 时匹配服务器连接意外断开（包括维护重启），客户端每 5 秒自动重连服务器并按原条件重新入队，面板全程提示状态，不需要玩家重新填链接。</li>
+    </ul>
+
+    <h2>五、生命周期对比：房间码、手动交换与匹配模式</h2>
+    <table>
+      <thead><tr><th>方式</th><th>谁来找人</th><th>信令通道</th><th>对局时是否还连着信令</th></tr></thead>
+      <tbody>
+        <tr><td><b>匹配模式（新）</b></td><td>自部署匹配服按队列自动凑人、随机房主</td><td>WS（<code>/match</code>）双向长连接</td><td><b>否</b>，全员连上即主动断开</td></tr>
+        <tr><td>6 位房间码</td><td>房主建房发码给好友</td><td>公共 MQTT（WSS）或自部署 HTTP <code>/signal</code></td><td>否，加入方 answer 送达即释放连接</td></tr>
+        <tr><td>邀请码 / 应答码</td><td>完全人工复制粘贴</td><td>无（QQ / 微信 / 任何聊天工具）</td><td>否，从不连任何服务器</td></tr>
+      </tbody>
+    </table>
+    <p>三条路殊途同归：最终建立的都是同样一套房主星型 WebRTC DataChannel 直连。你把三条路都留着，任何时候想跟谁玩都不会被一台服务器卡死。</p>
+  </div>
+  <div class="pager">
+    <a href="/articles/netcode/" class="prev"><div class="dir">← 上一篇</div><div class="pt">弱网生存手册：丢包、抖动与那道 150ms 门槛</div></a>
+    <a href="/articles/self-host-match/" class="next"><div class="dir">下一篇 →</div><div class="pt">玩家自己开一台匹配服：一键部署、后台与命令行实战</div></a>
+  </div>
+</div>
+<footer><b>SKY DUEL</b> · 苍穹对决 — 纯前端 3D 空战网页游戏 · 技术专栏</footer>
+<script src="/articles/_code.js"></script>
+</body>
+</html>

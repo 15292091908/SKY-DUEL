@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>为什么对局用 P2P、匹配用 WebSocket？信令与数据通道的分工哲学 · 苍穹对决技术专栏</title>
+<meta name="description" content="浏览器之间为什么不能直接用 WebSocket 互联？为什么匹配用 WebSocket 最合适、游戏对局却必须走 WebRTC DataChannel？本文讲清 UDP 与 TCP、队头阻塞、信令生命周期与 NAT 直连的关系。">
+<meta name="keywords" content="WebSocket,WebRTC,DataChannel,队头阻塞,UDP,TCP,P2P,信令服务器,苍穹对决">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#eef6fd">
+<meta property="og:type" content="article">
+<meta property="og:title" content="为什么对局用 P2P、匹配用 WebSocket？">
+<meta property="og:description" content="从浏览器网络模型讲清：为什么匹配服务器适合 WebSocket，而游戏数据帧必须走 WebRTC DataChannel。">
+<meta property="og:locale" content="zh_CN">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="canonical" href="https://game.4365754.xyz/articles/ws-vs-p2p/">
+<meta property="og:url" content="https://game.4365754.xyz/articles/ws-vs-p2p/">
+<meta property="og:image" content="https://game.4365754.xyz/favicon.svg">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "苍穹对决", "item": "https://game.4365754.xyz/" },
+        { "@type": "ListItem", "position": 2, "name": "技术专栏", "item": "https://game.4365754.xyz/#tech" },
+        { "@type": "ListItem", "position": 3, "name": "为什么对局用 P2P 匹配用 WebSocket" }
+      ]
+    },
+    {
+      "@type": "BlogPosting",
+      "@id": "https://game.4365754.xyz/articles/ws-vs-p2p/#article",
+      "headline": "为什么对局用 P2P、匹配用 WebSocket？信令与数据通道的分工哲学",
+      "description": "WebSocket 是浏览器到服务器的 TCP 长连接，不能直接浏览器互联；匹配阶段需要双向实时推送所以选 WS，对局高频数据帧必须走 WebRTC DataChannel。",
+      "inLanguage": "zh-CN",
+      "datePublished": "2026-12-30",
+      "dateModified": "2026-12-30",
+      "author": { "@type": "Organization", "name": "Sky Duel", "url": "https://game.4365754.xyz/" },
+      "publisher": { "@type": "Organization", "name": "Sky Duel", "url": "https://game.4365754.xyz/" },
+      "mainEntityOfPage": "https://game.4365754.xyz/articles/ws-vs-p2p/",
+      "articleSection": "网络协议",
+      "about": { "@type": "VideoGame", "name": "苍穹对决", "alternateName": "Sky Duel" }
+    }
+  ]
+}
+</script>
+<link rel="stylesheet" href="/articles/_theme.css">
+</head>
+<body>
+<div class="topbar">
+  <a class="back" href="/">← 返回首页</a>
+  <a class="brand" href="/#tech"><i></i>SKY DUEL · 技术专栏</a>
+</div>
+<div class="wrap">
+  <div class="kicker">PROTOCOLS · 08</div>
+  <h1>为什么对局用 P2P、匹配用 WebSocket？</h1>
+  <div class="meta">《苍穹对决》技术专栏 · 网络协议篇 · 约 1800 字 · 阅读 5 分钟</div>
+  <div class="content">
+    <p>很多朋友第一次看到「匹配模式用 WebSocket 连服务器、匹配成功后断开再玩 P2P」，心里都会冒出一个问题：<b>既然能用 WebSocket，为什么游戏对局不一直用 WebSocket？浏览器之间不能直接开 WebSocket 互相连吗？</b>这一篇从协议底层把这件事讲透，顺便解释为什么我们连 STUN / TURN 也不加。</p>
+
+    <h2>一、浏览器之间确实不能直接开 WebSocket</h2>
+    <p><b>WebSocket 本质上是一条跑在 TCP 之上的双向长连接。</b>它的标准握手是从一个 HTTP 的 <code>Upgrade</code> 请求开始的：客户端说“我想升级成 WebSocket”，服务端回复 <code>101 Switching Protocols</code>，连接才算建立。</p>
+    <p>注意这里的角色：必须有一方<b>监听端口</b>当服务端，另一方主动发起连接。而在浏览器的安全沙箱里，网页 JavaScript <b>只能主动发起连接（客户端），绝对不能监听端口接受别人连进来（服务端）</b>——既没有 <code>listen()</code> API，也受家用 NAT 隔离。所以两台浏览器之间想用 WebSocket 通信，<b>必须经过一台有公网 IP 的中间服务器做转发</b>：A 发给服务器，服务器转给 B。</p>
+    <p>游戏对局如果全走这种「浏览器 → 服务器 → 浏览器」的 WebSocket 中转，意味着什么？所有位置、子弹、命中的数据都要先到这台服务器再绕一圈。如果这台服务器是某位玩家自己用家用宽带或廉价 VPS 部署的，它一家的上下行带宽和机器性能就要扛起全场十个人的数据转发——既慢，又把服务器变成了瓶颈。</p>
+
+    <h2>二、对局数据为什么不能走 TCP：队头阻塞与 UDP</h2>
+    <p>就算你不介意过一台中转服务器，把游戏实时状态放在 TCP（WebSocket 底层）上传输，还有另一个更致命的手感问题：<b>队头阻塞（Head-of-Line Blocking）</b>。</p>
+    <p>TCP 为了保证「字节一个不少、顺序严格不乱」，一旦中间有一个数据包在路上丢了，后面的包哪怕已经到齐了，也必须排在缓冲区里等那个丢包重传回来才能交给上层应用。在下载文件时这很好；但在 20Hz 的飞机对局里，第 105 号位置包丢了，第 106、107、108 号位置包就被卡在后面一起迟到，等补回来的一瞬间画面里的飞机会「瞬移」——玩家看到的是卡顿，而不是流畅飞行。</p>
+    <p>WebRTC DataChannel 给了开发者一个巨大自由：<b>它基于 UDP 的 SCTP 数据通道，可以按通道自定义可靠性</b>。《苍穹对决》在每条房主连接上开了两条通道：</p>
+    <ul>
+      <li><b>状态通道 <code>s</code></b>：<code>ordered: false, maxRetransmits: 0</code>（不排序、不重传）。发位姿、快照、语音帧，走 UDP 语义——<b>旧的丢了就扔了，下一帧最新位置马上就来</b>，绝不为旧数据牺牲新数据。</li>
+      <li><b>事件通道 <code>e</code></b>：默认可靠有序，走类 TCP 语义。发开火、命中裁决、击杀、阵营分配、开局信号——这些「一条都不能少」的事件必须准确到达。</li>
+    </ul>
+    <p>更关键的是：WebRTC DataChannel 是两个浏览器之间的<b>点对点 UDP 直连（P2P）</b>，游戏数据根本不经过任何机房服务器。这才是它同时解决「拓扑直连」和「丢包策略」的根本原因。</p>
+
+    <h2>三、那为什么匹配阶段 WebSocket 反而最合适？</h2>
+    <p>把两件事放到一起看，分工就豁然开朗了。匹配阶段的流量特征跟对局完全相反：</p>
+    <table>
+      <thead><tr><th>维度</th><th>匹配阶段（连匹配服务器）</th><th>对局阶段（连房主 P2P）</th></tr></thead>
+      <tbody>
+        <tr><td><b>数据量</b></td><td>极小：一次匹配总共几 KB 到几十 KB</td><td>持续高频：20Hz 快照 + 弹道事件</td></tr>
+        <tr><td><b>能否丢包</b></td><td><b>一条都不能丢</b>：offer/answer 丢一份就连不上</td><td>状态帧丢了无妨，旧状态本来就会过期</td></tr>
+        <tr><td><b>时延敏感度</b></td><td>几十毫秒差异无所谓（排队本身以秒计）</td><td>极敏感：差 50ms 就是手感好坏的差别</td></tr>
+        <tr><td><b>通信方向</b></td><td>需要服务器<b>主动推送</b>：凑齐通知、房主指派、有人掉线重排</td><td>房主与成员之间双向持续同步</td></tr>
+        <tr><td><b>服务器角色</b></td><td>本来就是一台自部署机器，本来就在中转握手文本</td><td>绝不让自部署机器承担对局流量</td></tr>
+      </tbody>
+    </table>
+    <p>在匹配阶段，「一条都不能丢 + 服务器主动实时推送 + 持久会话感知谁在线」恰好就是 WebSocket 的主场：</p>
+    <ul>
+      <li>用 HTTP 轮询也能模拟撮合（项目里的自建 <code>/signal</code> 房间码就是 HTTP POST），但玩家「掉线」要等好几秒超时才知道，而且「凑齐了」得靠客户端不停问服务器；</li>
+      <li>换成 WebSocket 后，服务器在凑满人的一毫秒就能同时推给全组；某人的 TCP 连接一断开，服务器立刻触发整组回队列优先重聚，其他人几秒钟内就能跟新人重新组队，不用傻等超时。</li>
+    </ul>
+    <p>而这个 WebSocket 只活在匹配阶段：一旦房主确认全员 P2P 连通、延迟达标并发出 <code>done</code>，服务器广播一声「完成」，所有浏览器立刻关闭这条 WS。<b>从此以后比赛里的每一帧数据都走玩家之间的直连 UDP，WS 不在了，比赛照样打得火热。</b></p>
+
+    <h2>四、彩蛋：房间码为什么不用 WebSocket 服务器也跑通了？</h2>
+    <p>顺便回答一个容易混淆的点：《苍穹对决》其实早就在用 WebSocket 了——默认「6 位房间码」底层走的是 <b>MQTT over WSS</b>（<code>js/mqttmini.js</code> 里就是 <code>new WebSocket('wss://...', 'mqtt')</code>），只不过那台“服务器”是现成的公共 MQTT broker（还额外套了一层 MQTT 发布/订阅协议），房主和加入者靠往主题发消息互相找到彼此。</p>
+    <p>匹配模式只是把这台公共 MQTT broker 换成了<b>你自己（或某位热心玩家）部署的专用匹配服务器</b>：协议更直接、队列在服务端精确管理、不用靠 6 位数字密码防撞车，也不用公共 broker 偶尔限流抖动。而你依然保留全部三条联机入口——匹配、房间码、手动邀请码，谁好用用谁。</p>
+
+    <div class="callout">总结成三句话：<b>WebSocket 是浏览器到服务器的可靠长连接，适合撮合、聊天、通知；WebRTC DataChannel 是浏览器到浏览器的直连管道，配合 UDP 式不可靠通道才适合实时对战；而匹配服务器只做“开局前的媒人”，媒人介绍完就退场，这正是它与普通游戏服务器的本质区别。</b></div>
+  </div>
+  <div class="pager">
+    <a href="/articles/self-host-match/" class="prev"><div class="dir">← 上一篇</div><div class="pt">玩家自己开一台匹配服：一键部署、后台网页与命令行实战</div></a>
+    <a href="/" class="next"><div class="dir">返回 →</div><div class="pt">苍穹对决 · 首页</div></a>
+  </div>
+</div>
+<footer><b>SKY DUEL</b> · 苍穹对决 — 纯前端 3D 空战网页游戏 · 技术专栏</footer>
+<script src="/articles/_code.js"></script>
+</body>
+</html>

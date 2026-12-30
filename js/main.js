@@ -7,10 +7,11 @@
 //
 // 新增玩法：在 js/modes/ 下加一个文件夹（mode.json + index.js + net.js + maps.js + maps/ + lobby.css），
 // 开发服务器 / 打包脚本会自动把它写进清单 —— 不用改本文件、lobby.js 或任何 HTML。
-import { resetState } from './match.js?v=1621';
-import { readModes, loadMode } from './mode.js?v=1621';
-import { renderModeTabs, setMenuGm } from './lobby.js?v=1621';
-import { setGamemode } from './state.js?v=1621';
+import { resetState } from './match.js?v=1623';
+import { readModes, loadMode } from './mode.js?v=1623';
+import { renderModeTabs, setMenuGm } from './lobby.js?v=1623';
+import { setGamemode } from './state.js?v=1623';
+import './mm.js?v=1623';          // 匹配模式（v3.65）：自建 WS 匹配服撮合，模块内自绑定第四个主按钮
 
 let modes = [];
 try {

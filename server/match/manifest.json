@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "files": {
+    "match-server.js": "9aefd9a4cf46faf4d5fd693f6e4e983fcf1cdca62a1fa143c753df46fb06fb8a",
+    "common.js": "86e24ef760492201c1a69255cc9e25c38ec6bc3ee9b71080bfcfd53db50465cf",
+    "cli.js": "58374a679eb1620ec8f116e9104033623284e218f3a35736a22715cc6a6b8d95",
+    "admin.html": "a3027453cf8271bbae981530a32c0e7a8a19d86dae92d72cc1737131c3eadb63",
+    "updater.sh": "1516de50aeb2f3ca9618f8220c5abda9ef7c1d6d1ee2f75ba7c89bd95511652d",
+    "uninstall.sh": "b3dc326eff38c94656bdf2383cb92474e5f836337d4e8e1fe70626a3ba4e67c2"
+  }
+}

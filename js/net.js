@@ -42,9 +42,19 @@ export function makePeerId() {
   return Math.random().toString(36).slice(2, 12);
 }
 
+/* 所有尚未 close() 的 Net 实例（含还没进 nets 字典的半连接：邀请码、信令 offer、加入方应答、匹配 offer）。
+   关闭任何联机窗口时统一回收，确保没有漏网的 RTCPeerConnection。 */
+const LIVE_NETS = new Set();
+export function closeAllNets() {
+  for (const n of [...LIVE_NETS]) { try { n.close(); } catch (e) {} }
+  LIVE_NETS.clear();
+}
+export function liveNetCount() { return LIVE_NETS.size; }
+
 /* ================= 单条 WebRTC 连接 ================= */
 export class Net {
   constructor() {
+    LIVE_NETS.add(this);
     this.pc = null;
     this.dcState = null;
     this.dcEvent = null;
@@ -158,6 +168,7 @@ export class Net {
   close() {
     this.closed = true;
     this.connected = false;
+    LIVE_NETS.delete(this);
     try { if (this.dcState) this.dcState.close(); } catch (e) { /* 已关 */ }
     try { if (this.dcEvent) this.dcEvent.close(); } catch (e) { /* 已关 */ }
     try { if (this.pc) this.pc.close(); } catch (e) { /* 已关 */ }

@@ -156,10 +156,17 @@ if [[ -n "${SOURCE_BASE:-}" && "$ACTIVE_SOURCE" != "$SOURCE_BASE" && -f /etc/def
 fi
 
 echo "[update] 重启匹配服务并做健康检查..."
+# 端口可能被用户在后台/CLI 改过，优先读 config.json 的 port（默认回退环境变量 PORT）
+SVC_PORT_NOW="$("$NODE_BIN" -e '
+  const fs = require("fs");
+  let p = Number(process.argv[2]) || 8788;
+  try { const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if (Number(c.port) > 0) p = Number(c.port); } catch (e) {}
+  console.log(p);
+' "$CFG_PATH" "$PORT")"
 systemctl restart skyduel-match.service
 ok=0
 for _ in 1 2 3 4 5 6 7 8; do
-  if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then ok=1; break; fi
+  if curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$SVC_PORT_NOW/healthz" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
 

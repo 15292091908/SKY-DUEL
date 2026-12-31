@@ -533,7 +533,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
 .sv-pre-wrap{margin:8px 0 12px;border-radius:10px;overflow:hidden;border:1px solid rgba(11,27,63,.25)}
 .sv-pre-bar{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#132B5C;color:#9FC0FF;font-size:11.5px;letter-spacing:.5px}
 .sv-pre{background:#0B1B3F;color:#E8F1FF;font-family:var(--mono);font-size:12.5px;line-height:1.75;padding:14px 16px;
-  overflow-x:auto;white-space:pre;margin:0;max-width:100%}
+  overflow-x:hidden;white-space:pre-wrap;word-break:break-all;margin:0;max-width:100%}
 .sv-copy{
   padding:3px 11px;border-radius:6px;border:1px solid rgba(255,255,255,.28);
   background:rgba(255,255,255,.14);color:#fff;font-size:11px;font-weight:700;cursor:pointer;font-family:var(--sans);transition:.2s
@@ -545,8 +545,8 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
 .sv-table{width:100%;border-collapse:collapse;font-size:12.5px;background:rgba(255,255,255,.55);margin:8px 0 10px}
 .sv-table th,.sv-table td{text-align:left;padding:8px 9px;border-bottom:1px solid rgba(11,27,63,.1);line-height:1.55;vertical-align:top}
 .sv-table th{font-family:var(--block);font-size:11.5px;color:var(--navy);white-space:nowrap}
-.sv-table td:first-child{white-space:nowrap}
-.sv-table td code{font-family:var(--mono);font-size:11px;color:var(--navy)}
+.sv-table td code{font-family:var(--mono);font-size:11px;color:var(--navy);word-break:break-word}
+.sv-foot{font-size:12px;color:#64748b;margin:10px 0 0}
 .sv-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .sv-links a{font-size:12.5px;font-weight:700;color:var(--blue);text-decoration:none;padding:7px 12px;background:rgba(58,123,213,.1);border-radius:8px}
 .sv-links a:hover{background:var(--blue);color:#fff}
@@ -1545,66 +1545,49 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <h2 class="rv rv-up" style="--i:1">自建匹配服务器</h2>
         <div class="sec-en rv rv-up" style="--i:2">Match Server · Self-Host &amp; Auto Update</div>
       </div>
-      <p class="rv rv-right" style="--i:2">不买官方机房：把代码交给玩家自己部署。匹配服只负责凑人、随机指定房主与转发握手；全员 P2P 连通后立即断开，对局仍由房主星型直连。</p>
+      <p class="rv rv-right" style="--i:2">只撮合、不进对局 · 玩家自部署</p>
     </div>
 
     <div class="sv-grid">
       <div class="sv-card rv rv-left">
         <div class="sv-tag">Ubuntu / Debian · One-Line Install</div>
-        <h3>一条命令部署到云服务器</h3>
-        <p>支持 <b>Ubuntu 20.04 / 22.04 / 24.04</b>、<b>Debian 11 / 12 / 13</b>，零 <code>npm install</code> 依赖。把末尾的 <b>match.example.com</b> 换成你解析好的域名即可：</p>
+        <h3>一键部署（免域名）</h3>
         <div class="sv-pre-wrap">
-          <div class="sv-pre-bar"><span>GitHub 官方源一键部署</span><button type="button" class="sv-copy" data-copy="svCmdMain">复制</button></div>
-          <pre class="sv-pre" id="svCmdMain">curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --domain match.example.com</pre>
+          <div class="sv-pre-bar"><span>GitHub 官方源</span><button type="button" class="sv-copy" data-copy="svCmdMain">复制</button></div>
+          <pre class="sv-pre" id="svCmdMain">curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash</pre>
         </div>
-        <p style="font-size:12.5px;color:#64748b;margin-bottom:4px">服务器拉 GitHub Raw 慢时，换用 jsDelivr 镜像源命令：</p>
         <div class="sv-pre-wrap">
-          <div class="sv-pre-bar"><span>jsDelivr 镜像源一键部署</span><button type="button" class="sv-copy" data-copy="svCmdMirror">复制</button></div>
-          <pre class="sv-pre" id="svCmdMirror">curl -fsSL https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match/install.sh | sudo bash -s -- --domain match.example.com --source https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match</pre>
+          <div class="sv-pre-bar"><span>jsDelivr 镜像源</span><button type="button" class="sv-copy" data-copy="svCmdMirror">复制</button></div>
+          <pre class="sv-pre" id="svCmdMirror">curl -fsSL https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match/install.sh | sudo bash -s -- --source https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match</pre>
         </div>
         <div class="sv-steps">
-          <div class="sv-step"><b class="num">01</b><span><b>域名解析</b>：必须填域名、不能用纯 IP。给域名加一条 A 记录指向服务器公网 IP——线上网页运行在 HTTPS 下，浏览器只允许连接带受信任证书的 wss://。</span></div>
-          <div class="sv-step"><b class="num">02</b><span><b>放行端口</b>：云安全组与防火墙开放 <b>TCP 80</b>（申请证书验证）与 <b>TCP 443</b>（玩家连接）。脚本自动装 Node.js 20、Caddy 并申请 Let's Encrypt 免费证书。</span></div>
-          <div class="sv-step"><b class="num">03</b><span><b>玩家进服</b>：装好后把域名发给朋友。游戏大厅底部点「匹配模式」→ 填 <code>match.example.com</code> →「检测连接」通过后设人数与歼灭/死斗即可。玩法直接沿用大厅上方已选玩法。</span></div>
-        </div>
-        <div class="sv-links" style="margin-top:16px;margin-bottom:10px">
-          <span style="font-size:12.5px;color:#475569;line-height:1.7;width:100%">提示：安装完成后终端会直接打印后台地址、健康检查链接与常用命令。首次自动申请 HTTPS 证书通常需要几十秒，之后续期全自动。</span>
+          <div class="sv-step"><b class="num">01</b><span>进后台 <code>http://服务器IP:8789/admin</code>（默认 admin / admin）</span></div>
+          <div class="sv-step"><b class="num">02</b><span>绑定域名：<code>sudo skyduel-match domain 你的域名</code>（自动测试可用性）</span></div>
+          <div class="sv-step"><b class="num">03</b><span>玩家填 <code>域名</code> 或 <code>域名:端口</code>，云安全组放行 80 与 HTTPS 端口</span></div>
         </div>
         <div class="sv-links">
-          <a href="/articles/self-host-match/">部署与排错完整教程 →</a>
-          <a href="/articles/matchmaker/">匹配服为什么只当“红娘” →</a>
+          <a href="/articles/self-host-match/">部署与排错教程 →</a>
+          <a href="/articles/matchmaker/">匹配服原理 →</a>
         </div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:18px">
         <div class="sv-card rv rv-right">
-          <div class="sv-tag">Admin Web UI · Traffic &amp; Config</div>
-          <h3>后台管理网页（带流量图表）</h3>
-          <p>浏览器打开 <code>https://你的域名/admin</code>，默认账号 <b>admin</b>、密码 <b>admin</b>（可改，<b>登录后请尽快修改密码</b>）：</p>
-          <div class="sv-steps">
-            <div class="sv-step"><b class="num">·</b><span><b>流量与连接图表</b>：实时折线图展示收发吞吐（KB/s）与在线/排队人数走势，保留最近 10 分钟曲线；另含累计完成匹配、掉线重排次数、队列分布表。</span></div>
-            <div class="sv-step"><b class="num">·</b><span><b>在线改配置</b>：P2P 连接限时、房主确认规则限时、心跳超时、单 IP 连接上限、消息速率、服务器备注、自动更新开关与每日更新时间——保存后 <b>1 秒内热生效，不断开玩家</b>。</span></div>
-            <div class="sv-step"><b class="num">·</b><span><b>账号安全</b>：改管理员用户名与密码（需验证当前密码；改密码后其它已登录会话自动全部失效）。忘记密码可用命令行一键重置。</span></div>
-          </div>
-        </div>
-
-        <div class="sv-card rv rv-right">
-          <div class="sv-tag">CLI · Same as Web Admin</div>
-          <h3>命令行改配置（与后台完全等价）</h3>
-          <p>安装后自带全局命令 <code>skyduel-match</code>。网页能改的配置它全能改，同样热生效不重启：</p>
+          <div class="sv-tag">Admin Web UI · CLI</div>
+          <h3>后台与命令行（等价热生效）</h3>
           <table class="sv-table">
             <thead><tr><th>命令（前面加 sudo）</th><th>作用</th></tr></thead>
             <tbody>
-              <tr><td><code>skyduel-match status</code></td><td>查看在线 / 排队 / 版本状态</td></tr>
-              <tr><td><code>skyduel-match config</code></td><td>查看全部配置项与取值范围</td></tr>
-              <tr><td><code>skyduel-match set connect-timeout 40</code></td><td>改配置（任意键名可 set）</td></tr>
-              <tr><td><code>skyduel-match set update-time 04:00</code></td><td>改每日更新时间（停新接入自动提前 5 分钟）</td></tr>
-              <tr><td><code>skyduel-match set-password 新密码</code></td><td>改后台密码（找回密码也用它）</td></tr>
-              <tr><td><code>skyduel-match update</code></td><td>立即手动检查并更新代码</td></tr>
-              <tr><td><code>skyduel-match help</code></td><td>全部命令说明</td></tr>
+              <tr><td><code>skyduel-match domain 域名</code></td><td>测试并绑定域名（可加 --https-port）</td></tr>
+              <tr><td><code>skyduel-match domain check 域名</code></td><td>只测试域名可用性</td></tr>
+              <tr><td><code>skyduel-match set port 9000</code></td><td>改服务端口（占用会提示）</td></tr>
+              <tr><td><code>skyduel-match set admin-port 9001</code></td><td>改后台端口</td></tr>
+              <tr><td><code>skyduel-match set update-time 04:00</code></td><td>改每日更新时间</td></tr>
+              <tr><td><code>skyduel-match set-password</code></td><td>改 / 找回后台密码</td></tr>
+              <tr><td><code>skyduel-match update</code></td><td>立即手动更新</td></tr>
             </tbody>
           </table>
-          <p style="font-size:12.5px"><b>自动更新与「一天发两版」</b>：默认每天服务器本地时间 <b>00:00</b> 更新，<b>23:55</b> 起停新接入（已排队/已匹配的本轮跑完）。若作者一天发布两个版本，服务器下次定时检查会<b>直接装到最新版</b>（同时按版本号与 sha256 比对，忘改版本号也能更新）；想立刻更新随时跑 <code>sudo skyduel-match update</code>。更新前做 sha256 校验与语法检查，启动失败自动回滚旧版。</p>
+          <p class="sv-foot">默认每天 00:00 更新（前 5 分钟停新接入，失败自动回滚）</p>
         </div>
       </div>
     </div>

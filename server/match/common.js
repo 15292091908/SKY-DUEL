@@ -9,6 +9,10 @@ const crypto = require('crypto');
 const CONFIG_PATH = process.env.MM_CONFIG || (process.platform === 'win32' ? path.join(require('os').tmpdir(), 'skyduel-match-config.json') : '/etc/skyduel-match/config.json');
 
 const DEFAULT_CONFIG = {
+  port: 8788,                  // 匹配服务端口（/match WebSocket 与 /healthz）
+  adminPort: 8789,             // 后台管理端口（/admin 网页与接口）
+  domain: '',                  // 已绑定域名（空 = 未绑定，直接用 IP:端口 访问后台）
+  httpsPort: 443,              // 域名对外 HTTPS 端口（默认 443，可自定义如 8443）
   adminUser: 'admin',          // 后台管理员用户名（可改）
   adminPassHash: '',           // scrypt$<salt>$<hash>，首次启动自动生成 admin 密码的哈希
   authEpoch: 1,                // 改密码时 +1，使所有已登录后台会话立即失效
@@ -26,6 +30,8 @@ const DEFAULT_CONFIG = {
 
 // 配置项元数据（网页表单与 CLI 共用说明、范围与别名）
 const CONFIG_META = {
+  port:                { label: '匹配服务端口', type: 'int', min: 1024, max: 65535, aliases: ['service-port', 'serviceport', 'svc-port'] },
+  adminPort:           { label: '后台管理端口', type: 'int', min: 1024, max: 65535, aliases: ['admin-port', 'adminport'] },
   serverNote:          { label: '服务器备注（展示给玩家）', type: 'text', minLen: 0, maxLen: 60, aliases: ['note', 'name'] },
   connectTimeoutSec:   { label: 'P2P 连接完成限时（秒）', type: 'int', min: 15, max: 120, aliases: ['connect-timeout', 'ct'] },
   rulesTimeoutSec:     { label: '房主确认规则限时（秒）', type: 'int', min: 10, max: 120, aliases: ['rules-timeout', 'rt'] },
@@ -53,7 +59,14 @@ function toBool(v, def) {
 function normalizeConfig(raw, base) {
   const b = Object.assign({}, DEFAULT_CONFIG, base || {});
   const src = raw || {};
+  const port = clampInt(src.port != null ? src.port : b.port, 1024, 65535, 8788);
+  const adminPort = clampInt(src.adminPort != null ? src.adminPort : b.adminPort, 1024, 65535, 8789);
+  const domRaw = String(src.domain != null ? src.domain : b.domain || '').trim().toLowerCase();
   const out = {
+    port: port === adminPort ? 8788 : port,     // 两端口绝不能相同
+    adminPort: adminPort === (port === adminPort ? 8788 : port) ? 8789 : adminPort,
+    domain: validDomain(domRaw) ? domRaw : '',
+    httpsPort: clampInt(src.httpsPort != null ? src.httpsPort : b.httpsPort, 1, 65535, 443),
     adminUser: String(src.adminUser != null ? src.adminUser : b.adminUser).trim().slice(0, 32) || 'admin',
     adminPassHash: typeof src.adminPassHash === 'string' && src.adminPassHash.startsWith('scrypt$') ? src.adminPassHash : b.adminPassHash,
     authEpoch: clampInt(src.authEpoch != null ? src.authEpoch : b.authEpoch, 1, 1e9, b.authEpoch),
@@ -69,6 +82,15 @@ function normalizeConfig(raw, base) {
     lastAutoDate: String(src.lastAutoDate != null ? src.lastAutoDate : b.lastAutoDate).slice(0, 16),
   };
   return out;
+}
+
+// 合法域名（拒绝纯 IP、localhost、非法字符）
+function validDomain(v) {
+  const s = String(v || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '').split(':')[0];
+  return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(s) && !/^[0-9.]+$/.test(s);
+}
+function cleanDomainInput(v) {
+  return String(v || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '').split(':')[0];
 }
 
 function validTime(v) {
@@ -175,5 +197,5 @@ module.exports = {
   CONFIG_PATH, DEFAULT_CONFIG, CONFIG_META,
   normalizeConfig, resolveConfigKey, parseConfigValue,
   hashPassword, verifyPassword, readConfigFromDisk, writeConfigToDisk, ensureConfigOnDisk,
-  maintenanceStartMinutes, validTime, localDateStr,
+  maintenanceStartMinutes, validTime, localDateStr, validDomain, cleanDomainInput,
 };

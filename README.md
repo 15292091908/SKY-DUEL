@@ -12,7 +12,7 @@
 | 地图 | 海岛 · 都市 · 军事基地 · 海上钻井平台 · 乡村 |
 | 模式 | 练习打 AI（1v1 / 3v3 / 5v5，低 / 中 / 高难度） · 联机 1v1 / 3v3 / 5v5（匹配 / 房间码 / 手动交换） |
 | 规则 | 歼灭（五局三胜） · 死斗（阵亡 3 秒重生，先到目标击杀，支持平局） |
-| 当前版本 | v4.0.0（模块缓存标识 `?v=1623`） |
+| 当前版本 | v4.2.0（模块缓存标识 `?v=1626`） |
 | 许可 | MIT（可商用、可闭源二次开发，保留版权声明即可） |
 
 ## 玩法
@@ -73,16 +73,16 @@ node server/pack.js    # 生成 发布/ 目录（覆盖式复制 + 自动重扫�
 - **服务器只做撮合**：凑齐同玩法、同人数、同规则的玩家 → 随机指定房主（死斗由房主在匹配面板确认击杀目标）→ 转发 WebRTC offer / answer → 全员 P2P 连通并过延迟门槛后**自动断开匹配服务器**，之后选图、阵营、对局与重赛全部走原房主逻辑。全程保持 `iceServers: []` 纯直连，不使用 STUN / TURN。
 - **掉线与重连**：匹配完成前任何成员掉线或未能在限时内连上会整组回队列并优先重聚；每日维护窗口（默认 23:55~00:00）自动等待重连重排。
 
-玩家自部署（Ubuntu / Debian，需一个已解析到本机的域名用于自动 HTTPS 证书，公网游戏网页只能连 `wss://`）：
+玩家自部署（Ubuntu / Debian，免域名安装，装完再绑域名）：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --domain match.example.com
+curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash
 ```
 
 装好后：
-- 玩家在「匹配模式」里填 `match.example.com` 或 `https://match.example.com` 即可；
-- **管理后台网页**：`https://<域名>/admin`（默认账号 `admin` 密码 `admin`，可改，请及时修改），提供流量与连接实时折线图、队列分布、在线改配置（热生效不重启）与修改账号密码；
-- **命令行管理工具（与网页完全等价）**：`sudo skyduel-match status / config / set <键> <值> / set-password / update`——网页能改的命令行全能改，同样热生效；
+- **进后台**：浏览器打开 `http://<服务器IP>:8789/admin`（默认 `admin` / `admin`），带流量与连接实时折线图、域名绑定、端口切换、参数与账号配置；初始后台端口 `8789`、匹配服务端口 `8788`，端口被占用会提示切换；
+- **绑定域名**（公网 HTTPS 页面需要 `wss://`）：后台「域名与端口」或 `sudo skyduel-match domain <域名> [--https-port 8443]`——自动测试 DNS 解析、端口占用与 HTTPS 证书可用性并配置 Caddy（不动其它站点）；玩家在匹配模式填 `域名` 或 `域名:端口`；
+- **命令行管理工具（与网页完全等价）**：`sudo skyduel-match status / config / set <键> <值> / domain / set-password / update`——网页能改的命令行全能改，同样热生效；
 - **自动更新**：默认每天服务器本地时间 00:00 更新（前 5 分钟停新接入，已接入的本轮跑完；同时比对版本号与 sha256，一天多版或忘改版本号也能正确更新；sha256 + 语法检查 + 失败自动回滚；随时可用 `sudo skyduel-match update` 手动立即更新）。完整说明见 `server/match/README.md` 与落地页「08 自建匹配服务器」。
 
 ## 技术要点

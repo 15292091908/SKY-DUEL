@@ -33,11 +33,12 @@ let C = null;
 try { C = require('./common.js'); } catch (e) { C = null; }
 if (!C) C = makeFallbackCommon();
 
-const SERVER_VERSION = '2.0.0';
-const GAME_VERSION_HINT = 'v4.0.0';
+const SERVER_VERSION = '2.1.0';
+const GAME_VERSION_HINT = 'v4.1.0';
 const PROTO = 1;
-const PORT = parseInt(process.env.PORT || '8788', 10);
-const HOST = process.env.HOST || '127.0.0.1';
+const INIT_PORT = parseInt(process.env.PORT || '8788', 10);
+const INIT_ADMIN_PORT = parseInt(process.env.ADMIN_PORT || '8789', 10);
+const HOST = process.env.HOST || '0.0.0.0';
 const LOG_ON = process.env.MM_LOG !== '0';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -48,23 +49,62 @@ const VALID_SIZES = new Set([2, 6, 10]);
 function log(...args) { if (LOG_ON) console.log('[' + new Date().toISOString() + ']', ...args); }
 
 // ---------------- 配置与热加载 ----------------
-let CFG = C.ensureConfigOnDisk();
+function clampPort(v, def) {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 1024 && n <= 65535 ? n : def;
+}
+// 保证即使加载到旧版 common.js 也不会丢失端口与域名字段
+function normCfg(raw, base) {
+  const b = Object.assign({}, base || {});
+  const s = raw || {};
+  const out = C.normalizeConfig(s, b);
+  out.port = clampPort(s.port != null ? s.port : b.port, INIT_PORT || 8788);
+  out.adminPort = clampPort(s.adminPort != null ? s.adminPort : b.adminPort, INIT_ADMIN_PORT || 8789);
+  if (out.port === out.adminPort) { out.port = clampPort(b.port, 8788); out.adminPort = out.port === 8789 ? 8790 : 8789; }
+  const dom = String(s.domain != null ? s.domain : (b.domain || '')).trim().toLowerCase();
+  out.domain = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(dom) && !/^[0-9.]+$/.test(dom) ? dom : '';
+  const hp = Math.round(Number(s.httpsPort != null ? s.httpsPort : (b.httpsPort != null ? b.httpsPort : 443)));
+  out.httpsPort = Number.isFinite(hp) && hp >= 1 && hp <= 65535 ? hp : 443;
+  return out;
+}
+
+let rawBeforeEnsure = null;
+try { if (fs.existsSync(C.CONFIG_PATH)) rawBeforeEnsure = JSON.parse(fs.readFileSync(C.CONFIG_PATH, 'utf8')); } catch (e) {}
+let CFG = normCfg(C.ensureConfigOnDisk(), C.DEFAULT_CONFIG || {});
+try {
+  // 首次启动，或从旧版升级（原 config.json 里没有 port/adminPort 字段）时，才用环境变量 PORT/ADMIN_PORT 补齐端口；
+  // 一旦写入 config.json 后续一律以配置文件为准（不再被 /etc/default/skyduel-match 里的旧 PORT 覆盖）。
+  const needSeedPort = !rawBeforeEnsure || typeof rawBeforeEnsure.port !== 'number';
+  const needSeedAdm = !rawBeforeEnsure || typeof rawBeforeEnsure.adminPort !== 'number';
+  if (needSeedPort || needSeedAdm) {
+    if (needSeedPort) CFG.port = clampPort(process.env.PORT, 8788);
+    if (needSeedAdm) CFG.adminPort = clampPort(process.env.ADMIN_PORT, CFG.port === 8789 ? 8790 : 8789);
+    if (CFG.port === CFG.adminPort) CFG.adminPort = CFG.port === 8789 ? 8790 : 8789;
+    C.writeConfigToDisk(CFG);
+  }
+} catch (e) {}
 let cfgMtime = 0;
 try { cfgMtime = fs.statSync(C.CONFIG_PATH).mtimeMs; } catch (e) {}
+
+let boundSvcPort = 0, boundAdmPort = 0, runtimeNotice = '';
 
 setInterval(() => {
   try {
     const st = fs.statSync(C.CONFIG_PATH);
     if (st.mtimeMs !== cfgMtime) {
-      const next = C.readConfigFromDisk();
+      const next = normCfg(C.readConfigFromDisk(), CFG);
       cfgMtime = st.mtimeMs;
-      if (next) { CFG = next; log('检测到配置文件变更，已热加载新配置'); }
+      if (next) {
+        const portChanged = next.port !== CFG.port || next.adminPort !== CFG.adminPort;
+        CFG = next; log('检测到配置文件变更，已热加载新配置');
+        if (portChanged) rebindPorts().catch((e) => log('端口切换异常:', e && e.message));
+      }
     }
   } catch (e) {}
 }, 300).unref();
 
 function saveConfig(patch) {
-  const next = C.normalizeConfig(Object.assign({}, CFG, patch), CFG);
+  const next = normCfg(Object.assign({}, CFG, patch), CFG);
   C.writeConfigToDisk(next);
   CFG = next;
   try { cfgMtime = fs.statSync(C.CONFIG_PATH).mtimeMs; } catch (e) {}
@@ -464,6 +504,8 @@ function readBody(req, limit, cb) {
 }
 function publicConfig() {
   return {
+    port: boundSvcPort || CFG.port, adminPort: boundAdmPort || CFG.adminPort,
+    domain: CFG.domain || '', httpsPort: CFG.httpsPort || 443,
     adminUser: CFG.adminUser, serverNote: CFG.serverNote, connectTimeoutSec: CFG.connectTimeoutSec,
     rulesTimeoutSec: CFG.rulesTimeoutSec, heartbeatTimeoutSec: CFG.heartbeatTimeoutSec,
     maxConnsPerIp: CFG.maxConnsPerIp, msgRatePerSec: CFG.msgRatePerSec,
@@ -510,6 +552,7 @@ setInterval(() => {
 function makeFallbackCommon() {
   const cfgPath = process.env.MM_CONFIG || (process.platform === 'win32' ? path.join(require('os').tmpdir(), 'skyduel-match-config.json') : '/etc/skyduel-match/config.json');
   const def = {
+    port: 8788, adminPort: 8789, domain: '', httpsPort: 443,
     adminUser: 'admin', adminPassHash: '', authEpoch: 1, serverNote: '', connectTimeoutSec: 35, rulesTimeoutSec: 35,
     heartbeatTimeoutSec: 45, maxConnsPerIp: 20, msgRatePerSec: 40, maintenanceEnabled: true, updateTime: '00:00',
     autoUpdate: true, lastAutoDate: '',
@@ -534,6 +577,11 @@ function makeFallbackCommon() {
   };
   const norm = (raw) => {
     const s = raw || {}, o = Object.assign({}, def);
+    o.port = clampPort(s.port != null ? s.port : def.port, 8788);
+    o.adminPort = clampPort(s.adminPort != null ? s.adminPort : def.adminPort, 8789);
+    if (o.port === o.adminPort) o.adminPort = o.port === 8789 ? 8790 : 8789;
+    o.domain = String(s.domain || '').trim().toLowerCase().slice(0, 120);
+    o.httpsPort = Number.isFinite(Math.round(Number(s.httpsPort))) ? Math.max(1, Math.min(65535, Math.round(Number(s.httpsPort)))) : 443;
     o.adminUser = String(s.adminUser || 'admin').trim().slice(0, 32) || 'admin';
     o.adminPassHash = typeof s.adminPassHash === 'string' && s.adminPassHash.startsWith('scrypt$') ? s.adminPassHash : '';
     for (const k of ['authEpoch', 'connectTimeoutSec', 'rulesTimeoutSec', 'heartbeatTimeoutSec', 'maxConnsPerIp', 'msgRatePerSec']) {
@@ -587,7 +635,7 @@ function selfHealFiles() {
   try {
     if (process.platform !== 'linux' || process.env.MM_NO_SELFHEAL === '1') return;
     const dir = __dirname;
-    const need = ['common.js', 'cli.js', 'admin.html'].filter((f) => {
+    const need = ['common.js', 'cli.js', 'admin.html', 'domain.sh'].filter((f) => {
       try { fs.accessSync(path.join(dir, f)); return false; } catch (e) { return true; }
     });
     const cliLink = '/usr/local/bin/skyduel-match';
@@ -626,13 +674,16 @@ function selfHealFiles() {
         if (actual !== hash) continue;   // 哈希不符绝不写入
         const tmp = path.join(dir, f + '.dl.' + process.pid);
         fs.writeFileSync(tmp, buf);
-        fs.chmodSync(tmp, f === 'cli.js' ? 0o755 : 0o644);
+        fs.chmodSync(tmp, (f === 'cli.js' || f.endsWith('.sh')) ? 0o755 : 0o644);
         fs.renameSync(tmp, path.join(dir, f));
         log('自补齐缺失文件成功：' + f);
       }
       adminHtmlCache = null;
       if (fs.existsSync(path.join(dir, 'cli.js'))) {
         try { fs.chmodSync(path.join(dir, 'cli.js'), 0o755); fs.symlinkSync(path.join(dir, 'cli.js'), cliLink); log('已建立命令行工具软链 ' + cliLink); } catch (e) {}
+      }
+      if (fs.existsSync(path.join(dir, 'domain.sh'))) {
+        try { fs.chmodSync(path.join(dir, 'domain.sh'), 0o755); } catch (e) {}
       }
     })().catch((e) => log('自补齐异常（不影响服务）:', e && e.message)).finally(() => { healingFiles = false; });
   } catch (e) {}
@@ -709,7 +760,7 @@ function dispatchAdmin(req, res, pathname) {
         bytesIn: stats.bytesIn, bytesOut: stats.bytesOut, matched: stats.matched,
         completed: stats.completed, requeue: stats.requeue, idleKicks: stats.idleKicks,
       },
-      config: publicConfig(), updating: updatingNow, lastUpdateLog,
+      config: publicConfig(), updating: updatingNow, lastUpdateLog, runtimeNotice, domainOpRunning,
     });
   }
 
@@ -721,9 +772,19 @@ function dispatchAdmin(req, res, pathname) {
         for (const key in C.CONFIG_META) {
           if (Object.prototype.hasOwnProperty.call(d, key)) patch[key] = C.parseConfigValue(key, d[key]);
         }
+        if ((patch.port != null || patch.adminPort != null) && (patch.port || CFG.port) === (patch.adminPort || CFG.adminPort)) {
+          return json(res, { ok: false, msg: '服务端口与后台端口不能相同，请换一个端口' }, 400);
+        }
+        const portTouched = patch.port != null || patch.adminPort != null;
         saveConfig(patch);
         log('后台修改配置已热生效：' + Object.keys(patch).join(','));
-        return json(res, { ok: true, config: publicConfig() });
+        if (!portTouched) return json(res, { ok: true, config: publicConfig() });
+        // 端口变更：立即尝试绑定新端口（若占用则自动回退原端口并在响应里说明）
+        return rebindPorts().then(() => {
+          const failed = (patch.port != null && patch.port !== boundSvcPort) || (patch.adminPort != null && patch.adminPort !== boundAdmPort);
+          if (failed) return json(res, { ok: false, msg: runtimeNotice || '端口已被占用，已保持原端口，请切换其它端口', config: publicConfig() }, 409);
+          return json(res, { ok: true, config: publicConfig(), msg: '端口已切换生效' });
+        }).catch((e) => json(res, { ok: false, msg: '端口切换失败：' + (e && e.message || e) }, 500));
       } catch (e) { return json(res, { ok: false, msg: e.message || '配置无效' }, 400); }
     });
   }
@@ -769,7 +830,72 @@ function dispatchAdmin(req, res, pathname) {
       return json(res, { ok: false, msg: '未知操作' }, 400);
     });
   }
+  if (pathname === '/admin/api/domain') {
+    return readBody(req, 8192, (err, d) => {
+      if (err || !d) return json(res, { ok: false, msg: '参数错误' }, 400);
+      runDomainOp(String(d.action || ''), String(d.domain || ''), d.httpsPort, (res2) => json(res, res2));
+    });
+  }
   return json(res, { ok: false, msg: '接口不存在' }, 404);
+}
+
+// ---------------- 域名绑定 / 检测 / 解绑（调用 domain.sh，异步不阻塞 WS 撮合） ----------------
+let domainOpRunning = false;
+function domainScriptPath() {
+  return process.env.MM_DOMAIN_SCRIPT || path.join(__dirname, 'domain.sh');
+}
+function runDomainOp(action, rawDomain, rawHttpsPort, cb) {
+  if (domainOpRunning) return cb({ ok: false, msg: '另一个域名操作正在进行中，请稍候' });
+  const domain = String(rawDomain || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '').split(':')[0];
+  let hp = parseInt(rawHttpsPort, 10);
+  if (!Number.isFinite(hp) || hp < 1 || hp > 65535) hp = CFG.httpsPort || 443;
+  const script = domainScriptPath();
+  if (!fs.existsSync(script)) return cb({ ok: false, msg: '未找到 domain.sh（请执行 sudo skyduel-match update 补齐文件）' });
+  const args = [script, action];
+  if (action === 'check' || action === 'bind') { args.push(domain, '--https-port', String(hp)); }
+  args.push('--json');
+  domainOpRunning = true;
+  let out = '', done = false;
+  const finish = (r) => { if (done) return; done = true; domainOpRunning = false; cb(r); };
+  try {
+    const p = spawn('bash', args, {
+      env: Object.assign({}, process.env, { SVC_PORT: String(boundSvcPort || CFG.port), ADMIN_PORT: String(boundAdmPort || CFG.adminPort) }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} finish({ ok: false, msg: '域名操作超时（请检查网络/DNS 或稍后重试）' }); }, 180000);
+    p.stdout.on('data', (c) => { out += c; if (out.length > 200000) out = out.slice(-200000); });
+    p.stderr.on('data', () => {});
+    p.on('error', (e) => { clearTimeout(timer); finish({ ok: false, msg: '无法执行 domain.sh：' + e.message }); });
+    p.on('exit', () => {
+      clearTimeout(timer);
+      const lines = out.trim().split('\n').filter(Boolean);
+      let parsed = null;
+      for (let i = lines.length - 1; i >= 0; i--) { try { parsed = JSON.parse(lines[i]); break; } catch (e) {} }
+      if (!parsed) return finish({ ok: false, msg: 'domain.sh 输出解析失败', raw: out.slice(-1000) });
+      if (parsed.ok && action === 'bind') {
+        saveConfig({ domain: parsed.domain || domain, httpsPort: parsed.httpsPort || hp });
+        runtimeNotice = '';
+      } else if (parsed.ok && action === 'unbind') {
+        saveConfig({ domain: '' });
+        runtimeNotice = '';
+      }
+      finish(parsed);
+    });
+  } catch (e) { finish({ ok: false, msg: '启动域名脚本异常：' + e.message }); }
+}
+
+// 端口切换后若已绑定域名，同步更新 Caddy 反代目标端口
+function syncCaddyPortsAfterRebind() {
+  if (!CFG.domain || process.platform !== 'linux') return;
+  const script = domainScriptPath();
+  if (!fs.existsSync(script)) return;
+  try {
+    const p = spawn('bash', [script, 'reconfig', CFG.domain, '--https-port', String(CFG.httpsPort || 443), '--json'], {
+      env: Object.assign({}, process.env, { SVC_PORT: String(boundSvcPort), ADMIN_PORT: String(boundAdmPort) }),
+      stdio: 'ignore',
+    });
+    p.on('error', () => {});
+  } catch (e) {}
 }
 
 // ---------------- HTTP + WS 升级服务 ----------------
@@ -785,28 +911,20 @@ function json(res, obj, code) {
   res.end(JSON.stringify(obj));
 }
 
-const server = http.createServer((req, res) => {
+// 服务端口：只提供 /healthz 与 /match WebSocket（/admin 不在服务端口暴露，统一走后台端口或绑定域名后的 /admin）
+function handleServiceHttp(req, res) {
   req.on('error', () => {});
   res.on('error', () => {});
   let pathname = '/';
   try { pathname = new URL(req.url, 'http://localhost').pathname; } catch (e) {}
-
-  // 后台与带 Cookie 会话接口不返回 CORS *（防跨站读取敏感信息）
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' });
-      return res.end();
-    }
-    try { return dispatchAdmin(req, res, pathname); } catch (e) { console.error('[admin] 异常:', e && e.message); return json(res, { ok: false, msg: '服务器内部错误' }, 500); }
-  }
-
   if (req.method === 'OPTIONS') { json(res, { ok: true }); return; }
   if (pathname === '/healthz' || pathname === '/healthz/') {
     const q = {};
     let queued = 0;
     for (const [key, map] of queues) { q[key] = map.size; queued += map.size; }
     return json(res, {
-      ok: true, app: 'skyduel-match', proto: PROTO, ver: SERVER_VERSION, note: CFG.serverNote,
+      ok: true, app: 'skyduel-match', role: 'service', port: boundSvcPort || CFG.port,
+      proto: PROTO, ver: SERVER_VERSION, note: CFG.serverNote, domain: CFG.domain || '',
       updateTime: CFG.updateTime, autoUpdate: CFG.autoUpdate,
       draining: isDrainingNow(), online: clients.size, queued, queues: q, groups: groups.size,
     });
@@ -818,9 +936,29 @@ const server = http.createServer((req, res) => {
     return;
   }
   json(res, { ok: false, err: 'not-found' }, 404);
-});
+}
 
-server.on('upgrade', (req, socket, head) => {
+// 后台端口：只提供 /admin（含 /admin/api/*）与 /healthz
+function handleAdminHttp(req, res) {
+  req.on('error', () => {});
+  res.on('error', () => {});
+  let pathname = '/';
+  try { pathname = new URL(req.url, 'http://localhost').pathname; } catch (e) {}
+  if (pathname === '/') { res.writeHead(302, { location: '/admin', 'cache-control': 'no-store' }); return res.end(); }
+  if (pathname === '/healthz' || pathname === '/healthz/') {
+    return json(res, { ok: true, app: 'skyduel-match', role: 'admin', ver: SERVER_VERSION, port: boundAdmPort || CFG.adminPort, svcPort: boundSvcPort || CFG.port });
+  }
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' });
+      return res.end();
+    }
+    try { return dispatchAdmin(req, res, pathname); } catch (e) { console.error('[admin] 异常:', e && e.message); return json(res, { ok: false, msg: '服务器内部错误' }, 500); }
+  }
+  json(res, { ok: false, err: 'not-found' }, 404);
+}
+
+function handleUpgrade(req, socket, head) {
   socket.on('error', () => {});
   let pathname = '/';
   try { pathname = new URL(req.url, 'http://localhost').pathname; } catch (e) {}
@@ -851,7 +989,80 @@ server.on('upgrade', (req, socket, head) => {
   socket.on('end', () => { try { socket.destroy(); } catch (e) {} onClientGone(c); });
   socket.on('error', () => { onClientGone(c); });
   if (head && head.length) feedBytes(c, head);
-});
+}
+
+function makeServiceServer() {
+  const s = http.createServer(handleServiceHttp);
+  s.on('upgrade', handleUpgrade);
+  s.on('clientError', (err, socket) => { try { socket.destroy(); } catch (e) {} });
+  return s;
+}
+function makeAdminServer() {
+  const s = http.createServer(handleAdminHttp);
+  s.on('upgrade', (req, socket) => { try { socket.destroy(); } catch (e) {} });
+  s.on('clientError', (err, socket) => { try { socket.destroy(); } catch (e) {} });
+  return s;
+}
+function listenOnce(srv, port) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const fin = (ok) => { if (settled) return; settled = true; resolve(ok); };
+    srv.once('error', (e) => { fin(false); try { srv.close(); } catch (e2) {} });
+    try { srv.listen(port, HOST, () => fin(true)); } catch (e) { fin(false); }
+  });
+}
+function gracefulCloseOld(srv) {
+  if (!srv) return;
+  try { srv.close(); } catch (e) {}
+  // 最多保留旧监听上的既有连接 15s（之后断开，新连接已全部走新端口）
+  const t = setTimeout(() => { try { if (srv.closeAllConnections) srv.closeAllConnections(); } catch (e) {} }, 15000);
+  if (t.unref) t.unref();
+}
+
+let svcServer = null, admServer = null, rebindingPromise = null;
+async function rebindPortsInner() {
+  runtimeNotice = '';
+  const wantSvc = clampPort(CFG.port, 8788);
+  const wantAdm = clampPort(CFG.adminPort, 8789);
+  if (wantSvc === wantAdm) {
+    runtimeNotice = '服务端口与后台端口不能相同，已保持当前端口';
+    saveConfig({ port: boundSvcPort, adminPort: boundAdmPort });
+    return;
+  }
+  let changed = false;
+  if (wantSvc !== boundSvcPort) {
+    const cand = makeServiceServer();
+    if (await listenOnce(cand, wantSvc)) {
+      gracefulCloseOld(svcServer);
+      svcServer = cand; boundSvcPort = wantSvc; changed = true;
+      log('匹配服务端口已切换为 ' + boundSvcPort);
+    } else {
+      runtimeNotice = (runtimeNotice ? runtimeNotice + '；' : '') + '匹配服务端口 ' + wantSvc + ' 已被占用，已保持原端口 ' + boundSvcPort + '，请切换其它端口';
+      log(runtimeNotice);
+    }
+  }
+  if (wantAdm !== boundAdmPort) {
+    const cand = makeAdminServer();
+    if (await listenOnce(cand, wantAdm)) {
+      gracefulCloseOld(admServer);
+      admServer = cand; boundAdmPort = wantAdm; changed = true;
+      log('后台管理端口已切换为 ' + boundAdmPort);
+    } else {
+      runtimeNotice = (runtimeNotice ? runtimeNotice + '；' : '') + '后台管理端口 ' + wantAdm + ' 已被其它程序占用，已保持原端口 ' + boundAdmPort + '，请切换其它端口';
+      log(runtimeNotice);
+    }
+  }
+  // 若配置里的期望端口与实际监听端口不一致（有端口被占用），回写为实际端口，避免状态混乱
+  if (CFG.port !== boundSvcPort || CFG.adminPort !== boundAdmPort) {
+    saveConfig({ port: boundSvcPort, adminPort: boundAdmPort });
+  }
+  if (changed) syncCaddyPortsAfterRebind();
+}
+function rebindPorts() {
+  if (rebindingPromise) return rebindingPromise.then(() => rebindPortsInner());
+  rebindingPromise = rebindPortsInner().finally(() => { rebindingPromise = null; });
+  return rebindingPromise;
+}
 
 const hbTimer = setInterval(() => {
   const now = Date.now();
@@ -864,10 +1075,26 @@ const hbTimer = setInterval(() => {
 }, 15000);
 hbTimer.unref();
 
-server.on('clientError', (err, socket) => { try { socket.destroy(); } catch (e) {} });
 process.on('uncaughtException', (e) => console.error('[warn] 未捕获异常（服务继续）:', e && e.stack || e));
 process.on('unhandledRejection', (e) => console.error('[warn] 未处理 Promise（服务继续）:', e && e.stack || e));
 
-server.listen(PORT, HOST, () => {
-  log('苍穹对决匹配服务器已启动 v' + SERVER_VERSION + ' → ws://' + HOST + ':' + PORT + '/match  (后台 /admin  探测 /healthz)');
-});
+(async () => {
+  const p1 = clampPort(CFG.port, 8788), p2 = clampPort(CFG.adminPort, 8789);
+  const portA = (p1 === p2) ? 8788 : p1;
+  const portB = (p1 === p2) ? 8789 : p2;
+  svcServer = makeServiceServer();
+  admServer = makeAdminServer();
+  const okS = await listenOnce(svcServer, portA);
+  const okA = await listenOnce(admServer, portB);
+  boundSvcPort = okS ? portA : 0;
+  boundAdmPort = okA ? portB : 0;
+  if (boundSvcPort) CFG.port = boundSvcPort;
+  if (boundAdmPort) CFG.adminPort = boundAdmPort;
+  try { C.writeConfigToDisk(CFG); cfgMtime = fs.statSync(C.CONFIG_PATH).mtimeMs; } catch (e) {}
+  if (!okS || !okA) {
+    console.error('[致命] 启动端口被占用：服务端口 ' + portA + (okS ? ' 正常' : ' 被占用') + '，后台端口 ' + portB + (okA ? ' 正常' : ' 被占用') + '。请切换端口后再启动。');
+    process.exit(1);
+  }
+  log('苍穹对决匹配服务器已启动 v' + SERVER_VERSION + ' → 匹配服务 ws://0.0.0.0:' + boundSvcPort + '/match  后台 http://0.0.0.0:' + boundAdmPort + '/admin');
+  selfHealFiles();
+})();

@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const DIR = __dirname;
-const FILES = ['match-server.js', 'common.js', 'cli.js', 'admin.html', 'updater.sh', 'uninstall.sh'];
+const FILES = ['match-server.js', 'common.js', 'cli.js', 'admin.html', 'updater.sh', 'uninstall.sh', 'domain.sh'];
 
 // 强制 Unix LF 行尾（Windows 上改完脚本再生成哈希，防止 CRLF 导致 Linux bash 报错）
 for (const f of FILES) {

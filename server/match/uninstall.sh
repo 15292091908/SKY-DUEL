@@ -22,14 +22,14 @@ rm -f /etc/systemd/system/skyduel-match.service \
       /etc/default/skyduel-match /tmp/skyduel-match-updater-run.sh /usr/local/bin/skyduel-match
 systemctl daemon-reload
 
-if [ -d /etc/caddy ]; then
-  latest_bak="$(ls -1t /etc/caddy/Caddyfile.bak.* 2>/dev/null | head -n 1 || true)"
-  if [ -n "$latest_bak" ]; then
-    cp "$latest_bak" /etc/caddy/Caddyfile
+# 只清理本程序管理的 Caddy 配置（不动玩家自己的其它 Caddy 站点）
+if [ -f /etc/caddy/Caddyfile ] && grep -q "# managed by skyduel-match" /etc/caddy/Caddyfile 2>/dev/null; then
+  if [ -f /etc/skyduel-match/caddy.prev ]; then
+    cp /etc/skyduel-match/caddy.prev /etc/caddy/Caddyfile
   else
     : > /etc/caddy/Caddyfile
   fi
-  systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || true
+  systemctl reload caddy 2>/dev/null || systemctl restart caddy 2>/dev/null || systemctl stop caddy 2>/dev/null || true
 fi
 
 rm -rf "$APP_DIR" /etc/skyduel-match

@@ -2,14 +2,14 @@
 // 负责：世界切换（rebuildWorld）、主菜单沉浸式展示（飞机停跑道 / 防空车+悬停飞机）、
 // 菜单轨道相机（鼠标拖动旋转 + 滚轮缩放）与部件自转动画（updateMenuScene）。
 import * as THREE from 'three';
-import { createWorld } from './world/index.js?v=1623';
-import { buildPlane, makeFighter } from './plane.js?v=1623';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1623';
-import { scene, renderer, GFX } from './core.js?v=1623';
-import { modeDef, modeDefaultMap } from './mode.js?v=1623';   // 「游戏内」模式模块（菜单展示参数 / 默认地图兜底）
-import { $ } from './hud.js?v=1623';
-import { STATE, setWorld, world } from './state.js?v=1623';
-import { MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX } from './config.js?v=1623';
+import { createWorld } from './world/index.js?v=1626';
+import { buildPlane, makeFighter } from './plane.js?v=1626';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1626';
+import { scene, renderer, GFX } from './core.js?v=1626';
+import { modeDef, modeDefaultMap } from './mode.js?v=1626';   // 「游戏内」模式模块（菜单展示参数 / 默认地图兜底）
+import { $ } from './hud.js?v=1626';
+import { STATE, setWorld, world } from './state.js?v=1626';
+import { MENU_PITCH_MIN, MENU_PITCH_MAX, MENU_DIST_MIN, MENU_DIST_MAX } from './config.js?v=1626';
 
 /* ================= 地图重建 ================= */
 export function rebuildWorld(type) {
@@ -61,6 +61,8 @@ function updateMenuZoomLabel() {
 // 面板/弹层是否正在遮住菜单场景 —— 遮住时鼠标拖动与滚轮都不该作用到背后的 3D 展示
 // （用户反馈：打开「帮助」后滚轮滚动内容，背后的场景会跟着缩放）
 function menuInputBlocked(e) {
+  const mp = document.getElementById('mpPage');
+  if (mp && !mp.classList.contains('hidden')) return true;
   const t = e.target;
   if (t && t.closest && t.closest('button, textarea, input, select')) return true;   // 交互控件（原有规则）
   const mb = document.getElementById('menuBoxBody');

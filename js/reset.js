@@ -13,19 +13,20 @@ import {
   mapLobbyTimerId, pickTimer, setHostPeerId, setIAmHost, setMode, setMyTeam, setMySlot,
   setKillCount, setSbRows, setPickPhase, setMyPickSide, setPickDealPending, setPickTimer,
   setMapLobbyTimerId, setLobbyPickedMap, setAimYaw, setAimPitch, setZoom, setFireT, setMyName,
-} from './state.js?v=1623';
-import { modeDef } from './mode.js?v=1623';
-import { clearUnits } from './units.js?v=1623';
-import { resetState } from './match.js?v=1623';
-import { rockets, bullets, resetKillLedger } from './combat.js?v=1623';
-import { resetNetState } from './netev.js?v=1623';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
-import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1623';
-import { hideAllPanels } from './lobby.js?v=1623';
-import { showMenuScene } from './scene3d.js?v=1623';
-import { stopMicSend } from './voice.js?v=1623';
-import { hideLiveStats } from './live.js?v=1623';   // F 实时战绩（v3.22）
-import { hidePlaneScope } from './plane.js?v=1623';    // 飞机机炮瞄准镜（v3.32.6）
-import { hideAAGunScope } from './aagun.js?v=1623';   // 防空车高炮指挥镜（v3.32.6）
+} from './state.js?v=1626';
+import { modeDef } from './mode.js?v=1626';
+import { clearUnits } from './units.js?v=1626';
+import { resetState } from './match.js?v=1626';
+import { rockets, bullets, resetKillLedger } from './combat.js?v=1626';
+import { resetNetState } from './netev.js?v=1626';   // 联机簿记（seq 表/碰撞去重/延迟探测标记）
+import { $, hud, menu, matchPanel, clearKillFeed, bannerEl, subBannerEl } from './hud.js?v=1626';
+import { hideAllPanels } from './lobby.js?v=1626';
+import { disconnectAllNet } from './netclose.js?v=1626';
+import { showMenuScene } from './scene3d.js?v=1626';
+import { stopMicSend } from './voice.js?v=1626';
+import { hideLiveStats } from './live.js?v=1626';   // F 实时战绩（v3.22）
+import { hidePlaneScope } from './plane.js?v=1626';    // 飞机机炮瞄准镜（v3.32.6）
+import { hideAAGunScope } from './aagun.js?v=1626';   // 防空车高炮指挥镜（v3.32.6）
 
 /* 回到主菜单。opts.silent = 不弹提示（调用方自己已经提示过） */
 export function backToMenu(opts) {
@@ -37,8 +38,8 @@ export function backToMenu(opts) {
   if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) {} }
   try { stopMicSend(); } catch (e) { /* 语音未初始化 */ }
 
-  // 2) 断连（对端 onClose 会各自走软重置）
-  for (const id in nets) { try { nets[id].close(); } catch (e) {} delete nets[id]; }
+  // 2) 断连：关闭全部 WebRTC（含未进 nets 的半连接）、房间码轮询/MQTT、匹配服 WS 与重连定时器
+  disconnectAllNet();
 
   // 3) 实体与弹道
   /* 模式专属残留：必须在这里清，不能只靠 roundReset —— 那个钩子属于**当前模式**，
@@ -74,7 +75,7 @@ export function backToMenu(opts) {
   hideLiveStats();     // F 战绩面板随 HUD 一起收（它在 #hud 内，但状态要复位，否则下一局一开局就亮着）
   const mm = $('mmWrap'); if (mm) mm.classList.add('hidden');
   if (matchPanel) matchPanel.classList.add('hidden');
-  ['pickPanel', 'mapLobbyPanel', 'sbWrap', 'btnSbTxt'].forEach((id) => { const el = $(id); if (el) el.classList.add('hidden'); });
+  if (!o.keepPanels) ['pickPanel', 'mapLobbyPanel', 'sbWrap', 'btnSbTxt'].forEach((id) => { const el = $(id); if (el) el.classList.add('hidden'); });
   /* ★ body 级浮层必须逐个收：它们不在 #hud 容器里，hide 掉 hud 对它们无效 ——
      实测返回菜单后直升机枪镜的四角框（#heliCamUi.on）和武器条（#weaponHud）会留在屏幕上。 */
   const hcu = $('heliCamUi'); if (hcu) hcu.classList.remove('on', 'bomb');
@@ -101,8 +102,8 @@ export function backToMenu(opts) {
      hideAllPanels 把它 display:none 后，若再 showMenuBox 恢复显示，而里面的二级面板全是 hidden，
      屏幕上就只剩一条 640×62 的空玻璃条 —— 就是"销不掉的框"。
      正常主菜单（首次进页面）它本来就是 display:none，回菜单应与之一致。 */
-  hideAllPanels();
-  try { showMenuScene(); } catch (e) { /* 模式包未就绪时保持现有场景 */ }
+  if (!o.keepPanels) hideAllPanels();
+  if (!o.keepScene) { try { showMenuScene(); } catch (e) { /* 模式包未就绪时保持现有场景 */ } }
 
   /* ★ 兜底：showMenuScene → menuCleanup → sessionEnd 会把武器条 / 枪镜的显示状态再改一遍
      （坦克的 restoreHudDom 曾把 #weaponHud 的 display 清空 → 回大厅后底部一直挂着「穿甲弹 [1/2 切换]」）。

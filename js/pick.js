@@ -8,14 +8,15 @@ import {
   roster, myTeam, myPeerId, mySlot, gamemode, iAmHost, mode, STATE, lobbyPickedMap,
   setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound,
   setMyPickSide, setPickStartTs, setPickDealPending, setMyTeam, setMySlot, setLobbyPickedMap,
-} from './state.js?v=1623';
-import { modeDef, modeField } from './mode.js?v=1623';   // 「游戏内」模式模块
-import { $, menuToast } from './hud.js?v=1623';
-import { hideAllPanels, showMenuBox, renderMapCards } from './lobby.js?v=1623';
-import { backToMenu } from './reset.js?v=1623';   // 软重置（回菜单不刷新）
-import { rebuildWorld } from './scene3d.js?v=1623';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1623';
-import { beginMatch } from './sdp.js?v=1623';
+} from './state.js?v=1626';
+import { modeDef, modeField } from './mode.js?v=1626';   // 「游戏内」模式模块
+import { $, menuToast } from './hud.js?v=1626';
+import { hideAllPanels, showMenuBox, renderMapCards, showMpSub, showMpPreparing } from './lobby.js?v=1626';
+import { backToMenu } from './reset.js?v=1626';   // 软重置（回菜单不刷新）
+import { rebuildWorld } from './scene3d.js?v=1626';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1626';
+import { beginMatch } from './sdp.js?v=1626';
+import { scheduleBackToMenu } from './netclose.js?v=1626';
 
 // 房主：两阵营已分配人数 / 容量上限（奇数时不对称）
 let curPickC0 = 0, curPickC1 = 0, pickTs0 = 1, pickTs1 = 1;
@@ -44,7 +45,7 @@ export function startPickPhase() {
   pickTs0 = Math.max(1, Math.floor(n / 2));   // 奇数人数：一队 floor 一队 ceil
   pickTs1 = Math.max(1, n - pickTs0);
   curPickC0 = 0; curPickC1 = 0;
-  hideAllPanels();
+  showMpSub('mapLobbyPanel');
   setupPickUI();
   $('pickPanel').classList.remove('hidden');
   netBroadcast({ t: 'pickStart', round: pickRound });
@@ -65,9 +66,7 @@ export function returnToLobby(msg) {
   setPickDrag(null);
   netBroadcast({ t: 'pickCancel', msg: text });
   menuToast(text, '#ffd76b', 3.2);                  // 菜单阶段 HUD 隐藏，banner 看不见 → 用 body 级浮层
-  hideAllPanels();
-  showMenuBox();                                    // 大厅面板在 menuBoxBody 内，必须恢复容器才可见
-  $('mapLobbyPanel').classList.remove('hidden');   // 房主端停在选图大厅，手动决定下一步
+  showMpSub('mapLobbyPanel');                        // 房主端停在新全屏页的选图大厅
   $('mapLobbyTitle').textContent = modeField('lobbyTitle', '你是主机 · 选择空域');
   $('lobbyMapChoice').style.display = '';
   renderMapCards('lobbyMapChoice', lobbyRePick);
@@ -100,9 +99,8 @@ function completePickAndDeal() {
     }
     netSendEventTo(id, { t: 'pickList', team: myT, slot: (myP || {}).slot || 0, m: mates, f: foes, round: pickRound });
   }
-  hideAllPanels();
-  menuToast('你的阵营：' + sideLabelOf(myTeam), '#ffd76b', 2.6);   // 菜单阶段可见（banner 在隐藏的 HUD 里）
-  // 留 2.5s 让所有人看清自己的阵营，再统一开战（房主本地同帧进游戏）。
+  showMpPreparing('你的阵营：' + sideLabelOf(myTeam), '阵营已确定，即将开始游戏…');
+  // 留 2.5s 让所有人看清自己的阵营（期间仍隔离在全屏页内，点不到主大厅），再统一开战。
   // 这段窗口内掉线由 onPeerClose 提示「人数不足仍照常开始」，不推翻已定名单。
   setPickDealPending(true);
   setTimeout(() => {
@@ -114,7 +112,7 @@ function completePickAndDeal() {
     if (STATE.started || STATE.matchEnded) return;
     if (roster.length <= 1) {          // 全员跑光：不开 1v0，提示回主菜单
       menuToast('所有玩家已离开，返回主菜单', '#ff7a6b', 3);
-      setTimeout(() => backToMenu(), 2000);   // v3.11.2：软重置
+      scheduleBackToMenu(2000, () => backToMenu());
       return;
     }
     const m = lobbyPickedMap || STATE.mapType;   // 开战瞬间才切换到所选地图（与加入方收到 go 换图同一时刻）
@@ -137,6 +135,7 @@ function completePickAndDeal() {
   }, 2500);
 }
 // 房主：卡片池 + 两个投放框 + 完成按钮（玩家端只显示等待页）
+{ const b = $('btnBackFromPick'); if (b) b.onclick = () => backToMenu(); }
 export function setupPickUI() {
   const dl = modeField('dropLabels', ['🔴 红队', '🔵 蓝队']);   // 阵营投放框标题来自模式模块
   $('dropName0').textContent = dl[0];

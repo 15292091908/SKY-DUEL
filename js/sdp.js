@@ -1,27 +1,28 @@
 // js/sdp.js — 联机连接层（v3.4.1 从 main.js 抽出）
 // 手动 SDP 交换（邀请码/应答码逐个连接）+ 信令房间码（并行，失败回退手动）+ 延迟门槛（80ms 踢出）+ beginMatch 开局。
-import { modeField, modeMeta } from './mode.js?v=1623';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
-import { backToMenu } from './reset.js?v=1623';           // 软重置（返回菜单不刷新）
+import { modeField, modeMeta } from './mode.js?v=1626';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
+import { backToMenu } from './reset.js?v=1626';           // 软重置（返回菜单不刷新）
 import {
   STATE, roster, nets, mode, gamemode, iAmHost, myPeerId, myTeam, netSize, pingProbe,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostNameHint,
   hostNameHint, myName, mapLobbyTimerId, pickTimer, setPickTimer, setPickPhase, setMyPickSide, setPickDealPending, setKillCount,
-} from './state.js?v=1623';
-import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1623';
-import { Net, cleanName } from './net.js?v=1623';
+} from './state.js?v=1626';
+import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1626';
+import { Net, cleanName } from './net.js?v=1626';
 import {
   signalProbe, signalShutdown, signalCreate, makeRoomCode, signalHostPoll, signalHostOffer,
-  signalBeaconRefresh, signalJoin, signalJoinPoll, signalJoinAnswer, signalJoinDone,
-} from './signal.js?v=1623';
-import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast, endMatchIfFoesGone } from './netev.js?v=1623';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1623';
-import { checkRoundEnd, resetKillLedger } from './combat.js?v=1623';
-import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1623';
-import { audio } from './core.js?v=1623';
-import { clearMenuProps } from './scene3d.js?v=1623';
-import { buildAllUnits } from './units.js?v=1623';
+  signalBeaconRefresh, signalJoin, signalJoinPoll, signalJoinAnswer, signalJoinDone, signalLeave,
+} from './signal.js?v=1626';
+import { disconnectAllNet, onNetTeardown, netSessionSeq } from './netclose.js?v=1626';
+import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast, endMatchIfFoesGone } from './netev.js?v=1626';
+import { hideAllPanels, showMenuBox, startMapLobby, showMpSub } from './lobby.js?v=1626';
+import { checkRoundEnd, resetKillLedger } from './combat.js?v=1626';
+import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1626';
+import { audio } from './core.js?v=1626';
+import { clearMenuProps } from './scene3d.js?v=1626';
+import { buildAllUnits } from './units.js?v=1626';
 // main.js（循环依赖：仅运行时函数调用）
-import { nextRound, lockPointer } from './match.js?v=1623';
+import { nextRound, lockPointer } from './match.js?v=1626';
 
 /* ================= 联机：手动 SDP 交换（mesh 多人） ================= */
 // 主机：选规模 → 逐个为每个好友生成邀请码并连接
@@ -30,10 +31,11 @@ let hostNet = null;      // 当前正在连接的 Net
 
 $('btnHost').onclick = async () => {
   audio.init(); audio.resume();
+  // 从任何联机窗口切到「创建房间」：先断开上一窗口所有连接、信令与队列（不重建 3D 场景）
+  backToMenu({ silent: true, keepScene: true, keepPanels: true });
   setMode('net'); setIAmHost(true);
-  hideAllPanels();
-  showMenuBox();
-  $('hostPanel').classList.remove('hidden');
+  showMpSub('hostPanel');
+  $('taOffer').value = ''; $('taAnswerHost').value = ''; $('hostStatus').textContent = '';
   const hn = $('hostName');                                   // 名字记忆：上次填过的自动带回
   if (hn && !hn.value) hn.value = localStorage.getItem('sd_name') || '';
   stopSignalHost();                                           // 重进面板：清掉上一轮房间，重新探测信令
@@ -73,7 +75,7 @@ $('btnHost').onclick = async () => {
     };
   });
 };
-$('btnBackFromHost').onclick = () => backToMenu();
+{ const b = $('btnBackFromHost'); if (b) b.onclick = () => backToMenu(); }
 
 /* ===== 对局模式（v3.15）：歼灭（五局三胜）/ 死斗（先到 N 杀，N 可自由调节） =====
    只改房主自己的 STATE；加入方在 team（首次分配阵营）与 cfg（改规则/开局对齐）报文里拿同一份。
@@ -244,7 +246,7 @@ export function updateHostStatus() {
     //   否则检测不通过被踢会把房主从选人界面打回大厅（v3.11.1）
     $('hostStatus').textContent = '正在检测网络延迟…（' + ready + '/' + need + ' 已通过）';
   } else {
-    $('hostStatus').textContent = '已连接 ' + connected + '/' + need + ' 人，继续生成邀请码连接下一位好友';
+    $('hostStatus').textContent = '已连接 ' + connected + '/' + need + ' 人';
   }
 }
 
@@ -271,16 +273,16 @@ function esc(s) {
 function applySignalAvailability(ok, host) {
   signalAvailable = ok;
   for (const id of ['btnSignalHost', 'btnSignalJoin']) { const b = $(id); if (b) b.classList.toggle('hidden', !ok); }
-  if (host) signalHintOk(ok ? '房间码组队：走公共信令服务器（免部署），好友输入 6 位码即可自动连上'
-    : '信令不可用 → 请用下方「手动交换邀请码」（不依赖任何服务器）', true);
-  else signalHintOk(ok ? '房间码组队：走公共信令服务器，输入房主给的 6 位码即可自动连上'
-    : '信令不可用 → 请用下方「手动交换」（不依赖任何服务器）', false);
+  if (host) signalHintOk(ok ? '房间码组队（公共信令）'
+    : '信令不可用，请用下方手动交换', true);
+  else signalHintOk(ok ? '输入房主给的 6 位房间码'
+    : '信令不可用，请用下方手动交换', false);
 }
 async function waitSignal() {
   // 公共 broker 偶发慢/抖动（实测同一天一次 2s 连上、一次 9s 探测期内没连上），
   // 所以面板开着期间持续重试，一旦连上立刻放出房间码入口；全程失败才提示改用手动交换。
   for (let i = 0; i < 3 && !signalAvailable; i++) {
-    if (i > 0) signalHintOk('信令服务器连接慢，继续尝试中…（手动交换随时可用）', iAmHost);
+    if (i > 0) signalHintOk('信令连接慢，重试中…', iAmHost);
     const ok = await signalProbe();
     applySignalAvailability(ok, iAmHost);
     if (ok) return true;
@@ -290,10 +292,17 @@ async function waitSignal() {
 }
 function stopSignalHost() {
   clearInterval(signalHostTimer); signalHostTimer = null;
-  for (const k in signalPend) delete signalPend[k];
+  for (const k in signalPend) { try { if (signalPend[k] && signalPend[k].net) signalPend[k].net.close(); } catch (e) {} delete signalPend[k]; }
   signalRoom = null;
-  try { signalShutdown(); } catch (e) { /* 断开公共 broker */ }
+  try { signalLeave(); } catch (e) { /* 断开公共 broker */ }
 }
+function stopSignalJoin() {
+  clearInterval(signalJoinTimer); signalJoinTimer = null;
+  signalJoinCode = null; signalJoinId = null;
+  try { signalJoinDone(); } catch (e) {}   // 只关自己的 MQTT，不删房主信标
+}
+// 任何断开全部联机连接的路径（关闭窗口/返回/切面板/backToMenu）都会同步触发，停掉全部信令定时器与长连接
+onNetTeardown(() => { stopSignalHost(); stopSignalJoin(); });
 function signalHostStatus(html) { const el = $('signalHostStatus'); if (el) el.innerHTML = html; }
 // 房主：建房 + 开始轮询（每个加入者自动生成 offer / 回收 answer）
 async function signalHostStart() {
@@ -304,17 +313,21 @@ async function signalHostStart() {
   if (hn) localStorage.setItem('sd_name', myName);
   { const me = roster.find(p => p.peerId === myPeerId); if (me) me.name = myName; }   // roster 里自己的名字同步
   signalHostStatus('正在创建房间…');
+  const seq = netSessionSeq();
   let r = null;
   try { r = await signalCreate(makeRoomCode(), myName, Math.max(1, netSize - 1)); } catch (e) { r = null; }
+  if (seq !== netSessionSeq()) { try { signalLeave(); } catch (e) {} return; }
   if (r && !r.ok && r.err === 'code-taken') { try { r = await signalCreate(makeRoomCode(), myName, Math.max(1, netSize - 1)); } catch (e) { r = null; } }
+  if (seq !== netSessionSeq()) { try { signalLeave(); } catch (e) {} return; }
   if (!r || !r.ok) {
     applySignalAvailability(false, true);
     signalHostStatus('创建房间失败，请改用手动交换');
     return;
   }
   signalRoom = r.code;
-  signalHostStatus('房间码 <b>' + signalRoom + '</b> · 等待好友加入…');
+  signalHostStatus('房间码 <b>' + signalRoom + '</b>');
   await signalHostTick();
+  if (seq !== netSessionSeq() || !signalRoom) return;
   clearInterval(signalHostTimer);
   signalHostTimer = setInterval(signalHostTick, 900);
 }
@@ -329,9 +342,13 @@ async function signalHostTick() {
     const peerKey = 'foe_' + hostConnIdx++;
     wireNet(net, peerKey);
     signalPend[j.id] = { peerKey, net };         // ⚠ 存 net 本体：此时 nets[peerKey] 还不存在（P2P 未接通）
-    signalHostStatus('房间码 <b>' + signalRoom + '</b> · 正在为「' + esc(cleanName(j.name) || '玩家') + '」建立连接…');
-    try { await signalHostOffer(signalRoom, j.id, await net.createOffer(myName, gamemode), myName); }
-    catch (e) { delete signalPend[j.id]; }
+    signalHostStatus('房间码 <b>' + signalRoom + '</b> · 正在连接「' + esc(cleanName(j.name) || '玩家') + '」…');
+    try {
+      const offer = await net.createOffer(myName, gamemode);
+      if (net.closed || !signalRoom || !signalPend[j.id]) { try { net.close(); } catch (e) {} continue; }
+      await signalHostOffer(signalRoom, j.id, offer, myName);
+    }
+    catch (e) { delete signalPend[j.id]; try { net.close(); } catch (e2) {} }
   }
   for (const a of (d.answers || [])) {
     const p = signalPend[a.id];
@@ -344,21 +361,22 @@ async function signalHostTick() {
   const need = netSize - 1, conn = helloJoiners(), ready = readyJoiners();
   if (ready >= need) { stopSignalHost(); return; }                           // 人齐且延迟达标：后续由 hello/updateHostStatus 接管
   signalBeaconRefresh(signalRoom, myName);           // 刷新保留信标（内部 5s 节流），加入方据此找到本房间所在的 broker
-  signalHostStatus('房间码 <b>' + signalRoom + '</b> · 已连接 ' + conn + '/' + need
-    + (d.count > conn ? ' · 还有 ' + (d.count - conn) + ' 人正在加入…' : ''));
+  signalHostStatus('房间码 <b>' + signalRoom + '</b> · 已连接 ' + conn + '/' + need);
 }
 // 加入方：输入房间码 → 拿 offer → 生成 answer 回传
 async function signalJoinStart() {
   const code = String(($('joinCode') && $('joinCode').value) || '').replace(/\D/g, '');
   const nm = cleanName($('joinName') && $('joinName').value);
   const st = $('signalJoinStatus');
-  if (!nm) { st.textContent = '请先填写你的名字（房主据此分配阵营）'; const el = $('joinName'); if (el) el.focus(); return; }
-  if (code.length !== 6) { st.textContent = '请输入房主给的 6 位数字房间码'; return; }
+  if (!nm) { st.textContent = '请先填写你的名字'; const el = $('joinName'); if (el) el.focus(); return; }
+  if (code.length !== 6) { st.textContent = '请输入 6 位数字房间码'; return; }
   setMyName(nm);
   localStorage.setItem('sd_name', nm);
   st.textContent = '正在加入房间…';
+  const seq = netSessionSeq();
   let r = null;
   try { r = await signalJoin(code, nm); } catch (e) { r = null; }
+  if (seq !== netSessionSeq()) { try { signalJoinDone(); } catch (e) {} return; }
   if (!r || !r.ok) {
     if (r && (r.err === 'no-room' || r.err === 'full')) {
       st.textContent = r.err === 'full' ? '房间已满' : '房间不存在（码错了，或房主还没建好）';
@@ -367,16 +385,18 @@ async function signalJoinStart() {
   }
   signalJoinCode = code; signalJoinId = r.id;
   setHostNameHint(r.hostName || '');
-  st.textContent = '已进入房间' + (hostNameHint ? '（房主：' + hostNameHint + '）' : '') + '，等待房主建立连接…';
+  st.textContent = '已进入房间，等待房主连接…';
   clearInterval(signalJoinTimer);
   signalJoinTimer = setInterval(signalJoinTick, 900);
 }
 async function signalJoinTick() {
   if (!signalJoinCode) return;
+  const codeAtStart = signalJoinCode, idAtStart = signalJoinId;
   let d = null;
-  try { d = await signalJoinPoll(signalJoinCode, signalJoinId); } catch (e) { return; }
+  try { d = await signalJoinPoll(codeAtStart, idAtStart); } catch (e) { return; }
+  if (signalJoinCode !== codeAtStart) return;
   const st = $('signalJoinStatus');
-  if (!d || !d.ok) { clearInterval(signalJoinTimer); signalJoinTimer = null; st.textContent = '房间已关闭，请让房主重新生成房间码'; return; }
+  if (!d || !d.ok) { clearInterval(signalJoinTimer); signalJoinTimer = null; signalJoinCode = null; st.textContent = '房间已关闭，请让房主重新生成房间码'; return; }
   if (!d.offer) return;
   clearInterval(signalJoinTimer); signalJoinTimer = null;
   if (d.hostName) setHostNameHint(d.hostName);
@@ -385,15 +405,17 @@ async function signalJoinTick() {
   wireNet(n, myPeerId);
   try {
     const answer = await n.join(d.offer, myName, gamemode);
-    await signalJoinAnswer(signalJoinCode, signalJoinId, answer);
+    if (n.closed || signalJoinCode !== codeAtStart) { try { n.close(); } catch (e) {} return; }
+    await signalJoinAnswer(codeAtStart, idAtStart, answer);
+    if (signalJoinCode !== codeAtStart) { try { n.close(); } catch (e) {} return; }
     signalJoinDone();                      // v3.12：应答已送达 → 释放 broker 长连接（别再整局挂着）
     $('taAnswerJoin').value = answer;      // 同步填进手动框，便于排查
-    st.textContent = '应答已回传，正在建立 P2P 连接…';
+    st.textContent = '正在建立 P2P 连接…';
   } catch (e) {
+    if (n.closed || signalJoinCode !== codeAtStart) return;
     if (e.code === 'mode-mismatch') {
       const h = modeMeta(e.remoteGm), m = modeMeta(gamemode);
-      st.textContent = '玩法不一致：房主开的是「' + (h ? h.name : e.remoteGm) + '」，你选的是「'
-        + (m ? m.name : gamemode) + '」——请把模式切到一致后再加入。';
+      st.textContent = '玩法不一致：房主是「' + (h ? h.name : e.remoteGm) + '」（请切换相同玩法）';
       return;
     }
     st.textContent = '连接失败：' + e.message + '（可改用下方手动交换）';
@@ -413,32 +435,38 @@ $('btnGenOffer').onclick = async () => {
   if (hn) localStorage.setItem('sd_name', myName);
   { const me = roster.find(p => p.peerId === myPeerId); if (me) me.name = myName; }   // roster 里自己的名字同步（击杀播报用）
   $('hostStatus').textContent = '正在生成邀请码…';
+  const seq = netSessionSeq();
   hostNet = new Net();
+  const netRef = hostNet;
   const peerKey = 'foe_' + hostConnIdx++;
-  wireNet(hostNet, peerKey);
+  wireNet(netRef, peerKey);
   try {
-    const offer = await hostNet.createOffer(myName, gamemode);
+    const offer = await netRef.createOffer(myName, gamemode);
+    if (netRef.closed || seq !== netSessionSeq() || hostNet !== netRef) return;
     $('taOffer').value = offer;
     $('taAnswerHost').value = '';
-    $('hostStatus').textContent = '邀请码已生成！复制发给第 ' + (Object.keys(nets).length + 1) + ' 位好友，等他发回应答码';
+    $('hostStatus').textContent = '邀请码已生成（发给第 ' + (Object.keys(nets).length + 1) + ' 位好友）';
   } catch (e) {
+    if (seq !== netSessionSeq()) return;
     $('hostStatus').textContent = '失败：' + e.message;
   }
 };
 $('copyOffer').onclick = () => {
   $('taOffer').select();
   document.execCommand('copy');
-  $('hostStatus').textContent = '已复制到剪贴板！';
+  $('hostStatus').textContent = '已复制';
 };
 $('btnConnHost').onclick = async () => {
   const ans = $('taAnswerHost').value.trim();
   if (!ans) { $('hostStatus').textContent = '请先粘贴好友的应答码！'; return; }
   if (!hostNet) { $('hostStatus').textContent = '请先点「生成邀请码」！'; return; }
   $('hostStatus').textContent = '正在连接…';
+  const seq = netSessionSeq();
   const netRef = hostNet;   // ★ 捕获当前这条连接：多人时 btnGenOffer 会覆盖 hostNet，
                             //   下面 await 回来若读全局变量，会读到下一条新连接的状态
   try {
     await netRef.acceptAnswer(ans);
+    if (netRef.closed || seq !== netSessionSeq()) return;
     // ★ 只在还没接通时写这句：acceptAnswer 内部要等 ICE 收集（最多 3.5s），
     //   如果 P2P 已经通了，hello → updateHostStatus 早就写出了更准确的状态
     //   （「已连接 N/need」「正在检测延迟…」「准备开局」），这里再写会把它们盖掉。
@@ -458,10 +486,11 @@ $('btnConnHost').onclick = async () => {
 // 加入方：粘贴邀请码，生成应答码（阵营由主机随机分配，通过 team 消息告知）
 $('btnJoin').onclick = () => {
   audio.init(); audio.resume();
+  // 从任何联机窗口切到「加入房间」：先断开上一窗口所有连接、信令与队列（不重建 3D 场景）
+  backToMenu({ silent: true, keepScene: true, keepPanels: true });
   setMode('net'); setIAmHost(false); setMyTeam(-1); setMySlot(0);
-  hideAllPanels();
-  showMenuBox();
-  $('joinPanel').classList.remove('hidden');
+  showMpSub('joinPanel');
+  $('taOfferJoin').value = ''; $('taAnswerJoin').value = '';
   const jn = $('joinName');                                   // 名字记忆：上次填过的自动带回
   if (jn && !jn.value) jn.value = localStorage.getItem('sd_name') || '';
   const jst = $('signalJoinStatus'); if (jst) jst.textContent = '';
@@ -470,13 +499,13 @@ $('btnJoin').onclick = () => {
   waitSignal();
   $('joinStatus').textContent = '';
 };
-$('btnBackFromJoin').onclick = () => backToMenu();
+{ const b = $('btnBackFromJoin'); if (b) b.onclick = () => backToMenu(); }
 
 $('btnGenAnswer').onclick = async () => {
   // 名字必填：房主靠它辨认谁是谁（分配阵营、今后的击杀提示都要用）
   const nm = cleanName($('joinName') && $('joinName').value);
   if (!nm) {
-    $('joinStatus').textContent = '请先填写你的名字（房主据此分配阵营，名字会随应答码一起发送）';
+    $('joinStatus').textContent = '请先填写你的名字';
     const el = $('joinName'); if (el) el.focus();
     return;
   }
@@ -485,20 +514,21 @@ $('btnGenAnswer').onclick = async () => {
   setMyName(nm);
   localStorage.setItem('sd_name', nm);   // 记住名字，下次自动带回
   $('joinStatus').textContent = '正在生成应答码…';
+  const seq = netSessionSeq();
   const n = new Net();
   wireNet(n, myPeerId);
   try {
     const answer = await n.join(offer, nm, gamemode);
+    if (n.closed || seq !== netSessionSeq()) { try { n.close(); } catch (e) {} return; }
     setHostNameHint(n.remoteName || '');   // 从邀请码里解出的房主名字
     $('taAnswerJoin').value = answer;
-    $('joinStatus').textContent = '应答码已生成！' + (hostNameHint ? '（房主：' + hostNameHint + '）' : '')
-      + ' 复制发给好友，好友粘贴后即可连上。';
+    $('joinStatus').textContent = '应答码已生成' + (hostNameHint ? '（房主：' + hostNameHint + '）' : '');
     // roster 在 onPeerOpen 里加
   } catch (e) {
+    if (n.closed || seq !== netSessionSeq()) return;
     if (e.code === 'mode-mismatch') {
       const h = modeMeta(e.remoteGm), m = modeMeta(gamemode);
-      $('joinStatus').textContent = '玩法不一致：房主开的是「' + (h ? h.name : e.remoteGm) + '」，你选的是「'
-        + (m ? m.name : gamemode) + '」——请先切到一致的模式再生成应答码。';
+      $('joinStatus').textContent = '玩法不一致：房主是「' + (h ? h.name : e.remoteGm) + '」（请切换相同玩法）';
       return;
     }
     $('joinStatus').textContent = '失败：' + e.message;
@@ -507,7 +537,7 @@ $('btnGenAnswer').onclick = async () => {
 $('copyAnswer').onclick = () => {
   $('taAnswerJoin').select();
   document.execCommand('copy');
-  $('joinStatus').textContent = '已复制到剪贴板！';
+  $('joinStatus').textContent = '已复制';
 };
 
 export function beginMatch() {
@@ -518,6 +548,7 @@ export function beginMatch() {
   setPickPhase(false); setMyPickSide(-1); setPickDealPending(false);
   clearKillFeed();
   $('pickPanel').classList.add('hidden');
+  { const mp = $('mpPage'); if (mp) mp.classList.add('hidden'); try { document.body.classList.remove('mpOpen'); } catch (e) {} }
   clearMenuProps();   // 清理菜单展示实体，进入对局
   STATE.started = true;
   menu.classList.add('hidden');

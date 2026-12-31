@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1623';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1626';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,25 +10,26 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger, world,
-} from './state.js?v=1623';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1623';
-import { cleanName } from './net.js?v=1623';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1623';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1623';
+} from './state.js?v=1626';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1626';
+import { cleanName } from './net.js?v=1626';
+import { scheduleBackToMenu } from './netclose.js?v=1626';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1626';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1626';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit, clearMatchEndHold, clearDmDrawTimer,
   clearRoundAdvance, flushMatchEndHold,
-} from './combat.js?v=1623';
-import { hideAllPanels, showMenuBox, startMapLobby } from './lobby.js?v=1623';
-import { ledgerOf } from './combat.js?v=1623';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1623';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1623';
-import { clearKillcam } from './killcam.js?v=1623';
-import { renderScoreboard } from './scores.js?v=1623';
-import { rebuildWorld } from './scene3d.js?v=1623';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1623';
+} from './combat.js?v=1626';
+import { hideAllPanels, showMenuBox, startMapLobby, showMpSub, showMpPreparing } from './lobby.js?v=1626';
+import { ledgerOf } from './combat.js?v=1626';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1626';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1626';
+import { clearKillcam } from './killcam.js?v=1626';
+import { renderScoreboard } from './scores.js?v=1626';
+import { rebuildWorld } from './scene3d.js?v=1626';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1626';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -78,16 +79,16 @@ function armGoWatchdog(ms, text) {
   setMapLobbyTimerId(setTimeout(() => {
     if (STATE.started) return;
     menuToast(text || '等待房主开战超时，请重新加入房间', '#ff7a6b', 4);
-    setTimeout(() => backToMenu(), 1800);
+    scheduleBackToMenu(1800, () => backToMenu());
   }, ms));
 }
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1623';
-import { nextRound, applyRematch, hasOpponent } from './match.js?v=1623';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState, resetPeerPingGate } from './sdp.js?v=1623';
-import { backToMenu } from './reset.js?v=1623';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1626';
+import { nextRound, applyRematch, hasOpponent } from './match.js?v=1626';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState, resetPeerPingGate } from './sdp.js?v=1626';
+import { backToMenu } from './reset.js?v=1626';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -496,7 +497,7 @@ export function onPeerEvent(peerId, d) {
       else why = '已被移出房间';
       menuToast(why + tail, '#ff7a6b', 5);
       STATE.matchEnded = true;   // 冻结对局逻辑，避免继续上报
-      setTimeout(() => backToMenu(), 2600);   // v3.11.2：软重置回菜单（不再刷新页面）
+      scheduleBackToMenu(2600, () => backToMenu());   // v3.11.2：软重置回菜单（不再刷新页面）
       break;
     }
     case 'modeMismatch': {
@@ -505,7 +506,7 @@ export function onPeerEvent(peerId, d) {
       const nm = (id) => { const m = modeMeta(id); return m ? m.name : (id || '未知玩法'); };
       menuToast('玩法不一致：房主开的是「' + nm(d.host) + '」，你选的是「' + nm(d.mine) + '」，无法进入房间', '#ff7a6b', 7);
       STATE.matchEnded = true;   // 冻结对局逻辑，避免继续上报
-      setTimeout(() => backToMenu(), 3200);   // v3.11.2：软重置回菜单
+      scheduleBackToMenu(3200, () => backToMenu());   // v3.11.2：软重置回菜单
       break;
     }
     case 'hitRep': {
@@ -671,7 +672,7 @@ export function onPeerEvent(peerId, d) {
       // 但必须重新挂一条更长的兜底 —— 旧版只 clear 不重挂，房主此时冻住/掉线就永久卡在等待页。
       armGoWatchdog(60000, '房主长时间未开战，请重新加入房间');
       setupPickUI();                    // 玩家端只显示"等待房主设置阵营…"
-      hideAllPanels();
+      showMpSub('mapLobbyPanel');
       $('pickPanel').classList.remove('hidden');
       break;
     }
@@ -687,8 +688,7 @@ export function onPeerEvent(peerId, d) {
       // v3.43：d.m / d.f 必须是数组（旧版对非数组直接 for...of → TypeError）
       for (const m of (Array.isArray(d.m) ? d.m : [])) if (m && m[0]) upsertRoster(m[0], myTeam, m[1] | 0);
       for (const f of (Array.isArray(d.f) ? d.f : [])) if (f && f[0]) upsertRoster(f[0], 1 - myTeam, f[1] | 0);
-      hideAllPanels();
-      menuToast('你的阵营：' + sideLabelOf(myTeam), '#ffd76b', 2.6);   // 菜单阶段可见（banner 在隐藏的 HUD 里）
+      showMpPreparing('你的阵营：' + sideLabelOf(myTeam), '阵营已确定，即将开始游戏…');   // 留在全屏页内，2.5s 等待期不裸露主大厅
       /* ★ v3.12 延迟与渲染分离的唯一渲染点：
          走到这里说明房主已经「人齐 + 全员延迟达标」（房主要先 startMapLobby 才能进选阵营），
          所以此刻建世界不会污染任何人的延迟采样。
@@ -702,11 +702,11 @@ export function onPeerEvent(peerId, d) {
       if (iAmHost || STATE.started) break;
       setPickPhase(false); for (const k in pickSelections) delete pickSelections[k]; setMyPickSide(-1);
       menuToast(d.msg || '有人掉线，全员回大厅', '#ffd76b', 3.2);   // 菜单阶段 HUD 隐藏，banner 看不见
-      hideAllPanels();
-      showMenuBox();                                   // 大厅面板在 menuBoxBody 内，必须恢复容器才可见
-      $('mapLobbyPanel').classList.remove('hidden');
+      showMpSub('mapLobbyPanel');
+      $('mapLobbyTitle').textContent = '等待主机选择地图';
+      $('lobbyMapChoice').style.display = 'none';
       $('lobbyRePickRow').classList.add('hidden');
-      $('mapLobbyStatus').textContent = '等待主机重新开始…';
+      $('mapLobbyStatus').textContent = (d.msg || '有人掉线') + ' · 可重新选图重来';
       // 回大厅后同样要兜底：主机若一直不动作，提示重连（否则玩家永久停在等待页）
       armGoWatchdog(60000, '主机长时间未响应，请重新加入');
       break;
@@ -725,7 +725,7 @@ export function onPeerEvent(peerId, d) {
       } catch (e) {
         console.error('[net] 开战失败：', e);
         menuToast('开战失败：' + (e && e.message ? e.message : e) + '，已返回菜单', '#ff7a6b', 5);
-        setTimeout(() => backToMenu(), 1600);
+        scheduleBackToMenu(1600, () => backToMenu());
       }
       break;
     }
@@ -1089,7 +1089,7 @@ export function onPeerClose(peerId) {
       // 凑人阶段连接断开：中性归因提示并返回菜单
       banner('连接已断开，即将返回菜单', '#ff7a6b', 3);
       subBanner(lostConnText('host'), 3);
-      setTimeout(() => backToMenu(), 2000);
+      scheduleBackToMenu(2000, () => backToMenu());
     }
     return;
   }
@@ -1098,7 +1098,7 @@ export function onPeerClose(peerId) {
   if (!iAmHost && !STATE.started) {
     banner('连接已断开，即将返回菜单', '#ff7a6b', 3);
     subBanner(lostConnText('host'), 3);
-    setTimeout(() => backToMenu(), 2000);
+    scheduleBackToMenu(2000, () => backToMenu());
     return;
   }
   removePeerLocal(peerId);
@@ -1126,7 +1126,7 @@ export function onPeerClose(peerId) {
       if (isKickedPeer(peerId)) { menuToast('一名玩家延迟不达标，已被移出房间', '#ff7a6b', 4); return; }
       if (roster.length <= 1) {   // 只剩房主一人，无从开局
         menuToast('所有玩家已离开，返回主菜单', '#ff7a6b', 3);
-        setTimeout(() => backToMenu(), 2000);
+        scheduleBackToMenu(2000, () => backToMenu());
         return;
       }
       returnToLobby('有人掉线，全员回大厅');
@@ -1137,7 +1137,7 @@ export function onPeerClose(peerId) {
       // 凑人/选图大厅阶段人全走光：不拦住的话房主一点地图就开出 1v0 空局（实测踩过）
       // ★ 主动踢出例外：房主踢掉唯一的测试玩家后应留在「继续邀请」界面，而不是被踢回主菜单
       menuToast('所有玩家已离开，返回主菜单', '#ff7a6b', 3);
-      setTimeout(() => backToMenu(), 2000);
+      scheduleBackToMenu(2000, () => backToMenu());
       return;
     }
   }

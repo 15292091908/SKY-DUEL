@@ -21,16 +21,18 @@ import {
   mapLobbyTimerId, pickTimer, myTeam,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostPeerId,
   setMapLobbyTimerId, setPickTimer, setGamemode, setPickPhase, setMyPickSide, setPickDealPending, setLobbyPickedMap,
-} from './state.js?v=1623';
-import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1623';
-import { loadMode, modeMeta, modeField } from './mode.js?v=1623';
-import { $ } from './hud.js?v=1623';
-import { audio } from './core.js?v=1623';
-import { hideAllPanels, showMenuBox } from './lobby.js?v=1623';
-import { resetState } from './match.js?v=1623';
-import { Net, cleanName } from './net.js?v=1623';
-import { wireNet, resetNetState } from './netev.js?v=1623';
-import { resetSdpState } from './sdp.js?v=1623';
+} from './state.js?v=1626';
+import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1626';
+import { loadMode, modeField } from './mode.js?v=1626';
+import { $ } from './hud.js?v=1626';
+import { audio } from './core.js?v=1626';
+import { hideAllPanels, showMenuBox, showMpSub } from './lobby.js?v=1626';
+import { resetState } from './match.js?v=1626';
+import { Net, cleanName } from './net.js?v=1626';
+import { wireNet, resetNetState } from './netev.js?v=1626';
+import { resetSdpState } from './sdp.js?v=1626';
+import { backToMenu } from './reset.js?v=1626';
+import { onNetTeardown } from './netclose.js?v=1626';
 
 const PROTO = 1;
 const HTTP_PROBE_MS = 4000;
@@ -117,12 +119,6 @@ function normalizeUrl(raw) {
 // ---------------- 当前玩法同步（直接取大厅已选玩法，不让玩家重复选）与人数/规则记忆 ----------------
 function syncCurGmUI() {
   if (!activeMatchPhase()) M.sel.gm = gamemode || M.sel.gm;
-  const el = $('mmCurGm');
-  if (el) {
-    const gm = activeMatchPhase() ? (M.startGm || M.sel.gm) : (gamemode || M.sel.gm);
-    const meta = modeMeta(gm);
-    el.textContent = (meta && meta.name) || gm || '当前玩法';
-  }
 }
 
 function paintSizeAndMt() {
@@ -350,7 +346,7 @@ function startMatchFlow() {
   if (!nm) { setStatus('请先填写你的名字'); const el = $('mmName'); if (el) el.focus(); return; }
   M.name = nm;
   try { localStorage.setItem('sd_name', nm); } catch (e) {}
-  if (!M.serverOk) { setStatus('请先点击「检测连接」确认服务器可用'); return; }
+  if (!M.serverOk) { setStatus('请先点击「检测连接」'); return; }
 
   M.sel.gm = gamemode || M.sel.gm; M.startGm = M.sel.gm; syncCurGmUI();
   M.wantQueue = true; M.queuedAt = 0; M.prefer = '';
@@ -385,7 +381,7 @@ function handleMatched(d) {
     if (M.you === M.hostId) {
       if (row) row.classList.remove('hidden');
       const num = $('mmKtNum'); if (num) { num.value = String(M.lastKt); num.disabled = false; }
-      const okBtn = $('mmKtOk'); if (okBtn) { okBtn.disabled = false; okBtn.textContent = '确认规则并开始连接'; }
+      const okBtn = $('mmKtOk'); if (okBtn) { okBtn.disabled = false; okBtn.textContent = '确认并开始连接'; }
       const rtSec = d.rtSec ? (d.rtSec | 0) : 35;
       setStatus('已凑齐 ' + M.members.length + ' 人，你是本局房主：请确认击杀目标（' + rtSec + ' 秒内）');
     } else {
@@ -428,24 +424,32 @@ function cleanupPeerConnectionsSoft() {
   }
 }
 
-// 轻量复位（不调 backToMenu / showMenuScene）：
-// 匹配阶段的取消、回队列、重开面板只发生在主菜单/选图前，绝不能重建 3D 展示场景（软件渲染下会阻塞点击回调）。
-// 只做与 btnHost / hideAllPanels 同级的纯数据与连接清理。
+// 轻量复位（backToMenu 的 keepScene/keepPanels 模式）：
+// 断开全部 P2P/半连接、信令与匹配服会话、清定时器与状态，但不重建 3D 场景、不动面板显隐。
+let keepWsOnReset = false;   // 整组重排时保留与匹配服的 WS 立即重排；关闭窗口/切面板时为 false 彻底断开 WS
 function resetMatchSessionOnly() {
   cleanupPeerConnectionsSoft();
+  keepWsOnReset = true;
+  try { backToMenu({ silent: true, keepScene: true, keepPanels: true }); }
+  finally { keepWsOnReset = false; }
   resetSdpState();
   resetNetState();
-  resetState();
-  roster.length = 0;
-  setMode(null); setIAmHost(false); setHostPeerId(null);
-  setMyTeam(0); setMySlot(0);
-  setPickPhase(false); setMyPickSide(-1); setPickDealPending(false);
-  setLobbyPickedMap(null);
-  for (const id of ['pickPanel', 'mapLobbyPanel', 'sbWrap', 'btnSbTxt']) {
-    const el = $(id); if (el) el.classList.add('hidden');
-  }
-  const pz = $('pause'); if (pz) pz.classList.add('hidden');
 }
+
+// 任何外部「关闭联机窗口 / 断开所有连接」都会触发：彻底关闭匹配服 WS、重连定时器与未完成的 P2P 半连接
+onNetTeardown(() => {
+  M.wantQueue = false;
+  M.phase = 'off';
+  M.startSeq++;
+  for (const k in M.pendingHostConns) { try { M.pendingHostConns[k].close(); } catch (e) {} delete M.pendingHostConns[k]; }
+  if (M.joinerNet) { try { M.joinerNet.close(); } catch (e) {} M.joinerNet = null; }
+  clearTimer('monitor'); clearTimer('retry');
+  if (!keepWsOnReset) {
+    M.manualClose = true;
+    clearTimer('ping');
+    closeMatchSocket();
+  }
+});
 
 async function handleStart(d) {
   if (!M.wantQueue) return;
@@ -474,7 +478,7 @@ async function handleStart(d) {
   // 客户端主动超时比服务端整体超时早 5 秒触发，且随服务端配置联动
   M.peerLimitMs = Math.max(10, (d.ctSec ? (d.ctSec | 0) : 35) - 5) * 1000;
   $('mmRulesBox') && $('mmRulesBox').classList.add('hidden');
-  setStatus('规则已确定，正在初始化模式包并建立 P2P 连接…');
+  setStatus('正在建立 P2P 连接…');
   updateButtons();
 
   try {
@@ -554,29 +558,25 @@ async function handleSdp(d) {
 // 整组回队列：彻底清理半连接后重发 queue（带 prefer 优先重聚）
 function handleRequeue(reason, preferToken) {
   if (!activeMatchPhase()) return;
-  resetMatchSessionOnly();
+  resetMatchSessionOnly();               // 内部会触发 onNetTeardown 把 phase/wantQueue 归零
+  M.wantQueue = true;                    // 复位之后再恢复本轮匹配意愿
+  M.phase = 'queue';
   if (preferToken) M.prefer = preferToken;
   reopenMatchPanel();
-  if (myName !== M.name && M.name) setMyName(M.name);
+  if (M.name) setMyName(M.name);
+  startMonitor();
 
-  M.phase = 'queue';
   M.queuedAt = Date.now();
-  setStatus((reason ? reason + '：' : '') + '已自动回到队列重新匹配（优先与原成员重聚）…');
+  setStatus(reason || '重新排队中');
   if (M.wsOpen) {
     sendQueueNow();
-    setStatus('已自动回到队列重新匹配（优先与原成员重聚）· 当前队列 ' + M.queueCount + '/' + M.queueNeed);
   } else {
-    scheduleReconnect('与匹配服务器连接中断，正在自动重连并重新排队…');
+    scheduleReconnect('连接已断开，自动重连中…');
   }
 }
 
 function reopenMatchPanel() {
-  const mm = $('mmPanel');
-  if (!mm) return;
-  $('menu') && $('menu').classList.remove('hidden');
-  try { hideAllPanels(); showMenuBox(); } catch (e) {}
-  mm.classList.remove('hidden');
-  const mb = $('menuBoxBody'); if (mb) mb.style.display = '';
+  showMpSub('mmPanel');
 }
 
 // ---------------- 完成匹配，断开服务器 ----------------
@@ -601,7 +601,7 @@ function cancelMatchToPanel(backToMain) {
   resetMatchSessionOnly();
   if (backToMain) {
     M.phase = 'off';
-    hideAllPanels();   // 与首次进入主菜单一致：menuBoxBody 保持隐藏，菜单展示 3D 原样保留
+    backToMenu({ silent: true, keepScene: true });   // 关闭窗口：隐藏全部面板、断开所有连接、复位状态（3D 菜单原样保留）
     setStatus('');
     updateButtons();
     return;
@@ -636,31 +636,23 @@ function guardTick() {
     return;
   }
 
-  // 1) 抵消 netev.js 迟到的 backToMenu（如被踢后 2.6s 的定时器、房主 2s 回大厅定时器）：
-  //    只要仍处于匹配阶段且尚未进选图大厅，发现面板被弹走就拉回来并恢复名字。
+  // 面板被外部关闭时绝不强行拉回（onNetTeardown 已负责断连；这里兜底停掉匹配）
   const mm = $('mmPanel');
-  const menuEl = $('menu');
   const ml = $('mapLobbyPanel'), pk = $('pickPanel');
-  // 加入方收到 team 后会立即 startMapLobby()（隐藏 mmPanel、显示选图大厅），这是正常流程，绝不能当成打断！
-  // 只有既不在选图大厅/选人阶段、mmPanel 又不可见时，才是被外部 backToMenu 弹回了主菜单。
   const inLobbyOrPick = STATE.mapFinalized || (ml && !ml.classList.contains('hidden')) || (pk && !pk.classList.contains('hidden'));
   const panelHidden = !mm || mm.classList.contains('hidden');
-  if (!inLobbyOrPick && (panelHidden || (menuEl && menuEl.classList.contains('hidden')))) {
-    if (M.phase === 'connecting') {
-      // P2P 阶段被外部流程打断（如被踢 / 掉线回菜单）→ 主动告知服务器整组回队列
-      wsSend({ t: 'abort' });
-      handleRequeue('本端连接中断', M.prefer);
-      return;
-    }
-    reopenMatchPanel();
+  if (!inLobbyOrPick && panelHidden) {
+    M.wantQueue = false; M.phase = 'off';
+    closeMatchSocket();
+    clearTimer('monitor');
+    return;
   }
   if (myName !== M.name && M.name) setMyName(M.name);
 
   // 2) 排队等待秒数刷新
   if (M.phase === 'queue' && M.queuedAt) {
     const sec = Math.floor((Date.now() - M.queuedAt) / 1000);
-    setStatus('正在排队 · 已等待 ' + sec + ' 秒 · 当前队列 ' + (M.queueCount || 1) + '/' + (M.queueNeed || M.sel.size) +
-      (M.prefer ? ' · 优先与原成员重聚中' : ''));
+    setStatus('排队中 · ' + sec + ' 秒 · ' + (M.queueCount || 1) + '/' + (M.queueNeed || M.sel.size) + ' 人');
   }
 
   // 3) connecting 阶段收敛检查
@@ -701,11 +693,11 @@ function openMatchPanel() {
   // 在复位 STATE 之前先取出大厅/创建房间当前的选择（供首次进匹配同步默认值）
   const prevNetSize = netSize, prevMt = STATE.matchType, prevKt = STATE.killTarget;
   const prevRoomName = ($('hostName') && $('hostName').value.trim()) || ($('joinName') && $('joinName').value.trim()) || '';
-  resetMatchSessionOnly();
+  // 打开匹配窗口前先断开上一联机窗口的所有连接（建房邀请码/信令/选图大厅），不重建 3D 场景
+  backToMenu({ silent: true, keepScene: true, keepPanels: true });
   M.phase = 'panel';
   M.wantQueue = false;
-  hideAllPanels(); showMenuBox();
-  $('mmPanel').classList.remove('hidden');
+  showMpSub('mmPanel');
 
   const nm = $('mmName');
   if (nm && !nm.value.trim()) {
@@ -740,7 +732,7 @@ function openMatchPanel() {
   if (u && u.value.trim()) probeServer(true);
   else {
     M.serverOk = false; updateConfigLock();
-    renderProbeStatus('未检测 · 填写服务器链接后点击「检测连接」', null);
+    renderProbeStatus('未检测', null);
   }
   setStatus('');
   updateButtons();
@@ -751,25 +743,14 @@ function bindUi() {
   const openBtn = $('btnMm');
   if (openBtn) openBtn.onclick = openMatchPanel;
 
-  // 玩法跟随大厅顶部卡片：切玩法时同步显示（排队/匹配中显示锁定在队列里的玩法，不误导）
+  // 玩法跟随大厅顶部卡片（排队中若切玩法，lobby.js 会先关闭联机窗口并断开全部连接）
   window.addEventListener('sd-gm-change', () => { syncCurGmUI(); });
-
-  // 匹配阶段点其它主入口（练习 / 创建房间 / 加入房间）→ 捕获阶段先静默取消匹配，让新入口正常打开，避免后台残留排队
-  for (const id of ['btnPractice', 'btnHost', 'btnJoin']) {
-    const b = $(id);
-    if (b) b.addEventListener('click', () => {
-      if (!activeMatchPhase()) return;
-      M.wantQueue = false; M.phase = 'off'; M.startSeq++;
-      closeMatchSocket();
-      resetMatchSessionOnly();
-    }, true);
-  }
   const pb = $('mmProbeBtn'); if (pb) pb.onclick = () => { audio.resume(); probeServer(false); };
   const url = $('mmUrl');
   if (url) {
     url.addEventListener('input', () => {
       if (activeMatchPhase()) return;
-      if (M.serverOk) { M.serverOk = false; updateConfigLock(); renderProbeStatus('服务器地址已修改，请重新点击「检测连接」', null); }
+      if (M.serverOk) { M.serverOk = false; updateConfigLock(); renderProbeStatus('地址已修改，请重新检测', null); }
     });
     url.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !activeMatchPhase()) probeServer(false); });
   }

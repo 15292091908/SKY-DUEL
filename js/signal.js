@@ -20,7 +20,7 @@
 // 隐私提示：公共 broker 是第三方基础设施，SDP（含内网 IP）会经过它；
 // 房间主题含固定应用前缀 + 6 位码，理论上可被猜到。介意的话用自部署 HTTP 版或手动交换。
 
-import { MqttMini, PUBLIC_BROKERS } from './mqttmini.js?v=1623';
+import { MqttMini, PUBLIC_BROKERS } from './mqttmini.js?v=1626';
 
 const APP_KEY = 'sd7f3a9q';                       // 应用命名空间（降低被无关方扫到的概率）
 const ROOM = (code) => 'skyduel/' + APP_KEY + '/v1/' + code;   // 无尾斜杠
@@ -65,6 +65,7 @@ const httpAnswer = (code, id, answer) => post({ a: 'answer', code, id, answer },
 
 // ================= MQTT 传输（默认：公共 broker，免部署） =================
 const mq = {
+  role: '',               // 'host' 房主（关窗口时才删保留信标）| 'join' 加入方（绝不能删房主信标）
   cli: null, broker: null, code: null, cap: 1,
   joins: [], answers: [], offer: null, hostName: '',
   joinName: '',         // 加入方自己的名字：join 报文丢失后重发必须带上同一个名字
@@ -118,7 +119,7 @@ export async function signalProbe() {
 
 // 房主：建房（订阅房间主题 + 发保留信标，让加入方能找到自己所在的 broker）
 export async function signalCreate(code, name, cap) {
-  mq.code = code; mq.cap = cap || 1;
+  mq.code = code; mq.cap = cap || 1; mq.role = 'host';
   if (signalUrl()) return httpCreate(code, name, cap);
   mq.joins.length = 0; mq.answers.length = 0; mq.pending = {};
   const c = await mqttEnsure();
@@ -186,7 +187,7 @@ export async function signalJoin(code, name) {
     if (!mq.beaconTs || Date.now() - mq.beaconTs > 60000) {   // 此 broker 上没有新鲜信标 → 换下一个
       c.close(); continue;
     }
-    mq.cli = c; mq.broker = url; mq.code = code; rememberBroker(url);
+    mq.cli = c; mq.broker = url; mq.code = code; mq.role = 'join'; rememberBroker(url);
     const id = 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     c.subscribe(T(code, 'to/' + id));
     await new Promise(r => setTimeout(r, 400));
@@ -229,6 +230,15 @@ export async function signalJoinAnswer(code, id, answer) {
 export function signalJoinDone() {
   try { if (mq.cli) mq.cli.close(); } catch (e) { /* 忽略 */ }
   mq.cli = null; mq.code = null; mq.offer = null; mq.hostName = ''; mq.joinName = '';
+}
+
+// 统一离开信令：房主删自己的保留信标并断开；加入方只断开自己的连接（绝不误删房主信标）
+export function signalLeave() {
+  try { if (mq.role === 'host' && mq.cli && mq.code) mq.cli.publish(T(mq.code, 'beacon'), '', true); } catch (e) {}
+  try { if (mq.cli) mq.cli.close(); } catch (e) {}
+  mq.cli = null; mq.code = null; mq.offer = null; mq.hostName = ''; mq.joinName = ''; mq.role = '';
+  mq.joins.length = 0; mq.answers.length = 0;
+  for (const k in mq.pending) delete mq.pending[k];
 }
 
 // 收尾：离开面板/进对局时调用（清掉保留信标 + 断开 broker，释放连接）

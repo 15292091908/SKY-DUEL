@@ -4,25 +4,69 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1623';
-import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1623';
-import { modeField, loadMode, modeList } from './mode.js?v=1623';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1623';
-import { audio } from './core.js?v=1623';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1623';
-import { backToMenu } from './reset.js?v=1623';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1623';
-import { startPickPhase } from './pick.js?v=1623';
+} from './state.js?v=1626';
+import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1626';
+import { modeField, loadMode, modeList } from './mode.js?v=1626';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1626';
+import { audio } from './core.js?v=1626';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1626';
+import { backToMenu } from './reset.js?v=1626';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1626';
+import { startPickPhase } from './pick.js?v=1626';
+import { scheduleBackToMenu } from './netclose.js?v=1626';
 
 /* ================= 选图大厅（主机选图广播） ================= */
+const MP_PANEL_IDS = ['practicePanel', 'hostPanel', 'joinPanel', 'mmPanel', 'mapLobbyPanel'];
+
 export function hideAllPanels() {
-  ['practicePanel', 'hostPanel', 'joinPanel', 'mapLobbyPanel', 'pickPanel', 'mmPanel'].forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
-  const mb = $('menuBoxBody'); if (mb) mb.style.display = 'none';   // 二级面板容器
-  /* 网页版（play/index.html）已把「帮助」移到落地页的「游戏指南」，这里查不到元素即跳过；
-     帮助弹层若存在（老版页面残留），也要随面板一起收。 */
+  MP_PANEL_IDS.concat(['pickPanel']).forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
+  const mb = $('menuBoxBody'); if (mb) mb.style.display = 'none';
+  const mp = $('mpPage'); if (mp) { mp.classList.add('hidden'); mp.classList.remove('mpInLobby'); }
+  try { document.body.classList.remove('mpOpen'); } catch (e) {}
   const hp = $('helpPanel'); if (hp) hp.classList.add('hidden');
 }
+
+// 全屏独立模式页：只显示指定子页（大厅顶部玩法卡与底部按钮被不透明全屏层完全隔离，点不到）
+export function showMpSub(subId) {
+  const page = $('mpPage');
+  if (!page) return;
+  for (const id of MP_PANEL_IDS) { const el = $(id); if (el) el.classList.toggle('hidden', id !== subId); }
+  const m = $('menu'); if (m) m.classList.remove('hidden');
+  const mb = $('menuBoxBody'); if (mb) mb.style.display = 'none';
+  page.classList.toggle('mpInLobby', subId === 'mapLobbyPanel');
+  page.classList.remove('hidden');
+  try { document.body.classList.add('mpOpen'); } catch (e) {}
+  document.querySelectorAll('#mpTabs .mpTab').forEach(t => t.classList.toggle('sel', t.dataset.mp === subId));
+  syncMpCurGmLabel();
+}
+
+export function isMpPageOpen() {
+  const mp = $('mpPage');
+  return !!(mp && !mp.classList.contains('hidden'));
+}
+
+// 全屏独立页只展示当前玩法名称（纯文本，不提供第二处玩法选择；换玩法须回大厅选择后再进）
+function syncMpCurGmLabel() {
+  const el = $('mpCurGmName');
+  if (!el) return;
+  const meta = (modeList() || []).find(m => m.id === gamemode);
+  el.textContent = (meta && meta.name) || gamemode || '';
+}
+
+/* 用户定案（v4.2.0）：切到浏览器其它标签页、最小化、Alt+Tab 或切到 Windows 其它软件后台【不断连】，
+   方便玩家切出去复制邀请码/发给好友。只有主动关闭联机页（返回/断开并返回）或在全屏页内互切标签才断开所有连接。 */
 export function showMenuBox() { const mb = $('menuBoxBody'); if (mb) mb.style.display = ''; }
+
+// 阵营已定 → 正式开局前的短暂等待窗口（2.5s）：仍停在全屏独立页内，隐藏地图卡与重设按钮，绝不裸露主大厅
+export function showMpPreparing(titleText, statusText) {
+  if (STATE.started) return;
+  showMpSub('mapLobbyPanel');
+  $('mapLobbyTitle').textContent = titleText || '准备开战';
+  $('mapLobbyStatus').textContent = statusText || '即将开始游戏…';
+  const lc = $('lobbyMapChoice'); if (lc) lc.style.display = 'none';
+  const rr = $('lobbyRePickRow'); if (rr) rr.classList.add('hidden');
+  const bk = $('btnBackFromMapLobby'); if (bk) bk.textContent = '断开并返回';
+}
 // 地图卡片动态渲染：名字/介绍来自**当前模式包**的 maps.js（MODE.maps），
 // 新增/删除地图只改 js/modes/<模式>/maps/ + maps.js，大厅无需改一行代码。
 // （v2.4.1 修复：兜底分支原写成 $('#'+id)，$ 是 getElementById 不带 #，导致单层结构的
@@ -80,16 +124,12 @@ export function startMapLobby() {
                                  // 换地图后，展示飞机仍挂在场景里的旧坐标（base 跑道）——
                                  // 空战选海岛/都市后那个点成了海面/街区，选阵营展示的 2.5s 空窗
                                  // 会看到"水上飘着的飞机"（防空车因唯一地图恰好还是 base 而未穿帮）
-  hideAllPanels();
-  showMenuBox();                 // 关键：hideAllPanels 把 menuBoxBody 设成了 display:none，
-                                 // 不恢复的话，下面的选图面板虽然解除了 hidden 也依然不可见
-                                 // （曾导致「连接成功却没有进入游戏」：两端都卡在看不见的大厅）
-  $('mapLobbyPanel').classList.remove('hidden');
+  showMpSub('mapLobbyPanel');
   // 对局规则提示（v3.15）：加入方在选图阶段就能看到本房是歼灭还是死斗
   const ruleTag = STATE.matchType === 'dm' ? ' · 死斗（先到 ' + (STATE.killTarget || DM_KILL_TARGET) + ' 杀）' : '';
   if (iAmHost) {
-    $('mapLobbyTitle').textContent = modeField('lobbyTitle', '你是主机 · 选择空域');
-    $('mapLobbyStatus').textContent = '选定后进入选阵营，随后自动开局。' + ruleTag;
+    $('mapLobbyTitle').textContent = modeField('lobbyTitle', '选择地图');
+    $('mapLobbyStatus').textContent = ruleTag ? ruleTag.slice(3) : '';
     $('lobbyMapChoice').style.display = '';
     renderMapCards('lobbyMapChoice', (m) => {
       setLobbyPickedMap(m.id);     // 只记录：换图推迟到「完成阵营分配 → 开战瞬间」（与加入方对齐）
@@ -97,11 +137,11 @@ export function startMapLobby() {
     });
   } else {
     $('mapLobbyTitle').textContent = '等待主机选择地图';
-    $('mapLobbyStatus').textContent = '正在等待主机选择地图…' + ruleTag;
+    $('mapLobbyStatus').textContent = ruleTag ? ruleTag.slice(3) : '';
     // 非房主：从一开始就完全隐藏地图选择卡片
     $('lobbyMapChoice').style.display = 'none';
     // 超时兜底：仅防主机冻结失联（不可提前开局，否则选阵营 45s 窗口内会抢跑且地图错误）
-    setMapLobbyTimerId(setTimeout(() => { if (!STATE.started) { banner('主机长时间未响应，请重新加入', '#ff7a6b', 3); setTimeout(() => backToMenu(), 2200); } }, 60000));
+    setMapLobbyTimerId(setTimeout(() => { if (!STATE.started) { banner('主机长时间未响应，请重新加入', '#ff7a6b', 3); scheduleBackToMenu(2200, () => backToMenu()); } }, 60000));
   }
 }
 
@@ -240,11 +280,16 @@ let modeSwitch = null;                   // 当前切换的 Promise（大按钮�
 let switchSeq = 0;                       // 切换序号：只让最后一次切换决定菜单 3D
 
 export async function setMenuGm(gm) {
+  // 任何联机/练习二级窗口开着时切顶部玩法卡：关闭小窗口并断开所有连接（与关闭窗口规则一致）
+  const openIds = ['practicePanel', 'hostPanel', 'joinPanel', 'mmPanel', 'mapLobbyPanel', 'pickPanel'];
+  const anySubOpen = isMpPageOpen() || openIds.some(id => { const el = $(id); return el && !el.classList.contains('hidden'); });
+  if (anySubOpen && !STATE.started) backToMenu({ silent: true });
   const seq = ++switchSeq;
   setGamemode(gm);
   try { window.dispatchEvent(new CustomEvent('sd-gm-change', { detail: gm })); } catch (e) {}   // 通知匹配面板同步当前玩法
   document.querySelectorAll('#menuGmTabs .gmPill').forEach(p => p.classList.toggle('on', p.dataset.gm === gm));
   syncGmDeck(false);   // v3.32.9：选中项居中 + 折叠药丸改名 + 左右箭头可用状态
+  syncMpCurGmLabel();
   const run = (async () => {
     const def = await loadMode(gm);      // 按需取用：切到该玩法才加载它的模式包
     if (seq !== switchSeq) return;       // 快速连点：已有更新的切换，别再改场景
@@ -373,17 +418,31 @@ const bh = $('btnHelp'), bch = $('btnCloseHelp');
 if (bh) bh.onclick = () => { hideAllPanels(); const hp = $('helpPanel'); if (hp) hp.classList.remove('hidden'); };
 if (bch) bch.onclick = () => { hideAllPanels(); };
 $('btnPractice').onclick = async () => {
+  // 从任何联机窗口切到「练习模式」：立即断开全部联机连接/信令/匹配队列
+  backToMenu({ silent: true, keepScene: true, keepPanels: true });
   if (modeSwitch) { try { await modeSwitch; } catch (e) {} }   // 模式还没切完就点了练习：等它切完
   /* 页面刚打开、初始模式包还在加载时就点「练习模式」：modeDef 还是空的，
      地图卡会渲染成 0 张且之后没人补渲染。这里补一次 loadMode（已加载时是空操作）。 */
   if (!(modeField('maps', []) || []).length) { try { await loadMode(gamemode); } catch (e) {} }
   audio.init(); audio.resume();
-  hideAllPanels();
-  showMenuBox();
-  $('practicePanel').classList.remove('hidden');
   refreshPracticePanel();
+  showMpSub('practicePanel');
 };
-$('btnBackFromPractice').onclick = () => backToMenu();   // v3.11.2：软重置
+{ const b = $('btnBackFromPractice'); if (b) b.onclick = () => backToMenu(); }
+// 全屏独立页头部：返回大厅 + 四个标签切换（切换标签直接复用主按钮的完整清理与初始化流程）
+{
+  const mpBack = $('mpBackLobby'); if (mpBack) mpBack.onclick = () => backToMenu();
+  const tabBtn = { practicePanel: 'btnPractice', hostPanel: 'btnHost', joinPanel: 'btnJoin', mmPanel: 'btnMm' };
+  document.querySelectorAll('#mpTabs .mpTab').forEach((t) => {
+    t.onclick = () => {
+      if (t.classList.contains('sel')) return;   // 点当前已激活标签不重置页面
+      audio.init(); audio.resume();
+      const b = $(tabBtn[t.dataset.mp] || 'btnPractice');
+      if (b && b.onclick) b.onclick.call(b);
+    };
+  });
+}
+{ const b = $('btnBackFromMapLobby'); if (b) b.onclick = () => backToMenu(); }
 $('btnPracticeStart').onclick = () => {
   if (!practiceSel.map || practiceSel.side < 0) return;
   startPractice(gamemode, practiceSel.side, practiceSel.map, practiceSel.size, practiceSel.diff,

@@ -436,7 +436,78 @@
   body.playing #menu .gmDeck{animation-delay:.32s}
   body.playing #menu .menuBottom{animation-delay:.48s}
   @keyframes menuIn{from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:none}}
-to{transform:translate(8vw,6vh) scale(1.16)}}to{transform:translate(-7vw,7vh) scale(.92)}}
+
+  /* ================= 全屏独立模式页（#mpPage）：四个底部按钮进入的专属整页 ================= */
+  .mpPage{position:fixed;inset:0;z-index:35;display:flex;flex-direction:column;
+    background:linear-gradient(160deg,#f5f8ff 0%,#eef4ff 52%,#eaf6ff 100%);color:var(--app-text);
+    pointer-events:auto;font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+  #pickPanel,#matchPanel,#pause{z-index:40}
+  .mpPage.hidden{display:none!important}
+  body.mpOpen #menu{visibility:hidden!important;pointer-events:none!important}
+  #mpPage #mapLobbyPanel .mapChoice{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px}
+  #mpPage .status:empty{display:none}
+  .mpHeader{display:flex;align-items:center;gap:18px;padding:14px 28px;background:rgba(255,255,255,.97);
+    backdrop-filter:blur(16px) saturate(1.5);border-bottom:1px solid rgba(37,99,235,.12);flex-shrink:0;flex-wrap:wrap}
+  .mpHeaderLeft{display:flex;align-items:center;gap:14px}
+  .mpBackBtn{border:1.5px solid rgba(37,99,235,.24);background:rgba(255,255,255,.92);color:#1e40af;border-radius:12px;
+    padding:9px 16px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;transition:.15s}
+  .mpBackBtn:hover{border-color:#2563eb;background:#fff;box-shadow:0 4px 14px rgba(37,99,235,.12)}
+  .mpTitle{font-size:16px;font-weight:800;letter-spacing:1px;color:#0f1f3d}
+  .mpTabs{display:flex;gap:4px;background:rgba(37,99,235,.07);padding:5px;border-radius:14px;margin:0 auto}
+  .mpTab{border:none;background:transparent;padding:9px 22px;border-radius:10px;font-size:14px;font-weight:700;
+    color:#475569;cursor:pointer;font-family:inherit;transition:.15s;letter-spacing:.5px}
+  .mpTab:hover{color:#1d4ed8}
+  .mpTab.sel{background:#fff;color:#1d4ed8;box-shadow:0 4px 12px rgba(37,99,235,.14)}
+  .mpGmBar{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px 28px 2px;flex-wrap:wrap;flex-shrink:0}
+  .mpGmLabel{font-size:13px;font-weight:600;color:#64748b;letter-spacing:1px}
+  .mpGmName{font-size:15px;font-weight:800;color:#0f172a;letter-spacing:1px}
+  .mpBody{flex:1;overflow-y:auto;padding:18px 32px 34px;scrollbar-width:thin}
+  .mpPane{max-width:1340px;margin:0 auto}
+  #mpPage .sigPanel{border-top:none;padding-top:0;margin-top:0}
+  #mpPage .sigPanel.hidden{display:none!important}
+  .mpCols{display:grid;gap:22px;align-items:start}
+  .mpCols.cPrac{grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr)}
+  .mpCols.cHost{grid-template-columns:minmax(330px,.9fr) minmax(0,1.35fr)}
+  .mpCols.cJoin{grid-template-columns:minmax(330px,.85fr) minmax(0,1.3fr)}
+  .mpCols.cMm{grid-template-columns:minmax(330px,.95fr) minmax(0,1.25fr)}
+  @media(max-width:980px){.mpCols{grid-template-columns:1fr}.mpTab{padding:8px 14px;font-size:13px}}
+  .mpCard{background:rgba(255,255,255,.88);border:1px solid rgba(255,255,255,.96);outline:1px solid rgba(37,99,235,.09);
+    border-radius:22px;padding:24px 26px;box-shadow:0 12px 32px rgba(30,64,175,.06);margin-bottom:18px}
+  .mpCard:last-child{margin-bottom:0}
+  .mpCardTitle{font-size:16px;font-weight:800;color:#0f1f3d;letter-spacing:1px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+  .mpLabel{font-size:13px;font-weight:700;color:#334155;margin:16px 0 8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .mpLabel.first{margin-top:0}
+  #mpPage .nameRow{margin:0 0 14px}
+  #mpPage .nameRow>span{font-size:13px;font-weight:600;color:#334155;min-width:58px}
+  #mpPage .nameRow input{font-size:14px;padding:10px 13px;border-radius:12px;background:rgba(248,250,255,.95);border:1.5px solid rgba(37,99,235,.18)}
+  #mpPage .sizeChoice{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:11px;margin:4px 0 12px}
+  #mpPage .sizeCard{max-width:none;padding:15px 10px;border-radius:16px;background:rgba(248,250,255,.9)}
+  #mpPage .mapChoice{display:grid;grid-template-columns:repeat(auto-fill,minmax(195px,1fr));gap:14px;margin:4px 0 8px}
+  #mpPage .mapCard{max-width:none;width:100%;box-sizing:border-box;padding:20px 18px;border-radius:18px;text-align:left;min-height:84px}
+  #mpPage .mapCard .mapName{font-size:16px;margin-bottom:6px}
+  #mpPage .mapCard .mapDesc{font-size:12px}
+  #mpPage .sideChoice{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+  #mpPage .sideChoice .sideCard{max-width:none}
+  #mpPage textarea{height:108px;font-size:12px;line-height:1.55;background:rgba(248,250,255,.96);
+    border:1.5px solid rgba(37,99,235,.16);border-radius:12px;padding:11px 13px;margin:6px 0 10px}
+  #mpPage button.small{font-size:13px;padding:9px 18px;letter-spacing:.5px;border-radius:11px}
+  #mpPage #btnPracticeStart,#mpPage #btnSignalHost,#mpPage #btnSignalJoin,#mpPage #mmStartBtn,#mpPage #mmKtOk{
+    background:rgba(37,99,235,.12);border:1.5px solid rgba(37,99,235,.45);color:#1d4ed8;font-weight:700}
+  #mpPage #btnPracticeStart{padding:12px 26px;font-size:15px;border-radius:13px}
+  #mpPage #mmStartBtn{padding:12px 28px;font-size:15px;border-radius:13px}
+  #mpPage .status{text-align:left;font-size:13px;margin-top:8px;color:#1d4ed8;line-height:1.6}
+  #mpPage .step{font-size:13px}
+  .mpSplit2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  @media(max-width:1100px){.mpSplit2{grid-template-columns:1fr}}
+  .mpDivider{border-top:1px solid rgba(37,99,235,.1);margin:18px 0}
+  .mpCtaRow{display:flex;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+  #mpPage #mapLobbyPanel .mpCard{padding:28px 32px}
+  #mpPage #mapLobbyStatus{font-size:14px;margin-top:12px}
+  #mpPage.mpInLobby .mpTabs,#mpPage.mpInLobby .mpGmBar{display:none}
+  #mpPage .mmLocked{opacity:.45;pointer-events:none;filter:grayscale(.35)}
+  #mpPage #hostPanel:not(:has(#hostSignalRow.hidden)) #hostNeedSizeTip{display:none!important}
+  #mpPage #hostPanel:has(#hostSignalRow.hidden) #hostNeedSizeTip{display:block!important}
+
 </style>
 <script type="importmap">
 { "imports": { "three": "../vendor/three.module.min.js" } }
@@ -540,189 +611,243 @@ window.addEventListener('unhandledrejection', function(e) {
     <button class="bigPill" id="btnMm">匹配模式</button>
   </div>
 
-  <!-- 二级面板容器（点主按钮后弹出） -->
-  <div class="menuBox" id="menuBoxBody" style="display:none" data-page-node-id="cIyZqlRFGypItd2hZzDhT5">
-    <div id="practicePanel" class="sigPanel hidden" data-page-node-id="baW0xjHPx85WN5b4rxVB29">
-      <h3 data-page-node-id="ryrpWIqope4YgST7LRuLhW">练习模式</h3>
-      <div id="practiceMapChoice" data-page-node-id="vv0XRaw1GwBrubRanyXrdv">
-        <!-- 地图卡片由 main.js 从 js/world/ 地图文件动态渲染（名字/八字介绍都在地图文件里） -->
-        <div class="mapChoice" data-page-node-id="yBsuUhrsfFTMMMbyeAjV67"></div>
-      </div>
-      <div id="practiceSideChoice" data-page-node-id="RWijnHsw4MohyhPnLNjxnv">
-        <!-- 阵营卡片由 main.js 按玩法动态渲染（空战=红/蓝队，防空车=飞机/防空车） -->
-        <div class="sideChoice" data-page-node-id="AM2E1EhPjBs1pdPqC29Rxw"></div>
-      </div>
-      <!-- v3.54：练习模式规则（歼灭 / 死斗）—— 做成**标题行内**的胶囊，不额外占纵向空间
-           （面板已经塞了地图/阵营/规模/难度四段，再起一段在 800px 高的窗口里会顶出滚动条）
-           v3.54.1：死斗的击杀目标也能自己调（1–100，与联机房间同一套夹紧规则），
-           数字步进器就排在这一行里，只在选「死斗」时出现 -->
-      <div class="step ruleStep">对局规则<span class="rulePills" id="practiceRuleChoice">
-        <span class="rulePill sel" data-rule="elim">歼灭 · 五局三胜</span>
-        <span class="rulePill" data-rule="dm">死斗 · 阵亡 3 秒重生</span>
-      </span><span class="ktInline hidden" id="practiceKillTargetRow">
-        <span>先到</span>
-        <button class="ktBtn" id="pktMinus" type="button" aria-label="减少击杀目标">−</button>
-        <input id="practiceKillTargetNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
-        <button class="ktBtn" id="pktPlus" type="button" aria-label="增加击杀目标">+</button>
-        <span>杀</span>
-      </span></div>
-      <!-- v3.44：练习模式规模（1v1 / 3v3 / 5v5）与 AI 难度（低 / 中 / 高） -->
-      <div class="step" style="margin-top:12px">对局规模</div>
-      <div class="sizeChoice" id="practiceSizeChoice">
-        <div class="sizeCard sel" data-size="2"><div class="sizeName">1v1</div><div class="sizeDesc">单挑一名 AI</div></div>
-        <div class="sizeCard" data-size="6"><div class="sizeName">3v3</div><div class="sizeDesc">2 名队友 · 3 名对手</div></div>
-        <div class="sizeCard" data-size="10"><div class="sizeName">5v5</div><div class="sizeDesc">4 名队友 · 5 名对手</div></div>
-      </div>
-      <div class="step" style="margin-top:10px">AI 难度</div>
-      <div class="sizeChoice" id="practiceDiffChoice">
-        <div class="sizeCard" data-diff="low"><div class="sizeName">低</div></div>
-        <div class="sizeCard sel" data-diff="mid"><div class="sizeName">中</div></div>
-        <div class="sizeCard" data-diff="high"><div class="sizeName">高</div></div>
-      </div>
-      <div class="status" id="practiceStatus" data-page-node-id="jdgC63t0OYbboO7oBm0cu0">选择地图与阵营后开始</div>
-      <div class="btnRow" style="justify-content:flex-start" data-page-node-id="SBjQgrge5ynyBgtx7QLvce"><button class="small" id="btnBackFromPractice" data-page-node-id="JqH9wdcb3iyxfyNh7A7QRg">返回</button><button class="small" id="btnPracticeStart" disabled>开始战斗</button></div>
-    </div>
+  <div class="menuBox" id="menuBoxBody" style="display:none"></div>
 
-    <div id="hostPanel" class="sigPanel hidden" data-page-node-id="VD2QCEEbsCDD3vHJUPOxv0">
-      <h3 id="hostPanelTitle" data-page-node-id="PeTi4eKSyv9wsmDKuNg7KV">创建房间 · 选择规模</h3>
-      <div class="nameRow"><span>你的名字</span><input id="hostName" maxlength="12" placeholder="房主名字，可留空（默认「房主」）"></div>
-      <div id="hostSideChoice" class="hidden" data-page-node-id="7xh0GHnKk6TVXQuUvA90DA">
-        <div class="sizeChoice" data-page-node-id="TN0XBmmpVxCU9nElNAmPdD">
-          <div class="sideCard" data-side="plane" data-page-node-id="hDiOgIn7HV8GBvasnY8vtc"><div class="sideName" data-page-node-id="C642c0CsuiJhhDCOYAC3rX">✈ 飞机阵营</div><div class="sideDesc" data-page-node-id="0jaLEnnEKUtGf5U3O04AzG">驾驶战机<br data-page-node-id="VZ1F8flCWRONYkdlqtZc6J">击爆敌方防空车</div></div>
-          <div class="sideCard" data-side="aagun" data-page-node-id="PNKOPl9x4UfvVhUypEEWdM"><div class="sideName" data-page-node-id="rSK7FXQEcSOebh75yD1s2W">🛡 防空车阵营</div><div class="sideDesc" data-page-node-id="ett5wypgXcTG2zRY0GWyGM">操控高炮车<br data-page-node-id="dZIxUzoaIDccUN9S9DazN5">击败来袭战机</div></div>
-        </div>
-      </div>
-      <div class="sizeChoice" id="hostSizeChoice" data-page-node-id="EFmXFivQnHaBEFGbhXyAew">
-        <div class="sizeCard" data-size="1v1" data-page-node-id="zEBOhaSDicf92kDnqTNKlu"><div class="sizeName" data-page-node-id="SknXUiRx8qjfLjpkhirRmL">1v1</div><div class="sizeDesc" data-page-node-id="YVqKSaC1fiXjKDtczy5P9c">双人对决</div></div>
-        <div class="sizeCard" data-size="3v3" data-page-node-id="XaTBs0unIJFmEqKEfFJSxr"><div class="sizeName" data-page-node-id="EG3XfAg3SeKGdjHcBk4xPJ">3v3</div><div class="sizeDesc" data-page-node-id="QBNfsnkKiHkDxHtUbY7kDO">六人组队</div></div>
-        <div class="sizeCard" data-size="5v5" data-page-node-id="CcQ254EipyLeMtwxAsXGNA"><div class="sizeName" data-page-node-id="iEC3gxOQx1HAMiFqIOkpaA">5v5</div><div class="sizeDesc" data-page-node-id="KVyrAT5kQBUzrs5KhwerdU">十人决战</div></div>
-      </div>
-      <!-- 对局模式（v3.15）：歼灭 = 五局三胜；死斗 = 阵亡后重生、先到目标击杀（v3.54.4 调整文案） -->
-      <div class="step" style="margin-top:12px">对局模式</div>
-      <div class="sizeChoice" id="hostMatchTypeChoice">
-        <div class="sizeCard sel" data-mt="elim"><div class="sizeName">歼灭</div><div class="sizeDesc">五局三胜 · 阵亡后观战</div></div>
-        <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">阵亡 3 秒重生 · 先到目标击杀</div></div>
-      </div>
-      <div id="hostKillTargetRow" class="hidden">
-        <div class="step">击杀目标 · 先达到的一方获胜（1–100，可自由调节）</div>
-        <div class="ktRow">
-          <button class="small" id="ktMinus" type="button">−</button>
-          <input id="hostKillTargetNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
-          <button class="small" id="ktPlus" type="button">+</button>
-        </div>
-        <input id="hostKillTargetRange" type="range" min="1" max="100" step="1" value="20" aria-label="击杀目标滑杆">
-      </div>
-      <div id="hostSignalRow" class="hidden" data-page-node-id="sigHost1Row2Ab3Cd4Ef5">
-        <div class="step" id="signalHintHost" style="margin-top:2px">正在检查信令服务器…</div>
-        <div class="btnRow" style="justify-content:flex-start">
-          <button class="small hidden" id="btnSignalHost" data-page-node-id="sigHostBtn6Gh7Ij8Kl9">📡 生成房间码（公共服务器）</button>
-        </div>
-        <div class="status" id="signalHostStatus" style="text-align:left"></div>
-      </div>
-      <div id="hostOfferRow" class="hidden" data-page-node-id="qsPbDFDEFndnyQdIqwV0U6">
-        <h3 style="margin-top:10px" data-page-node-id="W8swGdVX0btOVIFJtPYAgL">邀请码</h3>
-        <div class="step" data-page-node-id="KIpyspgXLGRPkWqJ84YaXm">第 1 步：生成邀请码，复制后发给所有好友</div>
-        <div class="btnRow" style="justify-content:flex-start" data-page-node-id="LwVQq9lcZd6y65AzaEtMkm">
-          <button class="small" id="btnGenOffer" data-page-node-id="AQOqLhAZAem2XHt2YwRIdv">生成邀请码</button>
-          <button class="small" id="copyOffer" data-page-node-id="2h3ZDCQ9OAoLCCaapaNWms">复制</button>
-        </div>
-        <textarea id="taOffer" readonly placeholder="邀请码将显示在这里"></textarea>
-        <div class="step" data-page-node-id="NcEqU6mxr1Xsm3knK4xaNO">第 2 步：每个好友各自粘贴邀请码生成应答码，把应答码发回给你，逐个粘贴连接（好友名字随应答码自动带过来）</div>
-        <textarea id="taAnswerHost" placeholder="粘贴好友的应答码"></textarea>
-        <div class="btnRow" style="justify-content:flex-start" data-page-node-id="9bfOKJmdJ1N3vYrwt1Joir">
-          <button class="small" id="btnConnHost" data-page-node-id="cL5QqApE8u6xpoz1jjjbyO">连接此人</button>
-          <span class="status" id="hostStatus" style="margin-left:8px" data-page-node-id="WoRUpxeAF0nGpjnaKbigJG"></span>
-        </div>
-      </div>
-      <div class="btnRow" style="justify-content:flex-start;margin-top:8px" data-page-node-id="oPklplsS7qEZDzaYKcGuN1"><button class="small" id="btnBackFromHost" data-page-node-id="VXcOfA57wrzkPZxW9Pr8eA">返回</button></div>
-    </div>
-
-    <div id="joinPanel" class="sigPanel hidden" data-page-node-id="Gdh1eVqkbIfxxLkmljSOob">
-      <h3 data-page-node-id="2zQzPzIqWyWA32IxoBu2oc">加入房间</h3>
-      <div class="nameRow"><span>你的名字</span><input id="joinName" maxlength="12" placeholder="必填：房主据此辨认并分配阵营"></div>
-      <div id="joinSignalRow" data-page-node-id="sigJoin1Row2Ab3Cd4Ef5">
-        <div class="step" id="signalHintJoin">正在检查信令服务器…</div>
-        <div class="nameRow"><span>房间码</span><input id="joinCode" maxlength="6" inputmode="numeric" placeholder="房主给的 6 位数字"></div>
-        <div class="btnRow" style="justify-content:flex-start">
-          <button class="small hidden" id="btnSignalJoin" data-page-node-id="sigJoinBtn6Gh7Ij8Kl9">📡 进入房间</button>
-        </div>
-        <div class="status" id="signalJoinStatus" style="text-align:left"></div>
-      </div>
-      <div class="step" style="margin-top:16px;text-align:center">— 或 手动交换（信令不可用时） —</div>
-      <div class="step" data-page-node-id="rcre9wcnLAMez1dFT0wsnH">第 1 步：粘贴好友的邀请码</div>
-      <textarea id="taOfferJoin" placeholder="粘贴邀请码"></textarea>
-      <div class="btnRow" style="justify-content:flex-start" data-page-node-id="BUJv4Cz9STF95lkz2ZMP1s">
-        <button class="small" id="btnGenAnswer" data-page-node-id="qrrEHBuZR6Fw4xr4XQtYXj">生成应答码</button>
-        <button class="small" id="copyAnswer" data-page-node-id="O5CuMmGt2RVtviuwHeqhlU">复制</button>
-      </div>
-      <div class="step" data-page-node-id="3SC1dFcdUCOxhCnGSFieEE">第 2 步：把应答码发给好友（你的名字已包含在应答码里，房主不用再问）</div>
-      <textarea id="taAnswerJoin" readonly placeholder="应答码将显示在这里"></textarea>
-      <div class="status" id="joinStatus" data-page-node-id="hITdiekiwTOq7rh30IoQew"></div>
-      <div class="btnRow" style="justify-content:flex-start" data-page-node-id="Cg9XL2gza6JIokhclzEXRJ"><button class="small" id="btnBackFromJoin" data-page-node-id="EfyEHZGrAjJffYNwlyMLnq">返回</button></div>
-    </div>
-
-    <!-- 匹配模式（v3.65）：自建匹配服撮合 + 星型 SDP 转发；DOM id 统一 mm 前缀，避免与结算面板 #matchPanel 冲突 -->
-    <div id="mmPanel" class="sigPanel mmCompact hidden">
-      <h3>匹配模式</h3>
-      <div class="step" style="text-align:left;margin-top:4px">匹配服务器链接</div>
-      <div class="nameRow mmUrlRow" style="margin-top:4px">
-        <input id="mmUrl" type="text" placeholder="填写服务器域名或链接，如 match.example.com">
-        <button class="small" id="mmProbeBtn" type="button">检测连接</button>
-      </div>
-      <div class="status" id="mmProbeStatus" style="text-align:left;margin:4px 0 2px">未检测 · 检测通过后才能开始匹配</div>
-
-      <div id="mmConfigArea" class="mmLocked">
-        <div class="nameRow"><span>你的名字</span><input id="mmName" maxlength="12" placeholder="必填：队友与对手都会看到这个名字"></div>
-        <div class="step" style="text-align:left;margin-top:8px">当前玩法<span style="font-weight:400;color:#64748b;font-size:11px;margin-left:6px">（直接沿用大厅上方已选玩法，切换上方卡片即可更换）</span></div>
-        <div class="mmCurGm" id="mmCurGm">空战对决</div>
-        <div class="step" style="text-align:left;margin-top:4px">人数规模</div>
-        <div class="sizeChoice" id="mmSizeChoice">
-          <div class="sizeCard sel" data-size="2"><div class="sizeName">1v1</div><div class="sizeDesc">双人对决</div></div>
-          <div class="sizeCard" data-size="6"><div class="sizeName">3v3</div><div class="sizeDesc">六人组队</div></div>
-          <div class="sizeCard" data-size="10"><div class="sizeName">5v5</div><div class="sizeDesc">十人决战</div></div>
-        </div>
-        <div class="step" style="text-align:left;margin-top:2px">对局模式</div>
-        <div class="sizeChoice" id="mmMtChoice">
-          <div class="sizeCard sel" data-mt="elim"><div class="sizeName">歼灭</div><div class="sizeDesc">五局三胜 · 阵亡后观战</div></div>
-          <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">阵亡 3 秒重生 · 先到目标击杀</div></div>
-        </div>
-      </div>
-
-      <div class="mmStatusBig status" id="mmStatus"></div>
-
-      <div id="mmRulesBox" class="mmRulesBox hidden">
-        <div class="step" id="mmRulesTitle" style="text-align:left">死斗 · 击杀目标</div>
-        <div id="mmKtInputRow" class="hidden">
-          <div class="ktRow" style="justify-content:flex-start;margin-top:6px">
-            <button class="small" id="mmKtMinus" type="button">−</button>
-            <input id="mmKtNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
-            <button class="small" id="mmKtPlus" type="button">+</button>
-            <button class="small" id="mmKtOk" type="button">确认规则并开始连接</button>
-          </div>
-          <div class="step" style="text-align:left;margin-top:2px">1–100，确认后立即为全员建立连接</div>
-        </div>
-      </div>
-
-      <div class="btnRow" style="justify-content:flex-start;margin-top:12px">
-        <button class="small" id="mmStartBtn" type="button">开始匹配</button>
-        <button class="small hidden" id="mmCancelBtn" type="button">取消匹配</button>
-        <button class="small" id="mmBackBtn" type="button">返回</button>
-      </div>
-      <div class="step" style="text-align:left;margin-top:8px;color:#64748b">匹配完成后自动断开匹配服务器，由随机指定的房主选图；纯 P2P 直连（不使用 STUN / TURN）。</div>
-    </div>
-
-    <div id="mapLobbyPanel" class="sigPanel hidden" data-page-node-id="kGZg2qRFLerJCpJkS8qdF1">
-      <h3 id="mapLobbyTitle" data-page-node-id="J1djUoeHMpXbTmvCWlfUmb">选择空域</h3>
-      <div class="mapChoice" id="lobbyMapChoice" data-page-node-id="XbwTmhvNdSdZNC4BGHACDu">
-        <!-- 地图卡片由 main.js 从 js/world/ 地图文件动态渲染（含防空车突袭的地图） -->
-      </div>
-      <div class="status" id="mapLobbyStatus" data-page-node-id="cCG57tK8Vz8De5wJtcIMTt">主机选择地图中…</div>
-      <div class="btnRow hidden" id="lobbyRePickRow" style="margin-top:12px;margin-bottom:0">
-        <button class="small" id="btnLobbyRePick">重新设置阵营</button>
-      </div>
-    </div>
-  </div>
 </div>
+
+  <!-- 全屏独立模式页：点底部四个按钮进入的专属整页（顶部玩法卡与底部主按钮不再同屏出现） -->
+  <div id="mpPage" class="mpPage hidden">
+    <header class="mpHeader">
+      <div class="mpHeaderLeft">
+        <button type="button" class="mpBackBtn" id="mpBackLobby">← 返回大厅</button>
+        <div class="mpTitle">苍穹对决</div>
+      </div>
+      <nav class="mpTabs" id="mpTabs" aria-label="模式切换">
+        <button type="button" class="mpTab" data-mp="practicePanel">练习模式</button>
+        <button type="button" class="mpTab" data-mp="hostPanel">创建房间</button>
+        <button type="button" class="mpTab" data-mp="joinPanel">加入房间</button>
+        <button type="button" class="mpTab" data-mp="mmPanel">匹配模式</button>
+      </nav>
+    </header>
+    <div class="mpGmBar" id="mpGmBar">
+      <span class="mpGmLabel">当前玩法：</span><span class="mpGmName" id="mpCurGmName">空战对决</span>
+    </div>
+
+    <main class="mpBody" id="mpBody">
+      <!-- 练习模式 -->
+      <section id="practicePanel" class="sigPanel mpPane hidden">
+        <div class="mpCols cPrac">
+          <div class="mpCard">
+            <div class="mpLabel first">选择地图</div>
+            <div id="practiceMapChoice"><div class="mapChoice"></div></div>
+            <div class="mpDivider"></div>
+            <div class="mpLabel">选择阵营</div>
+            <div id="practiceSideChoice"><div class="sideChoice"></div></div>
+          </div>
+          <div class="mpCard">
+            <div class="mpCardTitle">对局设置</div>
+            <div class="mpLabel first ruleStep">对局规则</div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+              <span class="rulePills" id="practiceRuleChoice">
+                <span class="rulePill sel" data-rule="elim">歼灭 · 五局三胜</span>
+                <span class="rulePill" data-rule="dm">死斗 · 阵亡 3 秒重生</span>
+              </span>
+            </div>
+            <span class="ktInline hidden" id="practiceKillTargetRow" style="margin:12px 0 0">
+              <span>先到</span>
+              <button class="ktBtn" id="pktMinus" type="button" aria-label="减少击杀目标">−</button>
+              <input id="practiceKillTargetNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
+              <button class="ktBtn" id="pktPlus" type="button" aria-label="增加击杀目标">+</button>
+              <span>杀</span>
+            </span>
+            <div class="mpLabel">对局规模</div>
+            <div class="sizeChoice" id="practiceSizeChoice">
+              <div class="sizeCard sel" data-size="2"><div class="sizeName">1v1</div><div class="sizeDesc">单挑一名 AI</div></div>
+              <div class="sizeCard" data-size="6"><div class="sizeName">3v3</div><div class="sizeDesc">2 名队友 · 3 名对手</div></div>
+              <div class="sizeCard" data-size="10"><div class="sizeName">5v5</div><div class="sizeDesc">4 名队友 · 5 名对手</div></div>
+            </div>
+            <div class="mpLabel">AI 难度</div>
+            <div class="sizeChoice" id="practiceDiffChoice">
+              <div class="sizeCard" data-diff="low"><div class="sizeName">低</div></div>
+              <div class="sizeCard sel" data-diff="mid"><div class="sizeName">中</div></div>
+              <div class="sizeCard" data-diff="high"><div class="sizeName">高</div></div>
+            </div>
+            <div class="status" id="practiceStatus">选择地图与阵营后开始</div>
+            <div class="mpCtaRow" style="justify-content:flex-end">
+              <button class="small" id="btnPracticeStart" disabled>开始战斗</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 创建房间 -->
+      <section id="hostPanel" class="sigPanel mpPane hidden">
+        <div class="mpCols cHost">
+          <div class="mpCard">
+            <h3 class="mpCardTitle" id="hostPanelTitle">创建房间</h3>
+            <div class="nameRow"><span>你的名字</span><input id="hostName" maxlength="12" placeholder="你的名字"></div>
+            <div id="hostSideChoice" class="hidden">
+              <div class="sizeChoice">
+                <div class="sideCard" data-side="plane"><div class="sideName">✈ 飞机阵营</div></div>
+                <div class="sideCard" data-side="aagun"><div class="sideName">🛡 防空车阵营</div></div>
+              </div>
+            </div>
+            <div class="mpLabel">人数规模</div>
+            <div class="sizeChoice" id="hostSizeChoice">
+              <div class="sizeCard" data-size="1v1"><div class="sizeName">1v1</div><div class="sizeDesc">双人对决</div></div>
+              <div class="sizeCard" data-size="3v3"><div class="sizeName">3v3</div><div class="sizeDesc">六人组队</div></div>
+              <div class="sizeCard" data-size="5v5"><div class="sizeName">5v5</div><div class="sizeDesc">十人决战</div></div>
+            </div>
+            <div class="mpLabel">对局模式</div>
+            <div class="sizeChoice" id="hostMatchTypeChoice">
+              <div class="sizeCard sel" data-mt="elim"><div class="sizeName">歼灭</div><div class="sizeDesc">五局三胜 · 阵亡后观战</div></div>
+              <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">阵亡 3 秒重生 · 先到目标击杀</div></div>
+            </div>
+            <div id="hostKillTargetRow" class="hidden">
+              <div class="mpLabel">击杀目标（1–100）</div>
+              <div class="ktRow" style="justify-content:flex-start">
+                <button class="small" id="ktMinus" type="button">−</button>
+                <input id="hostKillTargetNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
+                <button class="small" id="ktPlus" type="button">+</button>
+              </div>
+              <input id="hostKillTargetRange" type="range" min="1" max="100" step="1" value="20" aria-label="击杀目标滑杆" style="width:100%;margin-top:8px">
+            </div>
+          </div>
+
+          <div class="mpCard">
+            <div class="mpCardTitle">连接好友</div>
+            <div id="hostNeedSizeTip" class="status" style="color:#64748b;display:none">请先在左侧选择人数规模</div>
+            <div id="hostSignalRow" class="hidden">
+              <div class="step" id="signalHintHost">正在检查信令服务器…</div>
+              <div class="mpCtaRow">
+                <button class="small hidden" id="btnSignalHost">生成房间码</button>
+              </div>
+              <div class="status" id="signalHostStatus"></div>
+            </div>
+            <div id="hostOfferRow" class="hidden" style="margin-top:14px">
+              <div class="mpDivider" style="margin:8px 0 16px"></div>
+              <div class="mpSplit2">
+                <div>
+                  <div class="mpLabel first">邀请码（发给好友）</div>
+                  <textarea id="taOffer" readonly placeholder="点击生成邀请码"></textarea>
+                  <div class="mpCtaRow" style="margin-top:2px">
+                    <button class="small" id="btnGenOffer">生成邀请码</button>
+                    <button class="small" id="copyOffer">复制</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="mpLabel first">好友的应答码</div>
+                  <textarea id="taAnswerHost" placeholder="粘贴好友发回的应答码"></textarea>
+                  <div class="mpCtaRow" style="margin-top:2px">
+                    <button class="small" id="btnConnHost">连接此人</button>
+                  </div>
+                </div>
+              </div>
+              <div class="status" id="hostStatus" style="margin-top:12px"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 加入房间 -->
+      <section id="joinPanel" class="sigPanel mpPane hidden">
+        <div class="mpCols cJoin">
+          <div class="mpCard">
+            <div class="mpCardTitle">房间码加入</div>
+            <div class="nameRow"><span>你的名字</span><input id="joinName" maxlength="12" placeholder="你的名字"></div>
+            <div id="joinSignalRow">
+              <div class="nameRow"><span>房间码</span><input id="joinCode" maxlength="6" inputmode="numeric" placeholder="6 位数字房间码"></div>
+              <div class="mpCtaRow" style="margin-top:8px">
+                <button class="small hidden" id="btnSignalJoin">进入房间</button>
+              </div>
+              <div class="status" id="signalJoinStatus"></div>
+              <div class="step" id="signalHintJoin" style="margin-top:8px;color:#64748b">正在检查信令服务器…</div>
+            </div>
+          </div>
+
+          <div class="mpCard">
+            <div class="mpCardTitle">手动交换邀请码</div>
+            <div class="mpLabel first">第 1 步 · 粘贴邀请码</div>
+            <textarea id="taOfferJoin" placeholder="粘贴房主发来的邀请码"></textarea>
+            <div class="mpCtaRow" style="margin-top:2px">
+              <button class="small" id="btnGenAnswer">生成应答码</button>
+              <button class="small" id="copyAnswer">复制</button>
+            </div>
+            <div class="mpLabel" style="margin-top:20px">第 2 步 · 把应答码发给房主</div>
+            <textarea id="taAnswerJoin" readonly placeholder="应答码将显示在这里"></textarea>
+            <div class="status" id="joinStatus"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 匹配模式 -->
+      <section id="mmPanel" class="sigPanel mpPane hidden">
+        <div class="mpCols cMm">
+          <div class="mpCard">
+            <div class="mpCardTitle">匹配服务器</div>
+            <div class="mpLabel first">服务器链接</div>
+            <div class="nameRow" style="margin-top:4px">
+              <input id="mmUrl" type="text" placeholder="域名或链接，如 match.example.com" style="flex:1;min-width:0;font-size:14px;padding:10px 13px;border-radius:12px;border:1.5px solid rgba(37,99,235,.18);background:rgba(248,250,255,.95)">
+              <button class="small" id="mmProbeBtn" type="button" style="flex-shrink:0">检测连接</button>
+            </div>
+            <div class="status" id="mmProbeStatus">未检测</div>
+            <div class="mpLabel" style="margin-top:20px">你的名字</div>
+            <input id="mmName" maxlength="12" placeholder="你的名字" style="width:100%;box-sizing:border-box;font-size:14px;padding:10px 13px;border-radius:12px;border:1.5px solid rgba(37,99,235,.18);background:rgba(248,250,255,.95)">
+          </div>
+
+          <div class="mpCard">
+            <div class="mpCardTitle">匹配条件</div>
+            <div id="mmConfigArea" class="mmLocked">
+              <div class="mpLabel first">人数规模</div>
+              <div class="sizeChoice" id="mmSizeChoice">
+                <div class="sizeCard sel" data-size="2"><div class="sizeName">1v1</div><div class="sizeDesc">双人对决</div></div>
+                <div class="sizeCard" data-size="6"><div class="sizeName">3v3</div><div class="sizeDesc">六人组队</div></div>
+                <div class="sizeCard" data-size="10"><div class="sizeName">5v5</div><div class="sizeDesc">十人决战</div></div>
+              </div>
+              <div class="mpLabel">对局模式</div>
+              <div class="sizeChoice" id="mmMtChoice">
+                <div class="sizeCard sel" data-mt="elim"><div class="sizeName">歼灭</div><div class="sizeDesc">五局三胜 · 阵亡后观战</div></div>
+                <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">阵亡 3 秒重生 · 先到目标击杀</div></div>
+              </div>
+            </div>
+
+            <div id="mmRulesBox" class="hidden" style="margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(37,99,235,.06)">
+              <div class="step" id="mmRulesTitle" style="font-weight:700;color:#1d4ed8">死斗 · 击杀目标</div>
+              <div id="mmKtInputRow" class="hidden">
+                <div class="ktRow" style="justify-content:flex-start;margin-top:8px">
+                  <button class="small" id="mmKtMinus" type="button">−</button>
+                  <input id="mmKtNum" type="number" min="1" max="100" step="1" value="20" inputmode="numeric" aria-label="击杀目标">
+                  <button class="small" id="mmKtPlus" type="button">+</button>
+                  <button class="small" id="mmKtOk" type="button">确认并开始连接</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="status mmStatusBig" id="mmStatus" style="font-size:14px;min-height:24px"></div>
+            <div class="mpCtaRow" style="margin-top:10px">
+              <button class="small" id="mmStartBtn" type="button">开始匹配</button>
+              <button class="small hidden" id="mmCancelBtn" type="button">取消匹配</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 联机选图大厅（同样在全屏页内展示，隐藏切换标签避免误触） -->
+      <section id="mapLobbyPanel" class="sigPanel mpPane hidden">
+        <div class="mpCard">
+          <h3 class="mpCardTitle" id="mapLobbyTitle" style="font-size:20px">选择空域</h3>
+          <div class="mapChoice" id="lobbyMapChoice"></div>
+          <div class="status" id="mapLobbyStatus">主机选择地图中…</div>
+          <div class="btnRow hidden" id="lobbyRePickRow" style="margin-top:14px;margin-bottom:0">
+            <button class="small" id="btnLobbyRePick">重新设置阵营</button>
+          </div>
+          <div class="mpCtaRow" style="margin-top:18px">
+            <button class="small" id="btnBackFromMapLobby" type="button" style="color:#b91c1c">断开并返回</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
 
 <!-- 设置阵营（房主手动拖拽分配；3v3/5v5 与 aavs 使用） -->
 <div id="pickPanel" class="overlay hidden" data-page-node-id="L3wcV8HRgiBDFVvvPXMWvP">
@@ -750,6 +875,9 @@ window.addEventListener('unhandledrejection', function(e) {
       <div class="sub">房主分配完成后自动开始</div>
     </div>
     <div class="sub" id="pickStatus" data-page-node-id="Ik7ce0R5ejFDcMP8ggwqR5"></div>
+    <div class="btnRow" style="justify-content:center;margin-top:8px;margin-bottom:0">
+      <button class="small" id="btnBackFromPick" type="button">退出房间</button>
+    </div>
   </div>
 </div>
 
@@ -777,6 +905,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1623"></script>
+<script type="module" src="../js/main.js?v=1626"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@
 | 地图 | 海岛 · 都市 · 军事基地 · 海上钻井平台 · 乡村 |
 | 模式 | 练习打 AI（1v1 / 3v3 / 5v5，低 / 中 / 高难度） · 联机 1v1 / 3v3 / 5v5（匹配 / 房间码 / 手动交换） |
 | 规则 | 歼灭（五局三胜） · 死斗（阵亡 3 秒重生，先到目标击杀，支持平局） |
-| 当前版本 | v4.2.0（模块缓存标识 `?v=1626`） |
+| 当前版本 | v4.3.0（模块缓存标识 `?v=1627`） |
 | 许可 | MIT（可商用、可闭源二次开发，保留版权声明即可） |
 
 ## 玩法
@@ -66,24 +66,29 @@ node server/serve.js 8406
 node server/pack.js    # 生成 发布/ 目录（覆盖式复制 + 自动重扫模式清单）；不要把 server/ 上传
 ```
 
-## 匹配模式与自建匹配服务器（可选）
+## 匹配模式与自建服务器（可选 · 双模式 + 集群协同）
 
-大厅底部第四个按钮「匹配模式」：填入一台匹配服务器的链接，「检测连接」通过后设定人数（1v1 / 3v3 / 5v5）与规则（歼灭 / 死斗）即可自动分配对手；**玩法直接沿用大厅上方已选玩法卡，无需重复选择**。
+大厅底部第四个按钮「匹配模式」：填入服务器链接，「检测连接」通过后设定人数（1v1 / 3v3 / 5v5）与规则（歼灭 / 死斗）即可。**玩法直接沿用大厅上方已选玩法，无需重复选择**。四个底部按钮均进入重新设计的全屏独立模式页（返回大厅或在页内互切标签断开所有连接；切到浏览器/Windows 后台保持不断连）。
 
-- **服务器只做撮合**：凑齐同玩法、同人数、同规则的玩家 → 随机指定房主（死斗由房主在匹配面板确认击杀目标）→ 转发 WebRTC offer / answer → 全员 P2P 连通并过延迟门槛后**自动断开匹配服务器**，之后选图、阵营、对局与重赛全部走原房主逻辑。全程保持 `iceServers: []` 纯直连，不使用 STUN / TURN。
-- **掉线与重连**：匹配完成前任何成员掉线或未能在限时内连上会整组回队列并优先重聚；每日维护窗口（默认 23:55~00:00）自动等待重连重排。
+- **客户端自动识别两种服务器模式**（界面显示当前类型）：
+  - **纯匹配模式（match，默认）**：只撮合、随机指定房主（死斗房主填击杀目标）、转发 WebRTC offer/answer；P2P 连通后自动断开匹配服，对局纯 P2P 直连（保持 iceServers: []，无 STUN/TURN）。
+  - **托管一体模式（host）**：服务器自己当房主（自动选图、均衡分队、运行游戏原版房主物理与仲裁，不占玩家名额）。玩家通过 WebSocket 连服务器，无需 NAT 打洞；死斗击杀目标由玩家入队时设定。
+- **四大治理能力**（后台网页与命令行 skyduel-match 完全等价、热生效）：
+  1. **限流排队**：超过最大载荷（max-load）或托管最大房间数（max-host-rooms）时进入先来后到限流队列，空出配额自动放行。
+  2. **DDNS**：支持 Cloudflare / DNSPod / 阿里云 / 自定义 Webhook（兼容 ddns-go），定时检测公网 IP 变化自动更新解析，或 ddns run 手动立即更新。
+  3. **黑白名单**：支持按 IP/CIDR（IPv4/IPv6）、国家地区码、ASN 筛选（off / blacklist / whitelist，block 优先于 allow），带 GeoIP 缓存与查询失败策略。
+  4. **多服务器集群协同**：节点两两直连（≥3 台 P2P Mesh 全互联），就近连本地服实现跨服撮合联机。严格准入：配对与入群前测双向延迟与丢包，超过阈值拒绝；新节点必须与每个现有成员都检测通过才入群（A 过 B 不过则 C 整组被拒，A 也不与 C 组小集群）。
 
-玩家自部署（Ubuntu / Debian，免域名安装，装完再绑域名）：
+玩家自部署（Ubuntu / Debian，免域名安装）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash
+# 或一键装成托管一体服（自动装 Chrome 与解包游戏包）：
+curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --mode host
 ```
 
-装好后：
-- **进后台**：浏览器打开 `http://<服务器IP>:8789/admin`（默认 `admin` / `admin`），带流量与连接实时折线图、域名绑定、端口切换、参数与账号配置；初始后台端口 `8789`、匹配服务端口 `8788`，端口被占用会提示切换；
-- **绑定域名**（公网 HTTPS 页面需要 `wss://`）：后台「域名与端口」或 `sudo skyduel-match domain <域名> [--https-port 8443]`——自动测试 DNS 解析、端口占用与 HTTPS 证书可用性并配置 Caddy（不动其它站点）；玩家在匹配模式填 `域名` 或 `域名:端口`；
-- **命令行管理工具（与网页完全等价）**：`sudo skyduel-match status / config / set <键> <值> / domain / set-password / update`——网页能改的命令行全能改，同样热生效；
-- **自动更新**：默认每天服务器本地时间 00:00 更新（前 5 分钟停新接入，已接入的本轮跑完；同时比对版本号与 sha256，一天多版或忘改版本号也能正确更新；sha256 + 语法检查 + 失败自动回滚；随时可用 `sudo skyduel-match update` 手动立即更新）。完整说明见 `server/match/README.md` 与落地页「08 自建匹配服务器」。
+- 后台：`http://<服务器IP>:8789/admin`（默认 admin / admin）；绑域名：`sudo skyduel-match domain <域名>`（自动测可用性与证书）；
+- 常用新命令：`sudo skyduel-match set server-mode host`、`acl add/list/mode/test`、`ddns run/status`、`cluster join/status/key`、`set max-load`（详见 `server/match/README.md` 与落地页「08 自建服务器」及专栏第 09 篇）。
 
 ## 技术要点
 

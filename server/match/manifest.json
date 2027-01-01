@@ -1,12 +1,20 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.0",
   "files": {
-    "match-server.js": "a64506df0f9c9c8213253e946d947a698a7c36324161a54ccef2f0dac35b4993",
-    "common.js": "6d73a803f7454fb10095a809896ce9f7c0cc4d37f6c83627ed36252bd06b806b",
-    "cli.js": "6b775a8594913022df90497e735b2a1065aae4cbd40dcbb1decd025675fa451e",
-    "admin.html": "86dc1e55a722cd6a53ad13a3ea21724e6edf8aa4bb4399636c67d2e6fad00c19",
-    "updater.sh": "5cd0e303a7867e5af2ceadd1708ff3755cf5775502ab64360bfe3b5472c87612",
+    "match-server.js": "9e11d8925c514dad05080b9a65bb29a8a83b7058933632cf06b371af806bc420",
+    "common.js": "b2a05559c706d1df8059223fd762d54c6771607ad9906e0a8239e99c07b32e1b",
+    "cli.js": "15e281b6cb7c26999acd6a5d24521e4f722e3f4767d3e93c97e757edc343556b",
+    "admin.html": "7dc6119692d74761b777bc0b921c2e9e8cb5efc0ad2051605a810f46aa794348",
+    "updater.sh": "c48247b66319dbbe13039bcec9938b827fc3233f50ee23e6d3b66fa3d8d232d6",
     "uninstall.sh": "4299ee5ffba8169672a575c382e9a53b300e8e45cfa21aad31841873388b9a9a",
-    "domain.sh": "8e3e2a0da680b290b2a965c5ebbcc2ff664b84ca9c31d96a0c78f3b2208e2480"
+    "domain.sh": "8e3e2a0da680b290b2a965c5ebbcc2ff664b84ca9c31d96a0c78f3b2208e2480",
+    "host-setup.sh": "277dbb7d3f8e8ac40d4be3a28e939437772edd3e9911944c92c43346da4adad9",
+    "wsutil.js": "8fe7a78fed699e49d391e0dff2f345e354aeb709dab1debbebf211b319351fbc",
+    "wsclient.js": "fd4ebaca2bb6d1901e8d37d9c8f3994541d2135bc8bd2af09981fdcd3ab7f77e",
+    "acl.js": "c02a67472bdb6f3d323a200264db16563d61f603bd876368dd3461b269e463e0",
+    "ddns.js": "3f3886bfba9a597f6825eb848d1ac2240de1cd5c2e045cdf9c2ec2245a17f5d9",
+    "cluster.js": "145ba0e385c8a5a5b612d34c76f59c2ace3e1e902620dcb2e17915633fc874f4",
+    "host-runner.js": "b9c31be302ee725c24c6ff8a39392e786e07e7e29540db9d7a822df8d2c931a4",
+    "game-bundle.tar.gz": "2fc6ecd95cfd88500a428d4ed93b3f0632c52c4234f703d71d073c01913b68ab"
   }
 }

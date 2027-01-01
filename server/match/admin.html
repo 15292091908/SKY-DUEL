@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>匹配服务器后台 · 苍穹对决</title>
+<title>服务器管理后台 · 苍穹对决</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
@@ -15,55 +15,62 @@
     border-bottom:1px solid rgba(37,99,235,.12)}
   .top h1{font-size:17px;font-weight:700;letter-spacing:.5px}
   .sp{flex:1}
-  .badge{display:inline-block;font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(37,99,235,.1);color:#1d4ed8;font-weight:600}
+  .badge{display:inline-block;font-size:12px;padding:3px 9px;border-radius:999px;background:rgba(37,99,235,.1);color:#1d4ed8;font-weight:600}
   .badge.warn{background:rgba(217,119,6,.14);color:#b45309}
   .badge.ok{background:rgba(22,163,74,.12);color:#15803d}
+  .badge.red{background:rgba(220,38,38,.12);color:#b91c1c}
   .btn{border:1px solid rgba(37,99,235,.25);background:rgba(255,255,255,.88);color:#1e293b;border-radius:12px;
-    padding:8px 15px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s}
+    padding:7px 13px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s}
+  .btn.sm{padding:4px 9px;font-size:12px;border-radius:8px}
   .btn:hover{background:#fff;border-color:#2563eb}
   .btn.primary{background:rgba(37,99,235,.12);border-color:rgba(37,99,235,.45);color:#1d4ed8}
   .btn.danger{color:#b91c1c;border-color:rgba(220,38,38,.3)}
   .btn:disabled{opacity:.5;cursor:not-allowed}
-  .wrap{max-width:1180px;margin:20px auto 0;padding:0 20px}
+  .wrap{max-width:1200px;margin:20px auto 0;padding:0 20px}
   .card{background:rgba(255,255,255,.8);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.95);
     outline:1px solid rgba(37,99,235,.1);border-radius:20px;padding:20px;margin-bottom:18px;
-    box-shadow:0 10px 30px rgba(30,64,175,.06)}
-  .card h2{font-size:15px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+    box-shadow:0 10px 30px rgba(30,64,175,.06);min-width:0}
+  .card h2{font-size:15px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .card h2::before{content:"";width:4px;height:15px;border-radius:2px;background:#2563eb}
   .grid{display:grid;gap:14px}
-  .g4{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
-  .g2{grid-template-columns:repeat(auto-fit,minmax(430px,1fr))}
-  @media(max-width:520px){.g2{grid-template-columns:1fr}}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(440px,1fr))}
+  @media(max-width:540px){.g2{grid-template-columns:1fr}.frow label{width:120px}}
   .stat .k{font-size:12px;color:#64748b;margin-bottom:6px}
-  .stat .v{font-size:27px;font-weight:800;color:#0f172a}
+  .stat .v{font-size:26px;font-weight:800;color:#0f172a}
   .stat .s{font-size:11.5px;color:#94a3b8;margin-top:4px}
   canvas{width:100%;height:215px;display:block}
   .lg{display:flex;gap:16px;font-size:12px;color:#475569;margin-bottom:8px;align-items:center;flex-wrap:wrap}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
   .frow{display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap}
   .frow label{width:185px;font-size:13px;color:#334155;flex-shrink:0}
-  .frow input[type=text],.frow input[type=number],.frow input[type=password],.frow input[type=time]{
+  .frow input[type=text],.frow input[type=number],.frow input[type=password],.frow input[type=time],.frow select,
+  select.inp,input.inp{
     flex:1;min-width:130px;border:1.5px solid rgba(37,99,235,.2);border-radius:10px;padding:8px 12px;font-size:14px;
     background:rgba(255,255,255,.92);color:#0f172a;font-family:inherit;outline:none}
-  .frow input:focus{border-color:#2563eb}
+  .frow select,.frow select.inp{width:auto}
+  .frow input:focus,.frow select:focus,input.inp:focus{border-color:#2563eb}
   .frow input[type=checkbox]{width:18px;height:18px;accent-color:#2563eb}
-  .hint{font-size:12px;color:#64748b}
+  .hint{font-size:12px;color:#64748b;line-height:1.6}
   .kv{font-size:13px;color:#334155;padding:8px 12px;border-radius:10px;background:rgba(37,99,235,.05);margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;word-break:break-all}
   .kv code{font-family:Consolas,monospace;color:#1d4ed8;font-weight:700}
   .steps{margin-top:10px;display:flex;flex-direction:column;gap:6px}
-  .stepLine{font-size:12.5px;padding:7px 10px;border-radius:8px;background:rgba(15,23,42,.04);line-height:1.5}
+  .stepLine{font-size:12.5px;padding:7px 10px;border-radius:8px;background:rgba(15,23,42,.04);line-height:1.5;word-break:break-all}
   .stepLine.ok{color:#166534;background:rgba(22,163,74,.08)}
   .stepLine.fail{color:#b91c1c;background:rgba(220,38,38,.08)}
-  .errBanner{background:rgba(220,38,38,.09);color:#b91c1c;border:1px solid rgba(220,38,38,.25);border-radius:12px;padding:10px 14px;font-size:13px;margin-bottom:16px}
-  .toast{position:fixed;right:22px;bottom:22px;z-index:50;max-width:400px;padding:12px 18px;border-radius:14px;
+  .errBanner{background:rgba(220,38,38,.09);color:#b91c1c;border:1px solid rgba(220,38,38,.25);border-radius:12px;padding:10px 14px;font-size:13px;margin-bottom:16px;line-height:1.55}
+  .toast{position:fixed;right:22px;bottom:22px;z-index:50;max-width:420px;padding:12px 18px;border-radius:14px;
     background:rgba(15,23,42,.92);color:#fff;font-size:13px;line-height:1.55;box-shadow:0 10px 30px rgba(0,0,0,.2);display:none}
+  .twrap{overflow-x:auto}
   table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid rgba(15,23,42,.07);color:#334155}
-  th{color:#64748b;font-weight:600}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid rgba(15,23,42,.07);color:#334155;vertical-align:middle}
+  th{color:#64748b;font-weight:600;white-space:nowrap}
   .hidden{display:none!important}
   .loginBox{max-width:380px;margin:13vh auto 0}
   .loginBox .frow label{width:64px}
   pre.log{background:#0f172a;color:#dbeafe;border-radius:12px;padding:12px;font-size:12px;line-height:1.6;max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  code.inline{font-family:Consolas,monospace;font-size:12px;color:#1d4ed8;word-break:break-all}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
 </style>
 </head>
 <body>
@@ -80,8 +87,9 @@
 
 <div id="dashView" class="hidden">
   <div class="top">
-    <h1>匹配服务器后台</h1>
+    <h1>服务器后台</h1>
     <span class="badge" id="verBadge">v-</span>
+    <span class="badge ok" id="modeBadge">纯匹配</span>
     <span class="badge" id="maintBadge">正常</span>
     <span class="sp"></span>
     <button class="btn" id="btnCheckUpdate">检查更新</button>
@@ -95,11 +103,11 @@
     <div class="grid g4">
       <div class="card stat"><div class="k">在线连接</div><div class="v" id="stOnline">0</div></div>
       <div class="card stat"><div class="k">排队人数</div><div class="v" id="stQueued">0</div></div>
+      <div class="card stat"><div class="k">服务器载荷 / 最大载荷</div><div class="v" id="stLoad">0 / 0</div><div class="s" id="stLimitSub">限流排队 0 人</div></div>
       <div class="card stat"><div class="k">成组中</div><div class="v" id="stGroups">0</div></div>
       <div class="card stat"><div class="k">累计完成匹配</div><div class="v" id="stDone">0</div><div class="s" id="stMatchedSub"></div></div>
       <div class="card stat"><div class="k">回队列重排</div><div class="v" id="stRequeue">0</div></div>
-      <div class="card stat"><div class="k">心跳踢出</div><div class="v" id="stKicked">0</div><div class="s" id="stKickedSub"></div></div>
-      <div class="card stat"><div class="k">累计收 / 发流量</div><div class="v" id="stBytes" style="font-size:20px">0 / 0</div></div>
+      <div class="card stat"><div class="k">累计收 / 发流量</div><div class="v" id="stBytes" style="font-size:20px">0 / 0</div><div class="s" id="stKickedSub"></div></div>
       <div class="card stat"><div class="k">运行时长</div><div class="v" id="stUptime" style="font-size:21px">-</div></div>
     </div>
 
@@ -117,6 +125,117 @@
     </div>
 
     <div class="card">
+      <h2>双模式与服务器载荷</h2>
+      <div class="frow"><label>服务器模式</label>
+        <select id="cf_serverMode">
+          <option value="match">纯匹配模式（只撮合、指定房主，匹配后断开）</option>
+          <option value="host">托管一体模式（匹配 + 服务器当房主）</option>
+        </select>
+      </div>
+      <div class="frow"><label>最大载荷（人数）</label><input type="number" id="cf_maxLoad" min="2" max="100000"></div>
+      <div class="frow"><label>托管最大房间数</label><input type="number" id="cf_maxHostRooms" min="1" max="64"></div>
+      <button class="btn primary" id="btnSaveMode">保存双模式与限流</button>
+      <div class="hint" style="margin-top:8px">热生效：新模式/新载荷立即作用于后续接入与新建房间，进行中的对局不受影响。超出最大载荷的排队玩家在限流队列按先来后到排队。</div>
+      <div style="border-top:1px solid rgba(15,23,42,.08);margin:14px 0 12px"></div>
+      <div class="kv" id="hostEnvInfo"></div>
+      <div class="toolbar">
+        <button class="btn" id="btnHostSetup">安装 / 修复托管环境（Chrome）</button>
+      </div>
+      <pre class="log hidden" id="hostSetupLog"></pre>
+      <div id="hostRoomList" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>黑白名单（IP / 地区 / ASN）</h2>
+      <div class="frow"><label>名单模式</label>
+        <select id="cf_aclMode">
+          <option value="off">off（关闭，不拦截）</option>
+          <option value="blacklist">blacklist（黑名单：默认放行，拒绝 block）</option>
+          <option value="whitelist">whitelist（白名单：仅放行 allow）</option>
+        </select>
+      </div>
+      <div class="frow"><label>GeoIP 查询失败时放行</label><input type="checkbox" id="cf_aclFailOpen"></div>
+      <div class="frow"><label>GeoIP 接口模板</label><input type="text" id="cf_geoipUrl" placeholder="https://ipwho.is/{ip}"></div>
+      <button class="btn primary" id="btnSaveAclCfg">保存名单模式</button>
+
+      <div style="border-top:1px solid rgba(15,23,42,.08);margin:14px 0 12px"></div>
+      <div class="toolbar">
+        <input type="text" class="inp" id="aclNewVal" placeholder="IP/CIDR（1.2.3.0/24）、国家码（CN/US）或 ASN（AS4134）" style="flex:2;min-width:230px">
+        <select id="aclNewAct" class="inp" style="flex:0;min-width:130px">
+          <option value="block">block 拒绝</option>
+          <option value="allow">allow 放行</option>
+        </select>
+        <input type="text" class="inp" id="aclNewNote" placeholder="备注（可选）" style="flex:1;min-width:110px">
+        <button class="btn primary" id="btnAclAdd">添加规则</button>
+      </div>
+      <div class="twrap" id="aclRulesTable"></div>
+      <div style="border-top:1px solid rgba(15,23,42,.08);margin:14px 0 12px"></div>
+      <div class="toolbar">
+        <input type="text" class="inp" id="aclTestIp" placeholder="输入 IP 测试是否放行" style="max-width:260px">
+        <button class="btn" id="btnAclTest">测试该 IP</button>
+        <button class="btn danger sm" id="btnAclClear">清空全部规则</button>
+      </div>
+      <div id="aclTestResult" class="hint"></div>
+      <div id="aclDenyList" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>DDNS 动态域名</h2>
+      <div class="frow"><label>启用 DDNS 自动更新</label><input type="checkbox" id="cf_ddnsEnabled"></div>
+      <div class="frow"><label>DDNS 服务商</label>
+        <select id="cf_ddnsProvider">
+          <option value="cloudflare">Cloudflare（API Token）</option>
+          <option value="dnspod">DNSPod（ID,Token）</option>
+          <option value="aliyun">阿里云（AccessKeyId,AccessKeySecret）</option>
+          <option value="webhook">自定义 Webhook / DDNS-GO</option>
+        </select>
+      </div>
+      <div class="frow"><label>要更新的域名</label><input type="text" id="cf_ddnsDomain" placeholder="match.example.com（留空则用绑定域名）"></div>
+      <div class="frow"><label>服务商凭据</label><input type="password" id="cf_ddnsCred" placeholder="Token 或 ID,Token 或 AK,SK（不回显明文）"></div>
+      <div class="frow"><label>Webhook 回调 URL</label><input type="text" id="cf_ddnsWebhookUrl" placeholder="webhook 模式填写，支持 {ip} 与 {domain}"></div>
+      <div class="frow"><label>检测间隔（分钟）</label><input type="number" id="cf_ddnsIntervalMin" min="1" max="1440"></div>
+      <div class="toolbar">
+        <button class="btn primary" id="btnSaveDdns">保存 DDNS</button>
+        <button class="btn" id="btnDdnsRun">立即检测并更新</button>
+      </div>
+      <div class="kv" id="ddnsInfo"></div>
+      <div class="steps" id="ddnsLogs"></div>
+    </div>
+
+    <div class="card">
+      <h2>多服务器协同（集群）<span class="badge" id="clusterBadge">未开启</span></h2>
+      <div id="clusterRejectBox" class="errBanner hidden"></div>
+      <div class="kv" id="clusterSummary"></div>
+      <div class="frow"><label>开启集群协同</label><input type="checkbox" id="cf_clusterEnabled"></div>
+      <div class="frow"><label>节点名称 / 地域</label><input type="text" id="cf_nodeName" placeholder="如：黑龙江-哈尔滨"></div>
+      <div class="frow"><label>本节点对外集群地址</label><input type="text" id="cf_nodePublicUrl" placeholder="ws://公网IP:8788 或 wss://域名（其它服务器连接本机用）"></div>
+      <div class="frow"><label>种子节点地址</label><input type="text" id="cf_clusterSeedsText" placeholder="多个用逗号分隔，如 ws://1.2.3.4:8788"></div>
+      <div class="frow"><label>最大延迟准入（ms）</label><input type="number" id="cf_clusterMaxRttMs" min="10" max="2000"></div>
+      <div class="frow"><label>最大丢包准入（%）</label><input type="number" id="cf_clusterMaxLossPct" min="0" max="100"></div>
+      <div class="frow"><label>被拒自动重试（秒）</label><input type="number" id="cf_clusterRetrySec" min="5" max="3600"></div>
+      <div class="toolbar">
+        <button class="btn primary" id="btnSaveCluster">保存集群配置</button>
+        <button class="btn" id="btnClusterJoin">申请 / 重试加入集群</button>
+        <button class="btn danger" id="btnClusterLeave">退出集群</button>
+      </div>
+      <div class="toolbar" style="margin-top:8px">
+        <span class="hint">集群密钥：</span><code class="inline" id="clusterKeyShow">••••••••</code>
+        <button class="btn sm" id="btnClusterCopyKey">显示并复制密钥</button>
+        <button class="btn sm" id="btnClusterCopyInvite">复制入群邀请</button>
+        <input type="text" class="inp" id="clusterNewKey" placeholder="输入新密钥（6~64位）" style="max-width:190px">
+        <button class="btn sm" id="btnClusterSetKey">改密钥</button>
+      </div>
+      <div style="border-top:1px solid rgba(15,23,42,.08);margin:14px 0 12px"></div>
+      <div class="toolbar">
+        <input type="text" class="inp" id="probeUrl" placeholder="输入节点地址测延迟与丢包（ws://IP:8788）" style="max-width:320px">
+        <button class="btn" id="btnClusterProbe">测延迟与丢包</button>
+        <span id="probeResult" class="hint"></span>
+      </div>
+      <div class="twrap" id="clusterMembersTable"></div>
+      <div class="steps" id="clusterLogs" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
       <h2>域名与端口</h2>
       <div class="kv" id="curBindInfo"></div>
       <div class="frow"><label>域名</label><input type="text" id="domName" placeholder="match.example.com"></div>
@@ -128,8 +247,8 @@
       </div>
       <div class="steps" id="domSteps"></div>
       <div style="border-top:1px solid rgba(15,23,42,.08);margin:14px 0 12px"></div>
-      <div class="frow"><label>服务端口（/match）</label><input type="number" id="cf_port" min="1024" max="65535"></div>
-      <div class="frow"><label>后台端口（/admin）</label><input type="number" id="cf_adminPort" min="1024" max="65535"></div>
+      <div class="frow"><label>服务端口</label><input type="number" id="cf_port" min="1024" max="65535"></div>
+      <div class="frow"><label>后台端口</label><input type="number" id="cf_adminPort" min="1024" max="65535"></div>
       <button class="btn primary" id="btnSavePorts">保存端口</button>
     </div>
 
@@ -142,8 +261,8 @@
       <div class="card">
         <h2>运行参数</h2>
         <div class="frow"><label>服务器备注</label><input type="text" id="cf_serverNote" maxlength="60" placeholder="展示给玩家"></div>
-        <div class="frow"><label>P2P 限时（15~120s）</label><input type="number" id="cf_connectTimeoutSec" min="15" max="120"></div>
-        <div class="frow"><label>规则确认限时（10~120s）</label><input type="number" id="cf_rulesTimeoutSec" min="10" max="120"></div>
+        <div class="frow"><label>连接限时（15~120s）</label><input type="number" id="cf_connectTimeoutSec" min="15" max="120"></div>
+        <div class="frow"><label>规则限时（10~120s）</label><input type="number" id="cf_rulesTimeoutSec" min="10" max="120"></div>
         <div class="frow"><label>心跳超时（20~180s）</label><input type="number" id="cf_heartbeatTimeoutSec" min="20" max="180"></div>
         <div class="frow"><label>单 IP 连接上限</label><input type="number" id="cf_maxConnsPerIp" min="2" max="200"></div>
         <div class="frow"><label>消息速率上限</label><input type="number" id="cf_msgRatePerSec" min="10" max="500"></div>
@@ -177,10 +296,11 @@
 (function() {
   const $ = (id) => document.getElementById(id);
   const GM_NAMES = { dogfight: '空战对决', aavs: '防空车突袭', heli: '直升机突袭', heli2: '直升机对决', tank: '坦克对决' };
-  let toastTimer = null, lastDomSteps = [], domBusy = false, formDirty = false;
+  let toastTimer = null, lastDomSteps = [], domBusy = false;
+  let lastData = null, revealedClusterKey = '';
   function toast(msg, ms) {
     const t = $('toast'); t.textContent = msg; t.style.display = 'block';
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms || 3800);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms || 4000);
   }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
@@ -209,39 +329,68 @@
     finally { $('lgBtn').disabled = false; }
   }
 
-  function renderDomSteps() {
-    $('domSteps').innerHTML = lastDomSteps.map((s) => '<div class="stepLine ' + (s.ok ? 'ok' : 'fail') + '">' + (s.ok ? '✓ ' : '✗ ') + esc(s.name) + '：' + esc(s.detail) + '</div>').join('');
-  }
+  function setValIfNotFocus(id, v) { const el = $(id); if (el && document.activeElement !== el) el.value = (v != null ? v : ''); }
+  function setChkIfNotFocus(id, v) { const el = $(id); if (el && document.activeElement !== el) el.checked = !!v; }
 
   function fillForms(c) {
-    $('cf_serverNote').value = c.serverNote || '';
-    $('cf_connectTimeoutSec').value = c.connectTimeoutSec;
-    $('cf_rulesTimeoutSec').value = c.rulesTimeoutSec;
-    $('cf_heartbeatTimeoutSec').value = c.heartbeatTimeoutSec;
-    $('cf_maxConnsPerIp').value = c.maxConnsPerIp;
-    $('cf_msgRatePerSec').value = c.msgRatePerSec;
-    $('cf_autoUpdate').checked = !!c.autoUpdate;
-    $('cf_maintenanceEnabled').checked = !!c.maintenanceEnabled;
-    $('cf_updateTime').value = c.updateTime || '00:00';
+    setValIfNotFocus('cf_serverNote', c.serverNote);
+    setValIfNotFocus('cf_connectTimeoutSec', c.connectTimeoutSec);
+    setValIfNotFocus('cf_rulesTimeoutSec', c.rulesTimeoutSec);
+    setValIfNotFocus('cf_heartbeatTimeoutSec', c.heartbeatTimeoutSec);
+    setValIfNotFocus('cf_maxConnsPerIp', c.maxConnsPerIp);
+    setValIfNotFocus('cf_msgRatePerSec', c.msgRatePerSec);
+    setChkIfNotFocus('cf_autoUpdate', c.autoUpdate);
+    setChkIfNotFocus('cf_maintenanceEnabled', c.maintenanceEnabled);
+    setValIfNotFocus('cf_updateTime', c.updateTime || '00:00');
+    setValIfNotFocus('ac_user', c.adminUser || 'admin');
+
+    setValIfNotFocus('cf_serverMode', c.serverMode || 'match');
+    setValIfNotFocus('cf_maxLoad', c.maxLoad);
+    setValIfNotFocus('cf_maxHostRooms', c.maxHostRooms);
+
+    setValIfNotFocus('cf_aclMode', c.aclMode || 'off');
+    setChkIfNotFocus('cf_aclFailOpen', c.aclFailOpen !== false);
+    setValIfNotFocus('cf_geoipUrl', c.geoipUrl);
+
+    setChkIfNotFocus('cf_ddnsEnabled', c.ddnsEnabled);
+    setValIfNotFocus('cf_ddnsProvider', c.ddnsProvider || 'webhook');
+    setValIfNotFocus('cf_ddnsDomain', c.ddnsDomain || '');
+    if (document.activeElement !== $('cf_ddnsCred') && !$('cf_ddnsCred').dataset.dirty) $('cf_ddnsCred').value = c.ddnsCred || '';
+    setValIfNotFocus('cf_ddnsWebhookUrl', c.ddnsWebhookUrl || '');
+    setValIfNotFocus('cf_ddnsIntervalMin', c.ddnsIntervalMin || 5);
+
+    setChkIfNotFocus('cf_clusterEnabled', c.clusterEnabled);
+    setValIfNotFocus('cf_nodeName', c.nodeName || '');
+    setValIfNotFocus('cf_nodePublicUrl', c.nodePublicUrl || '');
+    setValIfNotFocus('cf_clusterSeedsText', c.clusterSeedsText || '');
+    setValIfNotFocus('cf_clusterMaxRttMs', c.clusterMaxRttMs || 120);
+    setValIfNotFocus('cf_clusterMaxLossPct', c.clusterMaxLossPct != null ? c.clusterMaxLossPct : 10);
+    setValIfNotFocus('cf_clusterRetrySec', c.clusterRetrySec || 30);
+
     $('ac_user').value = c.adminUser || 'admin';
     updateMaintHint();
   }
 
   function fillPortsAndDomain(c) {
-    if (document.activeElement !== $('cf_port')) $('cf_port').value = c.port;
-    if (document.activeElement !== $('cf_adminPort')) $('cf_adminPort').value = c.adminPort;
-    if (document.activeElement !== $('domHttpsPort')) $('domHttpsPort').value = c.httpsPort || 443;
-    if (document.activeElement !== $('domName')) $('domName').value = c.domain || '';
+    setValIfNotFocus('cf_port', c.port);
+    setValIfNotFocus('cf_adminPort', c.adminPort);
+    setValIfNotFocus('domHttpsPort', c.httpsPort || 443);
+    setValIfNotFocus('domName', c.domain || '');
     const suffix = c.httpsPort && c.httpsPort !== 443 ? ':' + c.httpsPort : '';
     const unbindBtn = $('btnDomUnbind');
     if (c.domain) {
       unbindBtn.classList.remove('hidden');
-      $('curBindInfo').innerHTML = '<span class="badge ok">已绑定</span> 玩家填写：<code>' + esc(c.domain + suffix) + '</code> <button class="btn" id="btnCopyAddr">复制</button> 后台：<a href="https://' + esc(c.domain + suffix) + '/admin" target="_blank">https://' + esc(c.domain + suffix) + '/admin</a>';
-      $('btnCopyAddr').onclick = () => { try { navigator.clipboard.writeText(c.domain + suffix); toast('已复制玩家地址'); } catch (e) {} };
+      $('curBindInfo').innerHTML = '<span class="badge ok">已绑定</span> 玩家填写：<code>' + esc(c.domain + suffix) + '</code> <button class="btn sm" id="btnCopyAddr">复制</button> 后台：<a href="https://' + esc(c.domain + suffix) + '/admin" target="_blank">https://' + esc(c.domain + suffix) + '/admin</a>';
+      $('btnCopyAddr').onclick = () => { copyText(c.domain + suffix); };
     } else {
       unbindBtn.classList.add('hidden');
-      $('curBindInfo').innerHTML = '<span class="badge">未绑定域名</span> 当前服务端口 <b>' + c.port + '</b>，后台端口 <b>' + c.adminPort + '</b>';
+      $('curBindInfo').innerHTML = '<span class="badge">未绑定域名</span> 服务端口 <b>' + c.port + '</b>，后台端口 <b>' + c.adminPort + '</b>';
     }
+  }
+
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); toast('已复制到剪贴板'); }
+    catch (e) { toast('复制失败，请手动复制：' + t.slice(0, 60), 6000); }
   }
 
   function updateMaintHint() {
@@ -251,8 +400,6 @@
     const ms = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
     $('maintHint').textContent = '每天 ' + t + ' 更新' + ($('cf_maintenanceEnabled').checked ? ' · ' + ms + ' 起停新接入' : '');
   }
-  $('cf_updateTime').addEventListener('input', updateMaintHint);
-  $('cf_maintenanceEnabled').addEventListener('change', updateMaintHint);
 
   function fmtBytes(b) {
     if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
@@ -265,6 +412,7 @@
     if (h > 0) return h + '小时' + m + '分';
     return Math.max(1, m) + '分钟';
   }
+  function fmtTime(ts) { const d = new Date(ts); return d.toTimeString().slice(0, 8); }
 
   function drawChart(cv, series, opts) {
     const dpr = window.devicePixelRatio || 1;
@@ -289,7 +437,7 @@
     for (let si = 0; si < series.length; si++) {
       const s = series[si];
       if (!s.values.length) continue;
-      ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.setLineDash([]);
+      ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.lineJoin = 'round';
       ctx.beginPath();
       for (let i = 0; i < s.values.length; i++) {
         const x = padL + (n > 1 ? (i / (n - 1)) * pw : 0);
@@ -300,27 +448,77 @@
     }
     ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
     if (series[0] && series[0].times.length) {
-      const fmt = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0') + ':' + String(d.getSeconds()).padStart(2,'0'); };
-      ctx.fillText(fmt(series[0].times[0]), padL + 24, h - 6);
-      ctx.fillText(fmt(series[0].times[series[0].times.length - 1]), w - padR - 24, h - 6);
+      ctx.fillText(fmtTime(series[0].times[0]), padL + 24, h - 6);
+      ctx.fillText(fmtTime(series[0].times[series[0].times.length - 1]), w - padR - 24, h - 6);
     }
+  }
+
+  function renderSubsystems(d) {
+    const h = d.host || {};
+    $('hostEnvInfo').innerHTML = '<span class="badge ' + (h.gameBundleReady ? 'ok' : 'warn') + '">游戏包 ' + (h.gameBundleReady ? '就绪' : '未就绪') + '</span>'
+      + '<span class="badge ' + (h.chromeRunning ? 'ok' : 'warn') + '">Chrome ' + (h.chromeRunning ? '运行中' : (h.chromePath ? '未启动' : '未安装')) + '</span>'
+      + '<span>房间 ' + (h.activeRooms || 0) + '/' + d.config.maxHostRooms + '</span>'
+      + (h.chromePath ? '<span class="hint">Chrome: ' + esc(h.chromePath) + '</span>' : '')
+      + (h.lastError ? '<span style="color:#b91c1c">' + esc(h.lastError) + '</span>' : '');
+    const rooms = h.rooms || [];
+    $('hostRoomList').innerHTML = rooms.length
+      ? '<table><thead><tr><th>房间</th><th>玩法</th><th>规模</th><th>规则</th><th>人数</th><th>状态</th></tr></thead><tbody>'
+        + rooms.map((r) => '<tr><td><code class="inline">' + esc(r.id) + '</code></td><td>' + esc(GM_NAMES[r.gm] || r.gm) + '</td><td>' + (r.size >= 10 ? '5v5' : r.size >= 6 ? '3v3' : '1v1') + '</td><td>' + (r.mt === 'dm' ? '死斗 ' + r.kt : '歼灭') + '</td><td>' + r.players + '</td><td>' + (r.matchEnded ? '已结算' : r.started ? '对局中' : '组队中') + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="hint">当前无托管对局房间</div>';
+
+    // ACL
+    const a = d.acl || { rules: [], recentDenies: [] };
+    $('aclRulesTable').innerHTML = a.rules.length
+      ? '<table><thead><tr><th>启用</th><th>动作</th><th>类型</th><th>内容</th><th>备注</th><th>操作</th></tr></thead><tbody>'
+        + a.rules.map((r) => '<tr><td><input type="checkbox" data-acl-toggle="' + esc(r.id) + '" ' + (r.enabled ? 'checked' : '') + '></td><td><span class="badge ' + (r.action === 'block' ? 'red' : 'ok') + '">' + (r.action === 'block' ? '拒绝 block' : '放行 allow') + '</span></td><td>' + esc(r.type) + '</td><td><code class="inline">' + esc(r.value) + '</code></td><td>' + esc(r.note || '') + '</td><td><button class="btn sm danger" data-acl-del="' + esc(r.id) + '">删除</button></td></tr>').join('') + '</tbody></table>'
+      : '<div class="hint">暂无规则（添加后请确认上方名单模式不是 off）</div>';
+    $('aclDenyList').innerHTML = (a.recentDenies && a.recentDenies.length)
+      ? '<div class="hint" style="margin-bottom:6px">最近拦截记录（累计拦截 ' + (a.denyCount || 0) + ' 次）：</div>' + a.recentDenies.slice(0, 6).map((x) => '<div class="stepLine fail">' + fmtTime(x.ts) + ' · ' + esc(x.ip) + ' · ' + esc(x.reason) + (x.geo ? ' · ' + esc(x.geo) : '') + '</div>').join('')
+      : '';
+
+    // DDNS
+    const dd = d.ddns || { logs: [] };
+    $('ddnsInfo').innerHTML = '<span>公网 IP：<b>' + esc(dd.lastIp || '-') + '</b></span><span>状态：' + (dd.lastOk === false ? '<span style="color:#b91c1c">失败</span>' : (dd.lastOk === true ? '<span style="color:#15803d">正常</span>' : '未执行')) + '</span><span>' + esc(dd.lastMsg || '') + '</span>';
+    $('ddnsLogs').innerHTML = (dd.logs || []).slice(0, 5).map((x) => '<div class="stepLine ' + (x.ok ? 'ok' : 'fail') + '">' + fmtTime(x.ts) + ' · ' + esc(x.msg) + '</div>').join('');
+
+    // Cluster
+    const cl = d.cluster || { members: [], joinLog: [] };
+    const stMap = { disabled: ['未开启', ''], solo: ['单机（未入群）', 'warn'], joining: ['申请入群中…', 'warn'], joined: ['已在集群（Mesh）', 'ok'], rejected: ['入群被拒（自动重试）', 'red'] };
+    const st = stMap[cl.state] || [cl.state, ''];
+    $('clusterBadge').textContent = st[0]; $('clusterBadge').className = 'badge ' + st[1];
+    if (cl.lastRejectReason) { $('clusterRejectBox').textContent = '入群未通过：' + cl.lastRejectReason; $('clusterRejectBox').classList.remove('hidden'); }
+    else $('clusterRejectBox').classList.add('hidden');
+    $('clusterSummary').innerHTML = '节点ID <code>' + esc((cl.nodeId || '').slice(0, 8)) + '</code> · 成员 <b>' + (cl.memberCount || 0) + '</b> · 已直连链路 <b>' + (cl.linkCount || 0) + '</b> · 准入上限：延迟 ' + cl.maxRttMs + 'ms / 丢包 ' + cl.maxLossPct + '% · 本节点地址 <code>' + esc(cl.publicUrl || '') + '</code>';
+    $('clusterKeyShow').textContent = revealedClusterKey || '••••••••';
+
+    const mems = cl.members || [];
+    $('clusterMembersTable').innerHTML = mems.length
+      ? '<table><thead><tr><th>名称</th><th>节点ID</th><th>互联地址</th><th>直连状态</th><th>RTT</th><th>操作</th></tr></thead><tbody>'
+        + mems.map((m) => '<tr><td><b>' + esc(m.name) + '</b>' + (m.self ? '（本机）' : '') + '</td><td><code class="inline">' + esc(String(m.nodeId).slice(0, 8)) + '</code></td><td><code class="inline">' + esc(m.url) + '</code></td><td>' + (m.self ? '<span class="badge ok">本节点</span>' : (m.connected ? '<span class="badge ok">P2P 直连中</span>' : '<span class="badge warn">未直连</span>')) + '</td><td>' + (m.rtt != null ? m.rtt + ' ms' : '-') + '</td><td>' + (m.self ? '-' : '<button class="btn sm danger" data-cl-kick="' + esc(m.nodeId) + '">移出</button>') + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="hint">暂无成员</div>';
+    $('clusterLogs').innerHTML = (cl.joinLog || []).slice(0, 6).map((x) => '<div class="stepLine ' + (x.ok ? 'ok' : 'fail') + '">' + fmtTime(x.ts) + ' · ' + esc(x.msg) + '</div>').join('');
   }
 
   async function loadStats(fillForm) {
     try {
       const d = await api('/admin/api/stats');
+      lastData = d;
       showDash();
       $('verBadge').textContent = 'v' + d.ver;
+      const mbMode = $('modeBadge');
+      mbMode.textContent = (d.config.serverMode === 'host') ? '托管一体' : '纯匹配';
+      mbMode.className = 'badge ' + (d.config.serverMode === 'host' ? 'ok' : '');
       const mb = $('maintBadge');
       if (d.draining) { mb.textContent = '维护窗口'; mb.className = 'badge warn'; } else { mb.textContent = '正常接单'; mb.className = 'badge'; }
       $('stOnline').textContent = d.online;
       $('stQueued').textContent = d.queued;
+      $('stLoad').textContent = (d.loadNow || 0) + ' / ' + d.maxLoad;
+      $('stLimitSub').textContent = '限流排队 ' + (d.limitQueued || 0) + ' 人';
       $('stGroups').textContent = d.groups;
       $('stDone').textContent = d.totals.completed;
       $('stMatchedSub').textContent = '成组 ' + d.totals.matched + ' 次';
       $('stRequeue').textContent = d.totals.requeue;
-      $('stKicked').textContent = d.totals.idleKicks;
-      $('stKickedSub').textContent = d.config.heartbeatTimeoutSec + 's 超时';
+      $('stKickedSub').textContent = '心跳踢出 ' + d.totals.idleKicks;
       $('stBytes').textContent = fmtBytes(d.totals.bytesIn) + ' / ' + fmtBytes(d.totals.bytesOut);
       $('stUptime').textContent = fmtUptime(d.uptimeSec);
 
@@ -347,8 +545,9 @@
         $('queueTable').innerHTML = html + '</tbody></table>';
       } else $('queueTable').innerHTML = '<div class="hint">暂无排队</div>';
 
-      if (fillForm) fillForms(d.config);
+      fillForms(d.config);
       fillPortsAndDomain(d.config);
+      renderSubsystems(d);
       if (d.lastUpdateLog) { $('updLogBox').classList.remove('hidden'); $('updLog').textContent = d.lastUpdateLog; }
     } catch (e) {}
   }
@@ -375,13 +574,164 @@
     finally { $('btnSavePorts').disabled = false; }
   };
 
+  $('btnSaveMode').onclick = async () => {
+    try {
+      const d = await api('/admin/api/config', 'POST', {
+        serverMode: $('cf_serverMode').value,
+        maxLoad: Number($('cf_maxLoad').value),
+        maxHostRooms: Number($('cf_maxHostRooms').value),
+      });
+      fillForms(d.config); toast('双模式与载荷设置已生效');
+      if (d.config.serverMode === 'host') toast('已切为托管一体模式；若未装 Chrome 请点下方「安装 / 修复托管环境」', 6500);
+      loadStats(false);
+    } catch (e) { toast(e.message || '保存失败'); }
+  };
+  $('btnHostSetup').onclick = async () => {
+    const box = $('hostSetupLog');
+    box.classList.remove('hidden'); box.textContent = '正在安装 Chrome 与游戏静态包（可能需 1~3 分钟），请稍候…';
+    $('btnHostSetup').disabled = true;
+    try {
+      const d = await api('/admin/api/host', 'POST', { action: 'setup' });
+      box.textContent = (d.msg || '') + (d.log ? '\n\n' + d.log : '');
+      toast(d.ok ? '托管环境就绪' : '安装未完全成功，请查看日志', 5000);
+      loadStats(false);
+    } catch (e) { box.textContent = e.message || '请求失败'; toast(e.message || '操作失败'); }
+    finally { $('btnHostSetup').disabled = false; }
+  };
+
+  $('btnSaveAclCfg').onclick = async () => {
+    try {
+      const d = await api('/admin/api/config', 'POST', {
+        aclMode: $('cf_aclMode').value, aclFailOpen: $('cf_aclFailOpen').checked, geoipUrl: $('cf_geoipUrl').value,
+      });
+      fillForms(d.config); toast('黑白名单模式已保存并热生效'); loadStats(false);
+    } catch (e) { toast(e.message || '保存失败'); }
+  };
+  $('btnAclAdd').onclick = async () => {
+    try {
+      await api('/admin/api/acl', 'POST', { action: 'add', value: $('aclNewVal').value.trim(), ruleAction: $('aclNewAct').value, note: $('aclNewNote').value });
+      $('aclNewVal').value = ''; $('aclNewNote').value = '';
+      toast('规则已添加并热生效'); loadStats(false);
+    } catch (e) { toast(e.message || '添加失败', 5000); }
+  };
+  $('btnAclClear').onclick = async () => {
+    if (!confirm('确定清空全部黑白名单规则？')) return;
+    try { await api('/admin/api/acl', 'POST', { action: 'clear' }); toast('已清空规则'); loadStats(false); }
+    catch (e) { toast(e.message); }
+  };
+  $('btnAclTest').onclick = async () => {
+    try {
+      const d = await api('/admin/api/acl', 'POST', { action: 'test', ip: $('aclTestIp').value.trim() });
+      const r = d.result;
+      $('aclTestResult').innerHTML = '<div class="stepLine ' + (r.allowed ? 'ok' : 'fail') + '" style="margin-top:8px">' + esc(r.ip) + ' → <b>' + (r.allowed ? '放行' : '拒绝') + '</b> · ' + esc(r.reason) + (r.geo ? ' · 地区 ' + esc(r.geo.country) + ' / ' + esc(r.geo.region || '') + ' / ASN ' + esc(r.geo.asn || '-') : '') + '</div>';
+    } catch (e) { $('aclTestResult').textContent = e.message; toast(e.message); }
+  };
+  $('aclRulesTable').addEventListener('click', async (e) => {
+    const del = e.target && e.target.getAttribute && e.target.getAttribute('data-acl-del');
+    if (del) { try { await api('/admin/api/acl', 'POST', { action: 'del', id: del }); loadStats(false); } catch (err) { toast(err.message); } }
+  });
+  $('aclRulesTable').addEventListener('change', async (e) => {
+    const id = e.target && e.target.getAttribute && e.target.getAttribute('data-acl-toggle');
+    if (id) { try { await api('/admin/api/acl', 'POST', { action: 'toggle', id, enabled: e.target.checked }); loadStats(false); } catch (err) { toast(err.message); } }
+  });
+
+  $('cf_ddnsCred').addEventListener('input', () => { $('cf_ddnsCred').dataset.dirty = '1'; });
+  $('btnSaveDdns').onclick = async () => {
+    try {
+      const body = {
+        ddnsEnabled: $('cf_ddnsEnabled').checked, ddnsProvider: $('cf_ddnsProvider').value,
+        ddnsDomain: $('cf_ddnsDomain').value, ddnsWebhookUrl: $('cf_ddnsWebhookUrl').value,
+        ddnsIntervalMin: Number($('cf_ddnsIntervalMin').value),
+      };
+      const cv = $('cf_ddnsCred').value;
+      if (cv && cv !== '********') body.ddnsCred = cv;
+      const d = await api('/admin/api/config', 'POST', body);
+      $('cf_ddnsCred').dataset.dirty = ''; $('cf_ddnsCred').value = d.config.ddnsCred || '';
+      fillForms(d.config); toast('DDNS 配置已保存'); loadStats(false);
+    } catch (e) { toast(e.message || '保存失败', 5000); }
+  };
+  $('btnDdnsRun').onclick = async () => {
+    $('btnDdnsRun').disabled = true;
+    try {
+      const d = await api('/admin/api/ddns', 'POST', { action: 'run' });
+      toast(d.result.msg || '执行完毕', 6500);
+      loadStats(false);
+    } catch (e) { toast(e.message || '执行失败', 5000); }
+    finally { $('btnDdnsRun').disabled = false; }
+  };
+
+  $('btnSaveCluster').onclick = async () => {
+    try {
+      const d = await api('/admin/api/config', 'POST', {
+        clusterEnabled: $('cf_clusterEnabled').checked, nodeName: $('cf_nodeName').value,
+        nodePublicUrl: $('cf_nodePublicUrl').value, clusterSeedsText: $('cf_clusterSeedsText').value,
+        clusterMaxRttMs: Number($('cf_clusterMaxRttMs').value), clusterMaxLossPct: Number($('cf_clusterMaxLossPct').value),
+        clusterRetrySec: Number($('cf_clusterRetrySec').value),
+      });
+      fillForms(d.config); toast('集群配置已保存'); loadStats(false);
+    } catch (e) { toast(e.message || '保存失败'); }
+  };
+  $('btnClusterJoin').onclick = async () => {
+    $('btnClusterJoin').disabled = true;
+    toast('正在与种子及所有现有成员做延迟/丢包检测（约 3~8 秒）…', 6000);
+    try {
+      await api('/admin/api/config', 'POST', { clusterEnabled: true });
+      const d = await api('/admin/api/cluster', 'POST', { action: 'join' });
+      const r = d.result || {};
+      toast(r.msg || (r.ok ? '已加入集群' : '入群失败'), 7000);
+      loadStats(false);
+    } catch (e) { toast(e.message || '操作失败', 6000); loadStats(false); }
+    finally { $('btnClusterJoin').disabled = false; }
+  };
+  $('btnClusterLeave').onclick = async () => {
+    try { await api('/admin/api/cluster', 'POST', { action: 'leave' }); toast('已退出集群'); loadStats(false); }
+    catch (e) { toast(e.message); }
+  };
+  $('btnClusterCopyKey').onclick = async () => {
+    try {
+      const d = await api('/admin/api/cluster', 'POST', { action: 'revealKey' });
+      revealedClusterKey = d.key || '';
+      $('clusterKeyShow').textContent = revealedClusterKey;
+      copyText(revealedClusterKey);
+    } catch (e) { toast(e.message); }
+  };
+  $('btnClusterCopyInvite').onclick = async () => {
+    try {
+      const d = await api('/admin/api/cluster', 'POST', { action: 'revealKey' });
+      const k = d.key || '';
+      const url = (lastData && lastData.cluster && lastData.cluster.publicUrl) || $('cf_nodePublicUrl').value || '';
+      copyText('服务器地址：' + url + '\n集群密钥：' + k);
+    } catch (e) { toast(e.message); }
+  };
+  $('btnClusterSetKey').onclick = async () => {
+    try {
+      const d = await api('/admin/api/cluster', 'POST', { action: 'setKey', key: $('clusterNewKey').value.trim() });
+      $('clusterNewKey').value = ''; revealedClusterKey = '';
+      toast(d.msg || '密钥已更新'); loadStats(false);
+    } catch (e) { toast(e.message, 5000); }
+  };
+  $('btnClusterProbe').onclick = async () => {
+    try {
+      const d = await api('/admin/api/cluster', 'POST', { action: 'probe', url: $('probeUrl').value.trim() });
+      const r = d.result;
+      $('probeResult').innerHTML = '<span class="badge ' + (r.ok ? 'ok' : 'red') + '">' + (r.ok ? '达标' : '不达标') + '</span> 平均延迟 ' + r.rtt + 'ms / 丢包 ' + r.loss + '%（上限 ' + d.maxRttMs + 'ms / ' + d.maxLossPct + '%）';
+    } catch (e) { $('probeResult').textContent = e.message; toast(e.message); }
+  };
+  $('clusterMembersTable').addEventListener('click', async (e) => {
+    const nid = e.target && e.target.getAttribute && e.target.getAttribute('data-cl-kick');
+    if (!nid) return;
+    if (!confirm('确定把该节点移出集群？')) return;
+    try { await api('/admin/api/cluster', 'POST', { action: 'kick', nodeId: nid }); loadStats(false); }
+    catch (err) { toast(err.message); }
+  });
+
   async function doDomainAction(action) {
     if (domBusy) return;
     domBusy = true;
     const btns = [$('btnDomTest'), $('btnDomBind'), $('btnDomUnbind')];
     btns.forEach(b => b.disabled = true);
     lastDomSteps = [{ name: '执行中', ok: true, detail: action === 'unbind' ? '正在解绑…' : '正在检查域名可用性…' }];
-    renderDomSteps();
+    $('domSteps').innerHTML = lastDomSteps.map((s) => '<div class="stepLine ' + (s.ok ? 'ok' : 'fail') + '">' + (s.ok ? '✓ ' : '✗ ') + esc(s.name) + '：' + esc(s.detail) + '</div>').join('');
     try {
       const r = await fetch('/admin/api/domain', {
         method: 'POST', headers: { 'content-type': 'application/json' },
@@ -391,11 +741,10 @@
       const d = await r.json();
       if (d.steps && d.steps.length) lastDomSteps = d.steps;
       else lastDomSteps = [{ name: d.ok ? '完成' : '结果', ok: !!d.ok, detail: d.msg || '' }];
-      renderDomSteps();
+      $('domSteps').innerHTML = lastDomSteps.map((s) => '<div class="stepLine ' + (s.ok ? 'ok' : 'fail') + '">' + (s.ok ? '✓ ' : '✗ ') + esc(s.name) + '：' + esc(s.detail) + '</div>').join('');
       toast(d.msg || (d.ok ? '操作完成' : '操作失败'), 6000);
       if (d.ok) await loadStats(false);
     } catch (e) {
-      lastDomSteps = [{ name: '请求失败', ok: false, detail: e.message || '网络错误' }]; renderDomSteps();
       toast(e.message || '操作失败', 5000);
     } finally {
       domBusy = false; btns.forEach(b => b.disabled = false);
@@ -440,7 +789,7 @@
     catch (e) { toast(e.message || '操作失败'); }
   };
   $('btnRestart').onclick = async () => {
-    if (!confirm('确定重启匹配服务？')) return;
+    if (!confirm('确定重启服务器？')) return;
     try { await api('/admin/api/action', 'POST', { action: 'restart' }); toast('正在重启，5 秒后刷新', 6000); setTimeout(() => location.reload(), 5000); }
     catch (e) { toast(e.message || '操作失败'); }
   };

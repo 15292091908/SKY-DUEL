@@ -174,3 +174,55 @@ export class Net {
     try { if (this.pc) this.pc.close(); } catch (e) { /* 已关 */ }
   }
 }
+
+/* ================= WebSocket 传输版 Net（服务器托管模式：浏览器 ↔ 服务器房主） =================
+   与 Net 完全同接口（sendState/sendEvent/onState/onEvent/onOpen/onClose/close），可直接传给 wireNet。
+   桥接帧格式：{c:'o'} 通道就绪 | {c:'s',d} 状态帧 | {c:'e',d} 事件帧 | {c:'x'} 对端关闭 */
+export class WsNet extends Net {
+  constructor(url) {
+    super();
+    this.url = url;
+    this.ws = null;
+    this._openFired = false;
+  }
+  connect() {
+    if (this.ws) return;
+    try { this.ws = new WebSocket(this.url); } catch (e) { this._fireClose(); return; }
+    const w = this.ws;
+    w.onmessage = (ev) => {
+      if (this.closed) return;
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (!m || typeof m !== 'object') return;
+      if (m.c === 'o') {
+        if (!this._openFired && !this.closed) {
+          this._openFired = true; this.connected = true;
+          if (this.onOpen) { try { this.onOpen(); } catch (e) {} }
+        }
+      } else if (m.c === 's') { if (this.connected && this.onState) { try { this.onState(m.d); } catch (e) {} } }
+      else if (m.c === 'e') { if (this.connected && this.onEvent) { try { this.onEvent(m.d); } catch (e) {} } }
+      else if (m.c === 'x') { this._fireClose(); }
+    };
+    w.onclose = (ev) => {
+      if (!this.closed) {
+        this.closeReason = (ev && ev.reason) || '';
+        this.closeCode = (ev && ev.code) || 1006;
+        this._fireClose();
+      }
+    };
+    w.onerror = () => { /* 由随后的 onclose 统一收尾 */ };
+  }
+  _fireClose() {
+    if (this.closed) return;
+    const cb = this.onClose;
+    super.close();
+    if (cb) { try { cb(); } catch (e) {} }
+  }
+  sendState(o) { if (this.ws && this.ws.readyState === 1 && !this.closed) { try { this.ws.send(JSON.stringify({ c: 's', d: o })); } catch (e) {} } }
+  sendEvent(o) { if (this.ws && this.ws.readyState === 1 && !this.closed) { try { this.ws.send(JSON.stringify({ c: 'e', d: o })); } catch (e) {} } }
+  close() {
+    if (this.closed) return;
+    try { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ c: 'x' })); } catch (e) {}
+    try { if (this.ws) this.ws.close(1000); } catch (e) {}
+    super.close();
+  }
+}

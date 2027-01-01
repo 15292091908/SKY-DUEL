@@ -79,7 +79,7 @@ fetch() {
   local rel="$1" out="$2" base
   for base in "$SOURCE_BASE" "$MIRROR_SOURCE"; do
     [[ -z "$base" ]] && continue
-    if curl -fsSL --connect-timeout 15 --max-time 60 -o "$out" "$base/$rel?t=$(date +%s)"; then
+    if curl -fsSL --connect-timeout 15 --max-time 180 -o "$out" "$base/$rel?t=$(date +%s)"; then
       ACTIVE_SOURCE="$base"
       return 0
     fi
@@ -146,6 +146,15 @@ apply_files() {
   done
   [ -f "$dir/version.txt" ] && install -m 644 "$dir/version.txt" "$APP_DIR/version.txt"
   if [ -f "$APP_DIR/cli.js" ]; then ln -sf "$APP_DIR/cli.js" /usr/local/bin/skyduel-match 2>/dev/null || true; fi
+  # 同步解包托管模式游戏静态包（若包含 game-bundle.tar.gz）
+  if [ -f "$APP_DIR/game-bundle.tar.gz" ]; then
+    local TGB="$(mktemp -d)"
+    if tar -xzf "$APP_DIR/game-bundle.tar.gz" -C "$TGB" 2>/dev/null; then
+      mkdir -p "$APP_DIR/game"
+      cp -a "$TGB/." "$APP_DIR/game/"
+    fi
+    rm -rf "$TGB"
+  fi
 }
 
 echo "$REMOTE_VER" > "$TMPD/files/version.txt"

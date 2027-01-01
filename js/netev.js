@@ -2,7 +2,7 @@
 // 星型「房主小世界」：所有消息直达房主（或房主直达所有人）；state 通道 20Hz 快照、event 通道可靠有序。
 // 房主权威结算（血量/死亡/回合/比分）也在这两个路由里完成。
 import * as THREE from 'three';
-import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1626';   // 「游戏内」模式模块（默认地图 / 模式钩子）
+import { modeDefaultMap, modeField, modeMeta } from './mode.js?v=1627';   // 「游戏内」模式模块（默认地图 / 模式钩子）
 import {
   STATE, planes, aaguns, nets, roster, mode, gamemode, iAmHost, myPeerId, myTeam, mySlot,
   me, myPlane, myAAGun, meAAGun, meIsAAGun, hostPeerId, hitSettled, pingProbe,
@@ -10,26 +10,26 @@ import {
   mapLobbyTimerId, sbRows, setSbRows, setKillCount, setLastDmgFrom, setHostPeerId, setRoster,
   setNetSize, setGamemode, setPickPhase, setPickRound, setMyPickSide, setMapLobbyTimerId,
   setMyTeam, setMySlot, netSize, myName, hostNameHint, crashPairs, killLedger, world,
-} from './state.js?v=1626';
-import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1626';
-import { cleanName } from './net.js?v=1626';
-import { scheduleBackToMenu } from './netclose.js?v=1626';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
-import { effects, audio, scene } from './core.js?v=1626';
-import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1626';
+  isRefHost } from './state.js?v=1627';
+import { BASE_DMG, HIT_TOLERANCE, PING_SAMPLES, BULLET_MUZZLE, ROCKET_AVG_SPEED, ROCKET_CARRIER_MAX, DM_KILL_TARGET_MIN as DM_KT_MIN, DM_KILL_TARGET_MAX as DM_KT_MAX, MATCH_END_HOLD_MS } from './config.js?v=1627';
+import { cleanName } from './net.js?v=1627';
+import { scheduleBackToMenu } from './netclose.js?v=1627';   // 加入方名字清洗（hello 自带名字，防止只靠 SDP 名字时丢失）
+import { effects, audio, scene } from './core.js?v=1627';
+import { $, banner, subBanner, menuToast, showPart, matchPanel, matchTitle, matchSub, updateScore, addKillFeed } from './hud.js?v=1627';
 import {
   checkRoundEnd, syncScoreFromWorld, spawnBullet, spawnRocketFx, presentHit, tmpHitPos, hostSettleHit,
   applyPeerDamage, applyMatchEnd, markCrashPair, applyMeAAGunDamage, applyMeDamage,
   selfDestruct, selfDestructAAGun, peerDie, applyRespawnLocal, teamOf, broadcastCrashHit, clearMatchEndHold, clearDmDrawTimer,
   clearRoundAdvance, flushMatchEndHold,
-} from './combat.js?v=1626';
-import { hideAllPanels, showMenuBox, startMapLobby, showMpSub, showMpPreparing } from './lobby.js?v=1626';
-import { ledgerOf } from './combat.js?v=1626';
-import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1626';
-import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1626';
-import { clearKillcam } from './killcam.js?v=1626';
-import { renderScoreboard } from './scores.js?v=1626';
-import { rebuildWorld } from './scene3d.js?v=1626';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1626';
+} from './combat.js?v=1627';
+import { hideAllPanels, showMenuBox, startMapLobby, showMpSub, showMpPreparing } from './lobby.js?v=1627';
+import { ledgerOf } from './combat.js?v=1627';
+import { sideLabelOf, upsertRoster, setupPickUI, returnToLobby, resetPickCounts } from './pick.js?v=1627';
+import { onVoiceMsg, voiceDropPeer } from './voice.js?v=1627';
+import { clearKillcam } from './killcam.js?v=1627';
+import { renderScoreboard } from './scores.js?v=1627';
+import { rebuildWorld } from './scene3d.js?v=1627';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1627';
 // ---- 本模块私有状态（原 main.js 顶部声明） ----
 let stateSeq = 0, eventSeq = 0;   // 广播消息序号（接收方去重）
 let lastREndShown = -1;           // 非房主：已提示过回合结果的局号（防 rEnd 重放导致重复横幅）
@@ -85,10 +85,10 @@ function armGoWatchdog(ms, text) {
 function clearGoWatchdog() { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
 
 // main.js（循环依赖：仅运行时函数调用 / 只读共享）
-import { deathPos, setFiring, setPingMs } from './loop.js?v=1626';
-import { nextRound, applyRematch, hasOpponent } from './match.js?v=1626';
-import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState, resetPeerPingGate } from './sdp.js?v=1626';
-import { backToMenu } from './reset.js?v=1626';   // 软重置（回菜单不刷新）
+import { deathPos, setFiring, setPingMs } from './loop.js?v=1627';
+import { nextRound, applyRematch, hasOpponent } from './match.js?v=1627';
+import { beginMatch, updateHostStatus, hostPingCheck, isKickedPeer, resetSdpState, resetPeerPingGate } from './sdp.js?v=1627';
+import { backToMenu } from './reset.js?v=1627';   // 软重置（回菜单不刷新）
 
 /* ================= 联机事件路由 ================= */
 /* 远程火箭 / 炸弹重建（房主转发与客户端接收共用）：
@@ -490,6 +490,8 @@ export function onPeerEvent(peerId, d) {
       // 被房主移出房间（v3.0 延迟门槛；v3.43 增加满员/身份冲突两种）
       if (iAmHost) break;
       let why, tail = '，请检查网络后重新加入';
+      if (d.msg && typeof d.msg === 'string') { why = d.msg.slice(0, 60); tail = ''; }
+      else if (d.reason === 'roomclose') { why = '服务器托管房间已结束'; tail = '，可重新匹配'; }
       if (d.reason === 'ping') why = '网络延迟过高（' + (d.ms | 0) + ' ms），已被移出房间';
       else if (d.reason === 'noresp') why = '连接无响应（延迟探测超时），已被移出房间';
       else if (d.reason === 'full') { why = '房间已满，无法加入'; tail = '，请稍后再试'; }
@@ -834,7 +836,7 @@ export function onPeerEvent(peerId, d) {
         /* v3.61：同一 peerId 重新加入时清掉上一轮的延迟门槛标记（旧 pingPass 会让他跳过采样；
            旧 kickedPeers 会让他的掉线被当成「主动踢出」不缩编、不提示）。 */
         resetPeerPingGate(realId);
-        netSendEventTo(realId, { t: 'team', team, slot, hostTeam: myTeam, hostSlot: mySlot, myId: myPeerId, gamemode, hn: myName || '', mt: STATE.matchType, kt: STATE.killTarget });
+        netSendEventTo(realId, { t: 'team', team, slot, hostTeam: isRefHost ? -1 : myTeam, hostSlot: mySlot, myId: myPeerId, gamemode, hn: myName || '', mt: STATE.matchType, kt: STATE.killTarget, ref: isRefHost ? 1 : 0 });
         broadcastRoster();
         updateHostStatus();
         hostPingCheck(realId);   // v3.0 延迟门槛：连接建立后立刻采样 RTT，超限直接移出房间
@@ -874,8 +876,10 @@ export function onPeerEvent(peerId, d) {
       // 房主名字（v3.14.3）：team 报文里的 hn 最可靠；其次信令信标带回的 hostNameHint；
       // 最后退回连接层从邀请码里解出的 remoteName —— 三条都没有才是空名。
       const hostNm = (d.hn && String(d.hn)) || hostNameHint || (nets[myPeerId] && nets[myPeerId].remoteName) || '';
-      if (!host) { roster.push({ peerId: hostId, team: d.hostTeam, slot: d.hostSlot || 0, name: hostNm }); }
-      else { host.team = d.hostTeam; host.slot = d.hostSlot || 0; if (!host.name) host.name = hostNm; }
+      if (!d.ref) {
+        if (!host) { roster.push({ peerId: hostId, team: d.hostTeam, slot: d.hostSlot || 0, name: hostNm }); }
+        else { host.team = d.hostTeam; host.slot = d.hostSlot || 0; if (!host.name) host.name = hostNm; }
+      }
       // 迁移直连 nets key：从自己的 myPeerId 改为房主真实 ID（定向消息才能路由）
       if (nets[myPeerId] && hostId && hostId !== myPeerId) {
         nets[hostId] = nets[myPeerId];
@@ -1107,7 +1111,7 @@ export function onPeerClose(peerId) {
     // 同步重算 netSize 并重发 roster（否则选阵营容量/ready 阈值仍按掉线前人数算，会卡死）
     // ★ v3.11.1：主动踢出（延迟不达标）不算掉线 —— 不缩编，房主仍按原定规模等替补；
     //   否则 3v3 少一个人会被压成 2v2 并立刻开局（玩家视角就是「我明明开的 3v3」）
-    if (!isKickedPeer(peerId)) setNetSize(Math.max(2, roster.length));
+    if (!isKickedPeer(peerId) && !isRefHost) setNetSize(Math.max(2, roster.length));
     if (!STATE.started) updateHostStatus();   // 凑人阶段刷新"已连接 x/y"提示
     broadcastRoster();
     netBroadcast({ t: 'peerGone', id: peerId });
@@ -1124,7 +1128,7 @@ export function onPeerClose(peerId) {
     if (pickPhase) {
       // 主动踢出（延迟不达标）不推翻流程：他还没进选人表，移除即可
       if (isKickedPeer(peerId)) { menuToast('一名玩家延迟不达标，已被移出房间', '#ff7a6b', 4); return; }
-      if (roster.length <= 1) {   // 只剩房主一人，无从开局
+      if (isRefHost ? roster.length === 0 : roster.length <= 1) {   // 只剩房主一人（或裁判房主下玩家全走光）
         menuToast('所有玩家已离开，返回主菜单', '#ff7a6b', 3);
         scheduleBackToMenu(2000, () => backToMenu());
         return;
@@ -1133,7 +1137,7 @@ export function onPeerClose(peerId) {
     } else if (pickDealPending && !STATE.started) {
       // 名单已发、开战倒计时（1.2s）内掉线：不推翻已定名单，只提示人数不足
       banner('有人掉线，本局人数不足，仍照常开始', '#ffd76b', 3);
-    } else if (!STATE.started && roster.length <= 1 && !isKickedPeer(peerId)) {
+    } else if (!STATE.started && (isRefHost ? roster.length === 0 : roster.length <= 1) && !isKickedPeer(peerId)) {
       // 凑人/选图大厅阶段人全走光：不拦住的话房主一点地图就开出 1v0 空局（实测踩过）
       // ★ 主动踢出例外：房主踢掉唯一的测试玩家后应留在「继续邀请」界面，而不是被踢回主菜单
       menuToast('所有玩家已离开，返回主菜单', '#ff7a6b', 3);
@@ -1153,7 +1157,7 @@ export function onPeerClose(peerId) {
 // 返回 true 表示已结束（调用方应停止后续处理）
 export function endMatchIfFoesGone() {
   if (!STATE.started || STATE.matchEnded) return false;
-  if (mode === 'practice') return false;
+  if (mode === 'practice' || isRefHost) return false;
   const foeTeam = myTeam === 0 ? 1 : 0;
   /* v3.61：统一按**名单**判「对手是否全掉线」（旧版歼灭用 teamAliveCount 存活数）。
      旧判据的后果：3v3/5v5 里一名对手掉线的瞬间，若其余对手刚好在本回合阵亡（roundOver 定格/回合衔接期），
@@ -1304,8 +1308,10 @@ export function pushWorldSync() {
   flushBlt();   // 本帧的子弹转发与快照同拍发出（host 唯一出口）
   if (mode === 'practice' || Object.keys(nets).length === 0) return;
   const lst = [];
-  if (meIsAAGun) lst.push({ id: myPeerId, p: packPos(myAAGun.group.position), hp: Math.max(0, Math.round(meAAGun.hp)), al: meAAGun.alive, ty: r3(meAAGun.turretYaw), tp: r3(meAAGun.turretPitch), by: r3(meAAGun.bodyYaw) });
-  else lst.push({ id: myPeerId, p: packPos(myPlane.group.position), q: packQuat(myPlane.group.quaternion), hp: Math.max(0, Math.round(me.hp)), al: me.alive });
+  if (!isRefHost) {
+    if (meIsAAGun) lst.push({ id: myPeerId, p: packPos(myAAGun.group.position), hp: Math.max(0, Math.round(meAAGun.hp)), al: meAAGun.alive, ty: r3(meAAGun.turretYaw), tp: r3(meAAGun.turretPitch), by: r3(meAAGun.bodyYaw) });
+    else lst.push({ id: myPeerId, p: packPos(myPlane.group.position), q: packQuat(myPlane.group.quaternion), hp: Math.max(0, Math.round(me.hp)), al: me.alive });
+  }
   for (const id in planes) {
     const pl = planes[id];
     const o = { id, p: packPos(pl.tPos), q: packQuat(pl.tQuat), hp: Math.max(0, Math.round(pl.hp)), al: pl.alive };

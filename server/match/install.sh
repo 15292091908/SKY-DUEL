@@ -23,6 +23,7 @@ DEFAULT_SOURCE="https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/serv
 MIRROR_SOURCE="https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match"
 SOURCE_BASE="${MM_SOURCE_BASE:-$DEFAULT_SOURCE}"
 APP_DIR="/opt/skyduel-match"
+SERVER_MODE="match"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -31,8 +32,9 @@ while [[ $# -gt 0 ]]; do
     --domain|-d) DOMAIN="${2:-}"; shift 2 ;;
     --https-port) HTTPS_PORT="${2:-}"; shift 2 ;;
     --source|-s) SOURCE_BASE="${2:-}"; shift 2 ;;
+    --mode|-m) SERVER_MODE="${2:-match}"; shift 2 ;;
     --help|-h)
-      echo "用法: sudo bash install.sh [--port 8788] [--admin-port 8789] [--domain 域名] [--https-port 443]"
+      echo "用法: sudo bash install.sh [--mode match|host] [--port 8788] [--admin-port 8789] [--domain 域名] [--https-port 443]"
       echo "  默认无需域名。安装后可在 http://服务器IP:8789/admin 后台绑定域名，或执行 sudo skyduel-match domain <域名>"
       exit 0 ;;
     *) echo "未知参数: $1（用 --help 查看用法）" >&2; exit 1 ;;
@@ -60,7 +62,7 @@ echo " 苍穹对决 · 匹配服务器一键安装（免域名）"
 echo "============================================================"
 echo "[1/5] 安装基础依赖与 Node.js..."
 apt-get update -y
-apt-get install -y curl ca-certificates coreutils sed grep
+apt-get install -y curl ca-certificates coreutils sed grep tar
 
 NODE_BIN="$(command -v node || true)"
 need_node=1
@@ -194,7 +196,7 @@ fetch_file() {
   local rel="$1" out="$2" base
   for base in "$SOURCE_BASE" "$MIRROR_SOURCE"; do
     [[ -z "$base" ]] && continue
-    if curl -fSL --connect-timeout 15 --max-time 60 -o "$out" "$base/$rel?t=$(date +%s)"; then
+    if curl -fSL --connect-timeout 15 --max-time 180 -o "$out" "$base/$rel?t=$(date +%s)"; then
       EFFECTIVE_SOURCE="$base"
       return 0
     fi
@@ -232,6 +234,10 @@ for fname in $(awk '{print $2}' "$TMPD/sha256.txt"); do
   esac
 done
 ln -sf "$APP_DIR/cli.js" /usr/local/bin/skyduel-match
+if [ -f "$APP_DIR/game-bundle.tar.gz" ]; then
+  mkdir -p "$APP_DIR/game"
+  tar -xzf "$APP_DIR/game-bundle.tar.gz" -C "$APP_DIR/game" || true
+fi
 "$NODE_BIN" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$TMPD/manifest.json" > "$APP_DIR/version.txt"
 
 # 首次安装写入初始端口到 config.json（若已有配置文件则保留原密码与其它设置）
@@ -240,9 +246,12 @@ MM_CONFIG=/etc/skyduel-match/config.json "$NODE_BIN" -e '
   const fs = require("fs");
   const existed = fs.existsSync(process.env.MM_CONFIG);
   const cfg = C.ensureConfigOnDisk();
-  const next = C.normalizeConfig(Object.assign({}, cfg, existed ? {} : { port: Number(process.argv[2]), adminPort: Number(process.argv[3]) }), cfg);
+  const extra = {};
+  if (!existed) { extra.port = Number(process.argv[2]); extra.adminPort = Number(process.argv[3]); }
+  if (process.argv[4] === "host" || process.argv[4] === "match") extra.serverMode = process.argv[4];
+  const next = C.normalizeConfig(Object.assign({}, cfg, extra), cfg);
   C.writeConfigToDisk(next);
-' "$APP_DIR" "$PORT" "$ADMIN_PORT"
+' "$APP_DIR" "$PORT" "$ADMIN_PORT" "$SERVER_MODE"
 # 从现有配置同步最终端口，确保回显与实际监听一致
 PORT="$("$NODE_BIN" -e 'console.log(JSON.parse(require("fs").readFileSync("/etc/skyduel-match/config.json","utf8")).port||process.argv[1])' "$PORT")"
 ADMIN_PORT="$("$NODE_BIN" -e 'console.log(JSON.parse(require("fs").readFileSync("/etc/skyduel-match/config.json","utf8")).adminPort||process.argv[1])' "$ADMIN_PORT")"
@@ -268,6 +277,7 @@ Environment=MM_CONFIG=/etc/skyduel-match/config.json
 ExecStart=$NODE_BIN $APP_DIR/match-server.js
 Restart=always
 RestartSec=3
+TimeoutStopSec=12
 LimitNOFILE=65536
 
 [Install]
@@ -310,6 +320,11 @@ for _ in 1 2 3 4 5 6; do
   sleep 1
 done
 
+if [ "$SERVER_MODE" = "host" ] || [ "$(cat /etc/skyduel-match/config.json | "$NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).serverMode||"match")}catch(e){console.log("match")}})')" = "host" ]; then
+  echo "[附加] 安装托管模式所需 Chrome 环境..."
+  bash "$APP_DIR/host-setup.sh" || echo "提示：托管环境自动安装未完成，可稍后执行 sudo skyduel-match host-setup"
+fi
+
 # ufw 放行后台端口与服务端口（若 ufw 启用）
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
   ufw allow "$ADMIN_PORT/tcp" >/dev/null 2>&1 || true
@@ -332,6 +347,8 @@ if [ "$svcOk" -eq 1 ] && [ "$admOk" -eq 1 ]; then
   echo " 切换端口："
   echo "   sudo skyduel-match set port <新服务端口>"
   echo "   sudo skyduel-match set admin-port <新后台端口>"
+  echo " 双模式切换：sudo skyduel-match set server-mode host（托管一体·服务器当房主）/ match（纯匹配）"
+  echo " 其它功能：黑白名单 acl、DDNS ddns、多服集群 cluster（sudo skyduel-match help 查看全部）"
   echo " 其它命令：sudo skyduel-match status / config / update / help"
   echo " 注意：云安全组请放行 $ADMIN_PORT、80（申请证书用）及域名 HTTPS 端口。"
 else

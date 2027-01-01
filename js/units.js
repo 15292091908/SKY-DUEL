@@ -2,16 +2,16 @@
 // 出生点计算、实体工厂、按 roster 批量构建、整场清理。纯工厂逻辑，不反向依赖 main.js。
 import * as THREE from 'three';
 import {
-  STATE, planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world,
+  STATE, planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world, isRefHost,
   me, meAAGun, meIsAAGun,
   setMyPlane, setMe, setMyAAGun, setMeAAGun, setBot, setMyTeam, setMySlot, setMeIsAAGun,
-} from './state.js?v=1626';
-import { AAGUN_HP, SPAWN_Z } from './config.js?v=1626';
-import { modeField } from './mode.js?v=1626';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
-import { scene } from './core.js?v=1626';
-import { buildPlane, makeFighter } from './plane.js?v=1626';
-import { buildAAGun, makeAAGun } from './aagun.js?v=1626';
-import { clearWrecks, wreckNear } from './wreck.js?v=1626';   // v3.57：统一残骸（清理 / 重生避让）
+} from './state.js?v=1627';
+import { AAGUN_HP, SPAWN_Z } from './config.js?v=1627';
+import { modeField } from './mode.js?v=1627';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
+import { scene } from './core.js?v=1627';
+import { buildPlane, makeFighter } from './plane.js?v=1627';
+import { buildAAGun, makeAAGun } from './aagun.js?v=1627';
+import { clearWrecks, wreckNear } from './wreck.js?v=1627';   // v3.57：统一残骸（清理 / 重生避让）
 
 export function spawnPos(team, slot, teamSize) {
   const x = (slot - (teamSize - 1) / 2) * 140;
@@ -287,7 +287,15 @@ export function buildAllUnits() {
     setMe(_makeAir(myPlane));
   }
 
-  // 其他玩家单位
+  if (isRefHost) {
+    // 纯裁判房主：本地假人模型移出场景且保持死亡状态（不占队伍存活数、不被 AI 瞄准、不被同步广播）
+    if (myPlane) { try { scene.remove(myPlane.group); } catch (e) {} }
+    if (myAAGun) { try { scene.remove(myAAGun.group); } catch (e) {} }
+    if (me) { me.alive = false; me.hp = 0; }
+    if (meAAGun) { meAAGun.alive = false; meAAGun.hp = 0; }
+  }
+
+  // 其他玩家单位（裁判房主时 roster 内全部是真实远端玩家，全部建入 planes/aaguns）
   for (const p of roster) {
     if (p.peerId === myPeerId) continue;
     if (p.team < 0) continue;   // 尚未分配阵营的占位，跳过

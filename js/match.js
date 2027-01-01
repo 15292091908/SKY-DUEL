@@ -2,31 +2,31 @@
 // resetState（开局重置）/ startPractice（练习 1v1 构建）/ nextRound（回合复位与武器重置）/
 // applyRematch（重赛）/ hasOpponent（能否重赛判定）。
 import * as THREE from 'three';
-import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1626';
+import { modeDef, modeDefaultMap, modeField } from './mode.js?v=1627';
 import {
   STATE, planes, aaguns, world, mode, gamemode, practiceSize, netSize, iAmHost, myPeerId, myTeam, mySlot,
   roster, me, myPlane, myAAGun, meAAGun, meIsAAGun, hitSettled,
   setMode, setPracticeSize, setGamemode, setMySlot, setMyTeam, setMeIsAAGun, setMyAAGun, setMeAAGun,
-  setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows, botNames, setAiDifficulty,
+  setMyPlane, setMe, setAimYaw, setAimPitch, setKillCount, setSbRows, botNames, setAiDifficulty, isRefHost,
   setAagunWeapon, setRocketAmmo, setPlaneWeapon, setHeAmmo, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
-} from './state.js?v=1626';
-import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1626';
-import { scene, canvas } from './core.js?v=1626';
-import { buildPlane, makeFighter } from './plane.js?v=1626';
-import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1626';
-import { Bot, AAGunBot } from './ai.js?v=1626';
-import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1626';
-import { resetBotSeq } from './practice-units.js?v=1626';
-import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1626';
-import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1626';
-import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1626';
-import { clearRespawnTimers, clearMatchEndHold, clearDmDrawTimer, clearRoundAdvance } from './combat.js?v=1626';   // 回大厅/重赛时清掉待执行的重生/终局定格/平局观察窗/回合推进定时器
-import { clearWrecks } from './wreck.js?v=1626';   // v3.57：统一残骸系统（回合/整场重置时清空）
-import { clearKillcam } from './killcam.js?v=1626';
-import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1626';
-import { netBroadcast, resetRoundBannerState } from './netev.js?v=1626';
-import { beginMatch } from './sdp.js?v=1626';
-import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1626';
+} from './state.js?v=1627';
+import { AAGUN_HP, HE_AMMO, ROCKETS_PER_AAGUN } from './config.js?v=1627';
+import { scene, canvas } from './core.js?v=1627';
+import { buildPlane, makeFighter } from './plane.js?v=1627';
+import { buildAAGun, makeAAGun, applyAAGun } from './aagun.js?v=1627';
+import { Bot, AAGunBot } from './ai.js?v=1627';
+import { applyBotDifficulty, applyAllyBias } from './aidiff.js?v=1627';
+import { resetBotSeq } from './practice-units.js?v=1627';
+import { rebuildWorld, clearMenuProps } from './scene3d.js?v=1627';
+import { spawnPos, aagunSpawnPos, clearUnits } from './units.js?v=1627';
+import { rockets, bullets, updateWeaponHud, resetKillLedger, resetPartState, resetMuzzleSide } from './combat.js?v=1627';
+import { clearRespawnTimers, clearMatchEndHold, clearDmDrawTimer, clearRoundAdvance } from './combat.js?v=1627';   // 回大厅/重赛时清掉待执行的重生/终局定格/平局观察窗/回合推进定时器
+import { clearWrecks } from './wreck.js?v=1627';   // v3.57：统一残骸系统（回合/整场重置时清空）
+import { clearKillcam } from './killcam.js?v=1627';
+import { $, banner, clearKillFeed, roundLabelEl, matchPanel, updateScore } from './hud.js?v=1627';
+import { netBroadcast, resetRoundBannerState } from './netev.js?v=1627';
+import { beginMatch } from './sdp.js?v=1627';
+import { DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1627';
 
 export function resetState() {
   STATE.started = false;
@@ -143,8 +143,11 @@ export function nextRound(targetRn) {
   const _rr = modeDef() && modeDef().roundReset;
   if (typeof _rr === 'function') _rr();
 
-  // 玩家实体重置
-  if (meIsAAGun) {
+  // 玩家实体重置（纯裁判房主不生成参战本地载具：me 保持 alive=false 供引擎内部引用但不参与任何逻辑）
+  if (isRefHost) {
+    if (me) { me.alive = false; me.hp = 0; }
+    if (meAAGun) { meAAGun.alive = false; meAAGun.hp = 0; }
+  } else if (meIsAAGun) {
     const _ghp = modeField('groundHp', AAGUN_HP);
     const _grp = modeField('groundPitchRest', 0.35);
     meAAGun.hp = _ghp; meAAGun.alive = true;
@@ -236,6 +239,7 @@ export function nextRound(targetRn) {
 /* matchOver/applyMatchEnd 已移至 js/combat.js（v3.4）
    → 注意 matchOver 由 settleRound 调用、applyMatchEnd 由 matchEnd 消息处理调用 */
 export function lockPointer() {
+  if (isRefHost) return;   // 服务器裁判房主无鼠标无需指针锁
   // v3.14.2：锁失败**不能静默**。Chrome/Edge 111+ 的 requestPointerLock() 返回 Promise，
   // 在"没有用户手势 / 窗口不在前台 / iframe 未授权 pointer-lock"时是异步 reject ——
   // try/catch 抓不到，只挂 .catch(() => {}) 又会让玩家"鼠标转不动但没有提示"。
@@ -267,6 +271,7 @@ export function applyRematch() {
 // 是否有对方队伍玩家（决定能否重赛；队友不算对手）
 export function hasOpponent() {
   if (mode === 'practice') return true;
+  if (isRefHost) return roster.filter((p) => p && p.team >= 0).length >= 2;
   for (const p of roster) if (p.peerId !== myPeerId && p.team !== myTeam) return true;
   return false;
 }

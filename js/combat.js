@@ -1,7 +1,8 @@
 // js/combat.js — 战斗核心（v3.4 从 main.js 抽出）：子弹/火箭、命中判定、伤害与死亡、
 // 回合与比赛结算、房主权威校验与击杀台账。所有跨模块依赖通过 import 显式声明。
 import * as THREE from 'three';
-import { modeField, modeDef } from './mode.js?v=1626';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { modeField, modeDef } from './mode.js?v=1627';   // 「游戏内」模式模块（武器/参数由模式描述符决定）
+import { isRefHost } from './state.js?v=1627';
 import {
   planes, aaguns, STATE, hitSettled, me, myPlane, myAAGun, meAAGun, meIsAAGun, mode, gamemode,
   myTeam, mySlot, myPeerId, roster, iAmHost, hostPeerId, killLedger, lastDmgFrom, killCount, nets, netSize, practiceSize,
@@ -9,8 +10,8 @@ import {
   aagunWeapon, setAagunWeapon, planeWeapon, setPlaneWeapon, heAmmo, rocketAmmo, setHeAmmo, setRocketAmmo,
   magAmmo, magReload, magLoaded, setMagAmmo, setMagReload, setMagLoaded, clearMagSwap,
   setAimYaw, setAimPitch, setZoom,
-} from './state.js?v=1626';
-import { playerMagSelect, magReset } from './magazine.js?v=1626';
+} from './state.js?v=1627';
+import { playerMagSelect, magReset } from './magazine.js?v=1627';
 import {
   AAGUN_HP, AAGUN_DMG, BASE_DMG, HE_AMMO, HE_DMG_MULT, HE_SPLASH_MULT, HIT_TOLERANCE, KILL_FEED_TTL,
   ROCKET_BLAST_R, ROCKET_FUEL_T, ROCKET_DMG, ROCKET_GRAVITY, ROCKET_LIFE,
@@ -18,19 +19,19 @@ import {
   ROCKET_V_MAX, ROCKET_IGNITE_T, ROCKET_BOOST_ACCEL, ROCKET_CARRIER_MAX,
   ROCKETS_PER_AAGUN, DM_RESPAWN_MS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX,
   BULLET_INHERIT_MAX, BULLET_DMG_MIN, BULLET_DMG_MAX, MATCH_END_HOLD_MS, DM_DRAW_WINDOW_MS,
-} from './config.js?v=1626';
-import { effects, audio, scene } from './core.js?v=1626';
-import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1626';
-import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1626';
-import { forwardOf } from './plane.js?v=1626';
-import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1626';
-import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1626';
-import { showKillcam, clearKillcam } from './killcam.js?v=1626';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1626';
-import { nextRound } from './match.js?v=1626';
-import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1626';
+} from './config.js?v=1627';
+import { effects, audio, scene } from './core.js?v=1627';
+import { $, banner, subBanner, dmgFlashEl, showPart, showHitmark, showFriendlyFire, addKillFeed, clearKillFeed, nameOfPlayer, matchPanel, matchTitle, matchSub, updateScore } from './hud.js?v=1627';
+import { buildScoreRows, buildPracticeScoreRows, renderScoreboard } from './scores.js?v=1627';
+import { forwardOf } from './plane.js?v=1627';
+import { forwardOfTurret, forwardOfBody, updateWeakAAGun, applyAAGun } from './aagun.js?v=1627';
+import { safeSpawnPos, safeAAGunSpawn } from './units.js?v=1627';
+import { showKillcam, clearKillcam } from './killcam.js?v=1627';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1627';
+import { nextRound } from './match.js?v=1627';
+import { onAircraftDeath, onGroundDeath, aircraftVelocity, isWaterEntryAt } from './wreck.js?v=1627';
 // 坠机点 / 开火状态（loop.js 持有）
-import { deathPos, setFiring } from './loop.js?v=1626';
+import { deathPos, setFiring } from './loop.js?v=1627';
 
 /* ================= 子弹 ================= */
 export const bulletGeo = new THREE.CylinderGeometry(0.07, 0.07, 4.5, 5);
@@ -891,8 +892,10 @@ export function rayHitWorld(p0, p1) {
 
 export function teamAliveCount(team) {
   let n = 0;
-  if (meIsAAGun) { if (meAAGun && meAAGun.alive && myTeam === team) n++; }
-  else { if (me && me.alive && myTeam === team) n++; }
+  if (!isRefHost) {
+    if (meIsAAGun) { if (meAAGun && meAAGun.alive && myTeam === team) n++; }
+    else { if (me && me.alive && myTeam === team) n++; }
+  }
   for (const id in planes) if (planes[id].team === team && planes[id].alive) n++;
   for (const id in aaguns) if (aaguns[id].team === team && aaguns[id].alive) n++;
   return n;
@@ -934,7 +937,8 @@ export function settleRound(winner) {
   STATE.roundOver = true; setFiring(false); STATE.teamElimTimer = 0;
   clearRoundAdvance();
   let winTeam = -1;
-  if (winner === 'me') winTeam = myTeam;
+  if (winner === 0 || winner === 1) winTeam = winner;
+  else if (winner === 'me') winTeam = myTeam;
   else if (winner === 'foe') winTeam = 1 - myTeam;
   if (winTeam === 0) STATE.s0++;
   else if (winTeam === 1) STATE.s1++;

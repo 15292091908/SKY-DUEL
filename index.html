@@ -46,7 +46,8 @@
         { "@type": "ListItem", "position": 5, "name": "弱网生存手册：丢包、抖动与那道 150ms 门槛", "url": "https://game.4365754.xyz/articles/netcode/" },
         { "@type": "ListItem", "position": 6, "name": "匹配服务器只做“红娘”：为什么配对成功后立刻断开", "url": "https://game.4365754.xyz/articles/matchmaker/" },
         { "@type": "ListItem", "position": 7, "name": "玩家自己开一台匹配服：一键部署、后台网页与命令行实战", "url": "https://game.4365754.xyz/articles/self-host-match/" },
-        { "@type": "ListItem", "position": 8, "name": "为什么对局用 P2P、匹配用 WebSocket？", "url": "https://game.4365754.xyz/articles/ws-vs-p2p/" } ] }
+        { "@type": "ListItem", "position": 8, "name": "为什么对局用 P2P、匹配用 WebSocket？", "url": "https://game.4365754.xyz/articles/ws-vs-p2p/" },
+        { "@type": "ListItem", "position": 9, "name": "服务器也能当房主：双模式、集群准入与跨服联机", "url": "https://game.4365754.xyz/articles/server-cluster/" } ] }
   ]
 }
 </script>
@@ -545,6 +546,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
 .sv-table{width:100%;border-collapse:collapse;font-size:12.5px;background:rgba(255,255,255,.55);margin:8px 0 10px}
 .sv-table th,.sv-table td{text-align:left;padding:8px 9px;border-bottom:1px solid rgba(11,27,63,.1);line-height:1.55;vertical-align:top}
 .sv-table th{font-family:var(--block);font-size:11.5px;color:var(--navy);white-space:nowrap}
+.sv-table td:first-child{white-space:nowrap;font-weight:600;min-width:72px}
 .sv-table td code{font-family:var(--mono);font-size:11px;color:var(--navy);word-break:break-word}
 .sv-foot{font-size:12px;color:#64748b;margin:10px 0 0}
 .sv-links{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
@@ -1542,10 +1544,10 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
     <div class="sec-head">
       <div class="sec-idx rv rv-left" style="--i:0">08</div>
       <div>
-        <h2 class="rv rv-up" style="--i:1">自建匹配服务器</h2>
-        <div class="sec-en rv rv-up" style="--i:2">Match Server · Self-Host &amp; Auto Update</div>
+        <h2 class="rv rv-up" style="--i:1">自建服务器</h2>
+        <div class="sec-en rv rv-up" style="--i:2">Dual-Mode Server · Cluster &amp; Self-Host</div>
       </div>
-      <p class="rv rv-right" style="--i:2">只撮合、不进对局 · 玩家自部署</p>
+      <p class="rv rv-right" style="--i:2">纯匹配 / 托管一体 · 集群协同 · 限流与名单治理</p>
     </div>
 
     <div class="sv-grid">
@@ -1553,41 +1555,57 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <div class="sv-tag">Ubuntu / Debian · One-Line Install</div>
         <h3>一键部署（免域名）</h3>
         <div class="sv-pre-wrap">
-          <div class="sv-pre-bar"><span>GitHub 官方源</span><button type="button" class="sv-copy" data-copy="svCmdMain">复制</button></div>
+          <div class="sv-pre-bar"><span>GitHub 官方源（默认纯匹配模式）</span><button type="button" class="sv-copy" data-copy="svCmdMain">复制</button></div>
           <pre class="sv-pre" id="svCmdMain">curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash</pre>
         </div>
         <div class="sv-pre-wrap">
-          <div class="sv-pre-bar"><span>jsDelivr 镜像源</span><button type="button" class="sv-copy" data-copy="svCmdMirror">复制</button></div>
+          <div class="sv-pre-bar"><span>直接装成托管一体服（自动装 Chrome 环境）</span><button type="button" class="sv-copy" data-copy="svCmdHost">复制</button></div>
+          <pre class="sv-pre" id="svCmdHost">curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --mode host</pre>
+        </div>
+        <div class="sv-pre-wrap">
+          <div class="sv-pre-bar"><span>jsDelivr 镜像源（拉 GitHub 慢时备用）</span><button type="button" class="sv-copy" data-copy="svCmdMirror">复制</button></div>
           <pre class="sv-pre" id="svCmdMirror">curl -fsSL https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match/install.sh | sudo bash -s -- --source https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match</pre>
         </div>
         <div class="sv-steps">
           <div class="sv-step"><b class="num">01</b><span>进后台 <code>http://服务器IP:8789/admin</code>（默认 admin / admin）</span></div>
           <div class="sv-step"><b class="num">02</b><span>绑定域名：<code>sudo skyduel-match domain 你的域名</code>（自动测试可用性）</span></div>
-          <div class="sv-step"><b class="num">03</b><span>玩家填 <code>域名</code> 或 <code>域名:端口</code>，云安全组放行 80 与 HTTPS 端口</span></div>
+          <div class="sv-step"><b class="num">03</b><span>玩家填 <code>域名</code> 或 <code>服务器IP:端口</code>；绑域名后云安全组放行 80 与 HTTPS 端口</span></div>
         </div>
         <div class="sv-links">
           <a href="/articles/self-host-match/">部署与排错教程 →</a>
-          <a href="/articles/matchmaker/">匹配服原理 →</a>
+          <a href="/articles/server-cluster/">双模式与集群原理 →</a>
         </div>
       </div>
 
       <div style="display:flex;flex-direction:column;gap:18px">
         <div class="sv-card rv rv-right">
-          <div class="sv-tag">Admin Web UI · CLI</div>
-          <h3>后台与命令行（等价热生效）</h3>
+          <div class="sv-tag">Dual Mode · Match vs Server-Host</div>
+          <h3>两种模式（后台 / CLI 随时热切换）</h3>
           <table class="sv-table">
-            <thead><tr><th>命令（前面加 sudo）</th><th>作用</th></tr></thead>
+            <thead><tr><th>对比项</th><th>纯匹配 match</th><th>托管一体 host</th></tr></thead>
             <tbody>
-              <tr><td><code>skyduel-match domain 域名</code></td><td>测试并绑定域名（可加 --https-port）</td></tr>
-              <tr><td><code>skyduel-match domain check 域名</code></td><td>只测试域名可用性</td></tr>
-              <tr><td><code>skyduel-match set port 9000</code></td><td>改服务端口（占用会提示）</td></tr>
-              <tr><td><code>skyduel-match set admin-port 9001</code></td><td>改后台端口</td></tr>
-              <tr><td><code>skyduel-match set update-time 04:00</code></td><td>改每日更新时间</td></tr>
-              <tr><td><code>skyduel-match set-password</code></td><td>改 / 找回后台密码</td></tr>
-              <tr><td><code>skyduel-match update</code></td><td>立即手动更新</td></tr>
+              <tr><td>谁当房主</td><td>随机指定玩家客户端</td><td>服务器自己当房主</td></tr>
+              <tr><td>对局连接</td><td>玩家 P2P 直连</td><td>WebSocket 连服务器</td></tr>
+              <tr><td>选图与分队</td><td>房主选图、房主填击杀目标</td><td>服务器自动选图分队</td></tr>
+              <tr><td>NAT 要求</td><td>需直连打洞（无 STUN/TURN）</td><td>无需打洞</td></tr>
             </tbody>
           </table>
-          <p class="sv-foot">默认每天 00:00 更新（前 5 分钟停新接入，失败自动回滚）</p>
+          <p class="sv-foot">客户端填同一链接会自动识别模式。切换：<code>sudo skyduel-match set server-mode host</code></p>
+        </div>
+
+        <div class="sv-card rv rv-right">
+          <div class="sv-tag">Four Governance Features</div>
+          <h3>四大治理能力</h3>
+          <table class="sv-table">
+            <thead><tr><th>功能</th><th>配置与命令（前面加 sudo）</th></tr></thead>
+            <tbody>
+              <tr><td><b>限流排队</b></td><td><code>set max-load 60</code> — 超过最大载荷按先来后到排队，空出配额自动放行</td></tr>
+              <tr><td><b>DDNS</b></td><td><code>ddns run</code> — 支持 Cloudflare / DNSPod / 阿里云 / Webhook 自动更新解析</td></tr>
+              <tr><td><b>黑白名单</b></td><td><code>acl add 1.2.3.0/24</code> / <code>acl add CN</code> / <code>acl add AS4134</code> — 按 IP、国家地区、ASN 筛选</td></tr>
+              <tr><td><b>多服集群</b></td><td><code>cluster join ws://节点A的IP:8788</code> — ≥3 台 Mesh 两两直连，就近连本地服跨服联机</td></tr>
+            </tbody>
+          </table>
+          <p class="sv-foot">集群准入：新节点必须与每个现有成员延迟、丢包检测都通过才入群；任一成员（如 B）不通过则整组拒绝入群。默认集群密钥在后台「多服务器协同」卡片一键复制。</p>
         </div>
       </div>
     </div>
@@ -1624,7 +1642,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
         <h2 class="rv rv-up" style="--i:1">联机是怎么做出来的</h2>
         <div class="sec-en rv rv-up" style="--i:2">Devlog · Netcode Under the Hood</div>
       </div>
-      <p class="rv rv-right" style="--i:2">八篇技术与运维长文：从 WebRTC 直连、房主权威与弱网生存，到玩家自建匹配服务器、一键部署与后台管理。</p>
+      <p class="rv rv-right" style="--i:2">九篇技术与运维长文：从 WebRTC 直连、房主权威与弱网生存，到玩家自建双模式服务器与跨服集群。</p>
     </div>
 
     <div class="arts">
@@ -1658,6 +1676,10 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
       </a>
       <a class="art rv rv-right" style="--i:7" href="/articles/ws-vs-p2p/">
         <span class="n">08</span><h3>对局用 P2P、匹配用 WebSocket <span>Protocols</span></h3>
+        <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
+      </a>
+      <a class="art rv rv-right" style="--i:8" href="/articles/server-cluster/">
+        <span class="n">09</span><h3>服务器当房主与跨服集群 <span>Dual-Mode</span></h3>
         <span class="ar"><svg viewBox="0 0 16 16"><use href="#i-arrow"/></svg></span>
       </a>
     </div>

@@ -5,7 +5,7 @@
 // 这样拆分无需大规模改写引用，显著降低回归风险。
 
 /* ---------- 容器（直接改属性/增删键，无需求 setter） ---------- */
-import { makePeerId } from './net.js?v=1626';
+import { makePeerId } from './net.js?v=1627';
 
 // 本机玩家 ID（全生命周期不变，故用 const 导出）
 export const myPeerId = makePeerId();
@@ -37,6 +37,7 @@ export let practiceSize = 2;   // 练习模式规模（2 / 6 / 10 = 1v1 / 3v3 / 
    只影响练习模式；联机房里的 AI 不存在，所以不需要广播/对齐。 */
 export let aiDifficulty = 'mid';
 export let netSize = 2;
+export let isRefHost = false;   // 纯裁判房主（仅服务器托管房主页 ?dedicated=1 置 true，普通玩家恒为 false）
 export let hostPeerId = null;
 export let roster = [];
 export let iAmHost = false;
@@ -137,3 +138,5 @@ export function setCrashCd(v) { crashCd = v; }
 export function setAimYaw(v) { aimYaw = v; }
 export function setAimPitch(v) { aimPitch = v; }
 export function setZoom(v) { zoom = v; }
+
+export function setIsRefHost(v) { isRefHost = !!v; }

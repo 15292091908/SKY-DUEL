@@ -809,6 +809,10 @@ window.addEventListener('unhandledrejection', function(e) {
                 <div class="sizeCard sel" data-mt="elim"><div class="sizeName">歼灭</div><div class="sizeDesc">五局三胜 · 阵亡后观战</div></div>
                 <div class="sizeCard" data-mt="dm"><div class="sizeName">死斗</div><div class="sizeDesc">阵亡 3 秒重生 · 先到目标击杀</div></div>
               </div>
+              <div id="mmHostKtRow" class="hidden" style="margin-top:10px;display:flex;align-items:center;gap:10px">
+                <span style="font-size:13px;color:#475569">击杀目标（1–100）</span>
+                <input id="mmHostKtNum" type="number" min="1" max="100" value="20" style="width:84px;padding:6px 9px;border-radius:8px;border:1.5px solid rgba(37,99,235,.2)">
+              </div>
             </div>
 
             <div id="mmRulesBox" class="hidden" style="margin-top:16px;padding:14px 16px;border-radius:14px;background:rgba(37,99,235,.06)">
@@ -905,6 +909,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1626"></script>
+<script type="module" src="../js/main.js?v=1627"></script>
 </body>
 </html>

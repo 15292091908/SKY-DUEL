@@ -4,16 +4,16 @@
 import {
   gamemode, setGamemode, mode, iAmHost, STATE, setLobbyPickedMap, setMapLobbyTimerId,
   meIsAAGun, myAAGun, meAAGun, aaguns,
-} from './state.js?v=1626';
-import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1626';
-import { modeField, loadMode, modeList } from './mode.js?v=1626';   // 模式读取器/装载器
-import { $, banner } from './hud.js?v=1626';
-import { audio } from './core.js?v=1626';
-import { clearMenuProps, showMenuScene } from './scene3d.js?v=1626';
-import { backToMenu } from './reset.js?v=1626';   // 软重置（返回菜单不刷新）
-import { startPractice } from './match.js?v=1626';
-import { startPickPhase } from './pick.js?v=1626';
-import { scheduleBackToMenu } from './netclose.js?v=1626';
+  isRefHost } from './state.js?v=1627';
+import { AAGUN_BODY_R, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1627';
+import { modeField, loadMode, modeList } from './mode.js?v=1627';   // 模式读取器/装载器
+import { $, banner } from './hud.js?v=1627';
+import { audio } from './core.js?v=1627';
+import { clearMenuProps, showMenuScene } from './scene3d.js?v=1627';
+import { backToMenu } from './reset.js?v=1627';   // 软重置（返回菜单不刷新）
+import { startPractice } from './match.js?v=1627';
+import { startPickPhase } from './pick.js?v=1627';
+import { scheduleBackToMenu } from './netclose.js?v=1627';
 
 /* ================= 选图大厅（主机选图广播） ================= */
 const MP_PANEL_IDS = ['practicePanel', 'hostPanel', 'joinPanel', 'mmPanel', 'mapLobbyPanel'];
@@ -66,6 +66,7 @@ export function showMpPreparing(titleText, statusText) {
   const lc = $('lobbyMapChoice'); if (lc) lc.style.display = 'none';
   const rr = $('lobbyRePickRow'); if (rr) rr.classList.add('hidden');
   const bk = $('btnBackFromMapLobby'); if (bk) bk.textContent = '断开并返回';
+  const pk = $('pickPanel'); if (pk) pk.classList.add('hidden');
 }
 // 地图卡片动态渲染：名字/介绍来自**当前模式包**的 maps.js（MODE.maps），
 // 新增/删除地图只改 js/modes/<模式>/maps/ + maps.js，大厅无需改一行代码。
@@ -128,6 +129,19 @@ export function startMapLobby() {
   // 对局规则提示（v3.15）：加入方在选图阶段就能看到本房是歼灭还是死斗
   const ruleTag = STATE.matchType === 'dm' ? ' · 死斗（先到 ' + (STATE.killTarget || DM_KILL_TARGET) + ' 杀）' : '';
   if (iAmHost) {
+    if (isRefHost) {
+      // 服务器纯裁判房主：自动随机选一张地图进入分配阵营（无需人工点选）
+      const maps = modeField('maps', []) || [];
+      const m = maps.length ? maps[Math.floor(Math.random() * maps.length)] : { id: STATE.mapType || 'base' };
+      $('mapLobbyTitle').textContent = modeField('lobbyTitle', '选择地图');
+      $('mapLobbyStatus').textContent = '服务器自动选图：' + (m.name || m.id);
+      $('lobbyMapChoice').style.display = 'none';
+      setLobbyPickedMap(m.id);
+      STATE.mapType = m.id;
+      startPickPhase();
+      try { if (window.__onRefPickStart) window.__onRefPickStart(); } catch (e) {}
+      return;
+    }
     $('mapLobbyTitle').textContent = modeField('lobbyTitle', '选择地图');
     $('mapLobbyStatus').textContent = ruleTag ? ruleTag.slice(3) : '';
     $('lobbyMapChoice').style.display = '';

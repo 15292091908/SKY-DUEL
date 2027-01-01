@@ -7,11 +7,11 @@
 //
 // 新增玩法：在 js/modes/ 下加一个文件夹（mode.json + index.js + net.js + maps.js + maps/ + lobby.css），
 // 开发服务器 / 打包脚本会自动把它写进清单 —— 不用改本文件、lobby.js 或任何 HTML。
-import { resetState } from './match.js?v=1626';
-import { readModes, loadMode } from './mode.js?v=1626';
-import { renderModeTabs, setMenuGm } from './lobby.js?v=1626';
-import { setGamemode } from './state.js?v=1626';
-import './mm.js?v=1626';          // 匹配模式（v3.65）：自建 WS 匹配服撮合，模块内自绑定第四个主按钮
+import { resetState } from './match.js?v=1627';
+import { readModes, loadMode } from './mode.js?v=1627';
+import { renderModeTabs, setMenuGm } from './lobby.js?v=1627';
+import { setGamemode } from './state.js?v=1627';
+import './mm.js?v=1627';          // 匹配模式（v3.65）：自建 WS 匹配服撮合，模块内自绑定第四个主按钮
 
 let modes = [];
 try {
@@ -27,10 +27,15 @@ try {
 }
 
 const first = modes[0];
+const IS_DEDICATED_PAGE = /[?&]dedicated=1/.test(location.search);
 setGamemode(first.id);
 await loadMode(first.id);          // 加载模式包（index.js / maps.js / net.js）
 resetState();                      // 默认地图来自刚加载的 mode.json
-// ★ 先完成首个模式的切换（展示件 + 菜单 3D + lobby.css），再渲染药丸：
-//   否则药丸先出现，玩家在启动切换还没完成时点别的玩法会产生竞态
-await setMenuGm(first.id);
-renderModeTabs();                  // 大厅药丸由清单渲染（HTML 里不再写死）
+if (IS_DEDICATED_PAGE) {
+  // 服务器托管房主页面：不预载默认玩法包/3D 展示，直接由 dedicated.js 按房间指定玩法加载一次
+  const dm = await import('./dedicated.js?v=1627');
+  dm.initDedicatedHost();
+} else {
+  await setMenuGm(first.id);
+  renderModeTabs();                // 大厅药丸由清单渲染（HTML 里不再写死）
+}

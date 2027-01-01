@@ -1,39 +1,74 @@
-// 苍穹对决 · 匹配服共享配置与密码工具（供 match-server.js 与 cli.js 共同引用，零 npm 依赖）
+// 苍穹对决 · 匹配/托管服务器共享配置与密码工具（供 match-server.js、cli.js 及子模块共同引用，零 npm 依赖）
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-// 默认配置文件路径：Linux 生产环境 /etc/skyduel-match/config.json（可用 MM_CONFIG 覆盖）
 const CONFIG_PATH = process.env.MM_CONFIG || (process.platform === 'win32' ? path.join(require('os').tmpdir(), 'skyduel-match-config.json') : '/etc/skyduel-match/config.json');
 
 const DEFAULT_CONFIG = {
-  port: 8788,                  // 匹配服务端口（/match WebSocket 与 /healthz）
+  port: 8788,                  // 服务端口（/match 撮合 WS、/play 托管游戏 WS、/cluster 集群 WS、/healthz）
   adminPort: 8789,             // 后台管理端口（/admin 网页与接口）
   domain: '',                  // 已绑定域名（空 = 未绑定，直接用 IP:端口 访问后台）
-  httpsPort: 443,              // 域名对外 HTTPS 端口（默认 443，可自定义如 8443）
+  httpsPort: 443,              // 域名对外 HTTPS 端口
   adminUser: 'admin',          // 后台管理员用户名（可改）
-  adminPassHash: '',           // scrypt$<salt>$<hash>，首次启动自动生成 admin 密码的哈希
+  adminPassHash: '',           // scrypt$<salt>$<hash>
   authEpoch: 1,                // 改密码时 +1，使所有已登录后台会话立即失效
-  serverNote: '',              // 服务器备注（展示给玩家，例如“某某的公益服”）
-  connectTimeoutSec: 35,       // 成组后 P2P 连接完成限时（秒）
-  rulesTimeoutSec: 35,         // 死斗房主确认击杀目标限时（秒）
+  serverNote: '',              // 服务器备注（展示给玩家）
+  connectTimeoutSec: 35,       // 成组后连接完成限时（秒）
+  rulesTimeoutSec: 35,         // 房主确认规则限时（秒）
   heartbeatTimeoutSec: 45,     // 无心跳响应判定掉线秒数
   maxConnsPerIp: 20,           // 单 IP 最大并发 WS 连接数
   msgRatePerSec: 40,           // 每连接每秒消息令牌桶速率
-  maintenanceEnabled: true,    // 每日维护窗口（提前 5 分钟停新接入）开关
-  updateTime: '00:00',         // 每日自动更新时间（HH:MM，服务器本地时区）；维护停新接入为其前 5 分钟
+  maintenanceEnabled: true,    // 每日维护窗口停新接入开关
+  updateTime: '00:00',         // 每日自动更新时间（HH:MM）
   autoUpdate: true,            // 每日自动更新开关
-  lastAutoDate: '',            // 上次自动更新触发的本地日期 YYYY-MM-DD（内部字段，防止同一天重复触发）
+  lastAutoDate: '',            // 上次自动更新触发的本地日期（内部字段）
+
+  // —— 双模式 ——
+  serverMode: 'match',         // 'match' 纯匹配服（只撮合） | 'host' 全托管一体服（服务器担任房主）
+  maxHostRooms: 4,             // 托管模式最大同时开房数（每个房间独立无头浏览器页面，耗内存）
+
+  // —— 限流（超过服务器最大载荷排队） ——
+  maxLoad: 60,                 // 最大同时承载玩家负载配额（排队中+已成组+对局中的玩家占用；超出进入 FIFO 限流队列）
+
+  // —— 黑白名单（IP / 地区 / ASN） ——
+  aclMode: 'off',              // off | blacklist | whitelist
+  aclFailOpen: true,           // GeoIP 查询失败时是否放行（true 放行保证可用性 / false 严格拒绝）
+  geoipUrl: 'https://ipwho.is/{ip}', // GeoIP 接口模板（支持 {ip}，返回 country_code / connection.asn 等 JSON）
+  aclRules: [],                // [{ id, action:'block'|'allow', type:'ip'|'country'|'asn', value, note, enabled, createdAt }]
+
+  // —— DDNS ——
+  ddnsEnabled: false,          // DDNS 定时检测自动更新开关
+  ddnsProvider: 'webhook',     // cloudflare | dnspod | aliyun | webhook
+  ddnsDomain: '',              // 要更新的域名（留空用绑定的 domain）
+  ddnsCred: '',                // Cloudflare Token / DNSPod ID,Token / 阿里云 AK,SK（敏感字段，回显打码）
+  ddnsWebhookUrl: '',          // Webhook URL（支持 {ip} {domain} 占位，或 ddns-go 等回调链接）
+  ddnsIntervalMin: 5,          // 检测间隔（分钟）
+  ddnsLastIp: '',              // 上次已更新的公网 IP（内部字段）
+
+  // —— 多服务器协同（集群） ——
+  clusterEnabled: false,       // 集群协同开关
+  nodeId: '',                  // 本节点唯一 ID（首次启动自动生成持久化）
+  nodeName: '',                // 节点名称/地域标识（如 黑龙江-哈尔滨）
+  nodePublicUrl: '',           // 本节点对外可被其它服务器直连的地址（如 ws://公网IP:8788 或 wss://域名）
+  clusterKey: '',              // 集群共享密钥（首次启动自动生成，同集群所有节点必须一致）
+  clusterSeedsText: '',        // 种子节点地址，逗号分隔（如 ws://1.2.3.4:8788）
+  clusterMaxRttMs: 120,        // 准入链路双向平均延迟上限（ms），超过拒绝入群
+  clusterMaxLossPct: 10,       // 准入链路双向丢包率上限（%），超过拒绝入群
+  clusterRetrySec: 30,         // 入群被拒后自动重试间隔（秒）
 };
 
 // 配置项元数据（网页表单与 CLI 共用说明、范围与别名）
 const CONFIG_META = {
-  port:                { label: '匹配服务端口', type: 'int', min: 1024, max: 65535, aliases: ['service-port', 'serviceport', 'svc-port'] },
+  port:                { label: '服务端口', type: 'int', min: 1024, max: 65535, aliases: ['service-port', 'serviceport', 'svc-port'] },
   adminPort:           { label: '后台管理端口', type: 'int', min: 1024, max: 65535, aliases: ['admin-port', 'adminport'] },
   serverNote:          { label: '服务器备注（展示给玩家）', type: 'text', minLen: 0, maxLen: 60, aliases: ['note', 'name'] },
-  connectTimeoutSec:   { label: 'P2P 连接完成限时（秒）', type: 'int', min: 15, max: 120, aliases: ['connect-timeout', 'ct'] },
+  serverMode:          { label: '服务器模式（match 纯匹配 / host 托管一体）', type: 'enum', values: ['match', 'host'], aliases: ['server-mode', 'mode', 'smode'] },
+  maxLoad:             { label: '服务器最大载荷（超出排队）', type: 'int', min: 2, max: 100000, aliases: ['max-load', 'maxload', 'load'] },
+  maxHostRooms:        { label: '托管模式最大同时房间数', type: 'int', min: 1, max: 64, aliases: ['max-host-rooms', 'maxrooms', 'max-rooms'] },
+  connectTimeoutSec:   { label: '连接完成限时（秒）', type: 'int', min: 15, max: 120, aliases: ['connect-timeout', 'ct'] },
   rulesTimeoutSec:     { label: '房主确认规则限时（秒）', type: 'int', min: 10, max: 120, aliases: ['rules-timeout', 'rt'] },
   heartbeatTimeoutSec: { label: '心跳超时判定（秒）', type: 'int', min: 20, max: 180, aliases: ['heartbeat-timeout', 'hb'] },
   maxConnsPerIp:       { label: '单 IP 最大并发连接数', type: 'int', min: 2, max: 200, aliases: ['max-conns-per-ip', 'conns'] },
@@ -41,6 +76,26 @@ const CONFIG_META = {
   maintenanceEnabled:  { label: '每日维护窗口停新接入', type: 'bool', aliases: ['maintenance', 'maint'] },
   updateTime:          { label: '每日更新时间（HH:MM）', type: 'time', aliases: ['update-time', 'time'] },
   autoUpdate:          { label: '每日自动更新', type: 'bool', aliases: ['auto-update', 'auto'] },
+
+  aclMode:             { label: '黑白名单模式（off / blacklist / whitelist）', type: 'enum', values: ['off', 'blacklist', 'whitelist'], aliases: ['acl-mode', 'aclmode'] },
+  aclFailOpen:         { label: 'GeoIP 查询失败时放行', type: 'bool', aliases: ['acl-fail-open', 'failopen'] },
+  geoipUrl:            { label: 'GeoIP 查询接口模板（{ip} 占位）', type: 'text', minLen: 8, maxLen: 200, aliases: ['geoip-url', 'geoip'] },
+
+  ddnsEnabled:         { label: 'DDNS 自动更新开关', type: 'bool', aliases: ['ddns', 'ddns-enabled'] },
+  ddnsProvider:        { label: 'DDNS 服务商（cloudflare / dnspod / aliyun / webhook）', type: 'enum', values: ['cloudflare', 'dnspod', 'aliyun', 'webhook'], aliases: ['ddns-provider'] },
+  ddnsDomain:          { label: 'DDNS 更新域名', type: 'text', minLen: 0, maxLen: 120, aliases: ['ddns-domain'] },
+  ddnsCred:            { label: 'DDNS 凭据（敏感，回显打码）', type: 'secret', minLen: 0, maxLen: 200, aliases: ['ddns-cred', 'ddns-key', 'ddns-token'] },
+  ddnsWebhookUrl:      { label: 'DDNS Webhook 地址', type: 'text', minLen: 0, maxLen: 300, aliases: ['ddns-webhook'] },
+  ddnsIntervalMin:     { label: 'DDNS 检测间隔（分钟）', type: 'int', min: 1, max: 1440, aliases: ['ddns-interval'] },
+
+  clusterEnabled:      { label: '多服务器集群开关', type: 'bool', aliases: ['cluster', 'cluster-enabled'] },
+  nodeName:            { label: '本节点名称/地域标识', type: 'text', minLen: 0, maxLen: 40, aliases: ['node-name', 'nodename'] },
+  nodePublicUrl:       { label: '本节点对外集群地址（ws://IP:端口 或 wss://域名）', type: 'text', minLen: 0, maxLen: 200, aliases: ['node-url', 'public-url', 'node-public-url'] },
+  clusterKey:          { label: '集群共享密钥', type: 'secret', minLen: 6, maxLen: 64, aliases: ['cluster-key', 'clusterkey'] },
+  clusterSeedsText:    { label: '集群种子地址（逗号分隔）', type: 'text', minLen: 0, maxLen: 600, aliases: ['cluster-seeds', 'seeds', 'cluster-seeds-text'] },
+  clusterMaxRttMs:     { label: '集群准入最大延迟（ms）', type: 'int', min: 10, max: 2000, aliases: ['cluster-max-rtt', 'cluster-rtt'] },
+  clusterMaxLossPct:   { label: '集群准入最大丢包率（%）', type: 'int', min: 0, max: 100, aliases: ['cluster-max-loss', 'cluster-loss'] },
+  clusterRetrySec:     { label: '入群被拒自动重试间隔（秒）', type: 'int', min: 5, max: 3600, aliases: ['cluster-retry'] },
 };
 
 function clampInt(v, min, max, def) {
@@ -54,23 +109,54 @@ function toBool(v, def) {
   if (['off', 'false', '0', 'no', '关', '关闭', '禁用'].includes(s)) return false;
   return def;
 }
+function cleanText(v, maxLen, stripAngle) {
+  let s = String(v == null ? '' : v).replace(/[\r\n\t\u0000-\u001f]/g, ' ');
+  if (stripAngle !== false) s = s.replace(/[<>]/g, '');
+  return s.trim().slice(0, maxLen || 60);
+}
+function normEnum(v, values, def) {
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  return values.includes(s) ? s : def;
+}
+function normAclRules(arr) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  for (const r of arr.slice(0, 500)) {
+    if (!r || typeof r !== 'object') continue;
+    if (r.action !== 'block' && r.action !== 'allow') continue;
+    if (!['ip', 'country', 'asn'].includes(r.type)) continue;
+    const value = String(r.value || '').slice(0, 60);
+    if (!value) continue;
+    out.push({
+      id: String(r.id || crypto.randomBytes(4).toString('hex')).slice(0, 24),
+      action: r.action, type: r.type, value,
+      note: cleanText(r.note || '', 40),
+      enabled: r.enabled !== false,
+      createdAt: Number(r.createdAt) || Date.now(),
+    });
+  }
+  return out;
+}
 
-// 规范化一份配置（只返回已知合法字段；传入对象之外的脏字段全部丢弃）
 function normalizeConfig(raw, base) {
   const b = Object.assign({}, DEFAULT_CONFIG, base || {});
   const src = raw || {};
   const port = clampInt(src.port != null ? src.port : b.port, 1024, 65535, 8788);
   const adminPort = clampInt(src.adminPort != null ? src.adminPort : b.adminPort, 1024, 65535, 8789);
   const domRaw = String(src.domain != null ? src.domain : b.domain || '').trim().toLowerCase();
-  const out = {
-    port: port === adminPort ? 8788 : port,     // 两端口绝不能相同
-    adminPort: adminPort === (port === adminPort ? 8788 : port) ? 8789 : adminPort,
+  const nodeIdRaw = String(src.nodeId != null ? src.nodeId : b.nodeId || '').toLowerCase();
+  const p2 = port === adminPort ? (port === 8788 ? 8789 : 8788) : port;
+  const a2 = (adminPort === port || adminPort === p2) ? (p2 === 8788 ? 8789 : 8788) : adminPort;
+
+  return {
+    port: p2,
+    adminPort: a2,
     domain: validDomain(domRaw) ? domRaw : '',
     httpsPort: clampInt(src.httpsPort != null ? src.httpsPort : b.httpsPort, 1, 65535, 443),
     adminUser: String(src.adminUser != null ? src.adminUser : b.adminUser).trim().slice(0, 32) || 'admin',
     adminPassHash: typeof src.adminPassHash === 'string' && src.adminPassHash.startsWith('scrypt$') ? src.adminPassHash : b.adminPassHash,
     authEpoch: clampInt(src.authEpoch != null ? src.authEpoch : b.authEpoch, 1, 1e9, b.authEpoch),
-    serverNote: String(src.serverNote != null ? src.serverNote : b.serverNote).replace(/[\r\n<>]/g, '').trim().slice(0, 60),
+    serverNote: cleanText(src.serverNote != null ? src.serverNote : b.serverNote, 60),
     connectTimeoutSec: clampInt(src.connectTimeoutSec != null ? src.connectTimeoutSec : b.connectTimeoutSec, 15, 120, b.connectTimeoutSec),
     rulesTimeoutSec: clampInt(src.rulesTimeoutSec != null ? src.rulesTimeoutSec : b.rulesTimeoutSec, 10, 120, b.rulesTimeoutSec),
     heartbeatTimeoutSec: clampInt(src.heartbeatTimeoutSec != null ? src.heartbeatTimeoutSec : b.heartbeatTimeoutSec, 20, 180, b.heartbeatTimeoutSec),
@@ -80,11 +166,36 @@ function normalizeConfig(raw, base) {
     updateTime: validTime(src.updateTime != null ? src.updateTime : b.updateTime) || b.updateTime || '00:00',
     autoUpdate: toBool(src.autoUpdate != null ? src.autoUpdate : b.autoUpdate, b.autoUpdate),
     lastAutoDate: String(src.lastAutoDate != null ? src.lastAutoDate : b.lastAutoDate).slice(0, 16),
+
+    serverMode: normEnum(src.serverMode != null ? src.serverMode : b.serverMode, ['match', 'host'], b.serverMode || 'match'),
+    maxHostRooms: clampInt(src.maxHostRooms != null ? src.maxHostRooms : b.maxHostRooms, 1, 64, b.maxHostRooms),
+    maxLoad: clampInt(src.maxLoad != null ? src.maxLoad : b.maxLoad, 2, 100000, b.maxLoad),
+
+    aclMode: normEnum(src.aclMode != null ? src.aclMode : b.aclMode, ['off', 'blacklist', 'whitelist'], b.aclMode || 'off'),
+    aclFailOpen: toBool(src.aclFailOpen != null ? src.aclFailOpen : b.aclFailOpen, b.aclFailOpen),
+    geoipUrl: cleanText(src.geoipUrl != null ? src.geoipUrl : b.geoipUrl, 200, false) || DEFAULT_CONFIG.geoipUrl,
+    aclRules: normAclRules(src.aclRules != null ? src.aclRules : b.aclRules),
+
+    ddnsEnabled: toBool(src.ddnsEnabled != null ? src.ddnsEnabled : b.ddnsEnabled, b.ddnsEnabled),
+    ddnsProvider: normEnum(src.ddnsProvider != null ? src.ddnsProvider : b.ddnsProvider, ['cloudflare', 'dnspod', 'aliyun', 'webhook'], b.ddnsProvider || 'webhook'),
+    ddnsDomain: cleanText(src.ddnsDomain != null ? src.ddnsDomain : b.ddnsDomain, 120, false).toLowerCase(),
+    ddnsCred: String(src.ddnsCred != null ? src.ddnsCred : b.ddnsCred || '').replace(/[\r\n]/g, '').slice(0, 200),
+    ddnsWebhookUrl: cleanText(src.ddnsWebhookUrl != null ? src.ddnsWebhookUrl : b.ddnsWebhookUrl, 300, false),
+    ddnsIntervalMin: clampInt(src.ddnsIntervalMin != null ? src.ddnsIntervalMin : b.ddnsIntervalMin, 1, 1440, b.ddnsIntervalMin),
+    ddnsLastIp: String(src.ddnsLastIp != null ? src.ddnsLastIp : b.ddnsLastIp || '').slice(0, 50),
+
+    clusterEnabled: toBool(src.clusterEnabled != null ? src.clusterEnabled : b.clusterEnabled, b.clusterEnabled),
+    nodeId: /^[a-f0-9]{8,24}$/.test(nodeIdRaw) ? nodeIdRaw : '',
+    nodeName: cleanText(src.nodeName != null ? src.nodeName : b.nodeName, 40),
+    nodePublicUrl: cleanText(src.nodePublicUrl != null ? src.nodePublicUrl : b.nodePublicUrl, 200, false),
+    clusterKey: String(src.clusterKey != null ? src.clusterKey : b.clusterKey || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64),
+    clusterSeedsText: cleanText(src.clusterSeedsText != null ? src.clusterSeedsText : b.clusterSeedsText, 600, false),
+    clusterMaxRttMs: clampInt(src.clusterMaxRttMs != null ? src.clusterMaxRttMs : b.clusterMaxRttMs, 10, 2000, b.clusterMaxRttMs),
+    clusterMaxLossPct: clampInt(src.clusterMaxLossPct != null ? src.clusterMaxLossPct : b.clusterMaxLossPct, 0, 100, b.clusterMaxLossPct),
+    clusterRetrySec: clampInt(src.clusterRetrySec != null ? src.clusterRetrySec : b.clusterRetrySec, 5, 3600, b.clusterRetrySec),
   };
-  return out;
 }
 
-// 合法域名（拒绝纯 IP、localhost、非法字符）
 function validDomain(v) {
   const s = String(v || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '').split(':')[0];
   return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(s) && !/^[0-9.]+$/.test(s);
@@ -92,7 +203,6 @@ function validDomain(v) {
 function cleanDomainInput(v) {
   return String(v || '').trim().toLowerCase().replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '').split(':')[0];
 }
-
 function validTime(v) {
   const m = String(v || '').trim().match(/^(\d{1,2}):(\d{2})$/);
   if (!m) return null;
@@ -101,7 +211,6 @@ function validTime(v) {
   return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
 }
 
-// 将用户传入的 key（支持 camelCase 或短横线别名）解析为标准配置键；非法返回 null
 function resolveConfigKey(key) {
   const k = String(key || '').trim();
   if (CONFIG_META[k]) return k;
@@ -113,7 +222,6 @@ function resolveConfigKey(key) {
   return null;
 }
 
-// 解析单个字段字符串值为合法值；失败抛 Error（中文可读原因）
 function parseConfigValue(key, value) {
   const meta = CONFIG_META[key];
   if (!meta) throw new Error('不支持修改的配置项：' + key);
@@ -134,10 +242,17 @@ function parseConfigValue(key, value) {
     if (!t) throw new Error('时间格式必须是 HH:MM（24 小时制，例如 00:00 或 04:30）');
     return t;
   }
-  return String(value == null ? '' : value).replace(/[\r\n<>]/g, '').trim().slice(0, meta.maxLen || 60);
+  if (meta.type === 'enum') {
+    const v = String(value == null ? '' : value).trim().toLowerCase();
+    if (!meta.values.includes(v)) throw new Error(meta.label + ' 只能是：' + meta.values.join(' / '));
+    return v;
+  }
+  if (meta.type === 'secret') {
+    return String(value == null ? '' : value).replace(/[\r\n]/g, '').trim().slice(0, meta.maxLen || 200);
+  }
+  return cleanText(value, meta.maxLen || 60, key !== 'nodePublicUrl' && key !== 'geoipUrl');
 }
 
-// 密码哈希（Node 内置 crypto.scrypt，零依赖，含随机盐）
 function hashPassword(pass) {
   const salt = crypto.randomBytes(16).toString('hex');
   const h = crypto.scryptSync(String(pass), salt, 32).toString('hex');
@@ -160,7 +275,6 @@ function readConfigFromDisk() {
   } catch (e) { return null; }
 }
 
-// 原子写配置（先写临时文件再 rename，避免半截 JSON），权限 0600 仅 root 可读
 function writeConfigToDisk(cfg) {
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true, mode: 0o755 });
   const tmp = CONFIG_PATH + '.tmp.' + process.pid;
@@ -169,7 +283,6 @@ function writeConfigToDisk(cfg) {
   fs.renameSync(tmp, CONFIG_PATH);
 }
 
-// 首次启动若配置不存在则生成默认配置（默认 admin / admin 哈希）
 function ensureConfigOnDisk() {
   let cfg = readConfigFromDisk();
   if (cfg) {
@@ -178,11 +291,10 @@ function ensureConfigOnDisk() {
   }
   cfg = normalizeConfig({});
   cfg.adminPassHash = hashPassword('admin');
-  try { writeConfigToDisk(cfg); } catch (e) { /* 无写权限时仍可在内存运行默认配置 */ }
+  try { writeConfigToDisk(cfg); } catch (e) { /* 无写权限时内存运行 */ }
   return cfg;
 }
 
-// 维护窗口（停新接入）开始时刻：每日 updateTime 往前推 5 分钟，如 00:00 → 23:55
 function maintenanceStartMinutes(updateTime) {
   const t = validTime(updateTime) || '00:00';
   const [h, m] = t.split(':').map(Number);

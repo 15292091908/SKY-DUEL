@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Bot } from '../../ai.js?v=1626';
-import { BULLET_MUZZLE, bulletFlightTime } from '../../config.js?v=1626';
+import { Bot } from '../../ai.js?v=1627';
+import { BULLET_MUZZLE, bulletFlightTime } from '../../config.js?v=1627';
 
 const _hv = new THREE.Vector3();   // 本模块专用（不复用 ai.js 的内部向量）
 

@@ -1,28 +1,28 @@
 // js/sdp.js — 联机连接层（v3.4.1 从 main.js 抽出）
 // 手动 SDP 交换（邀请码/应答码逐个连接）+ 信令房间码（并行，失败回退手动）+ 延迟门槛（80ms 踢出）+ beginMatch 开局。
-import { modeField, modeMeta } from './mode.js?v=1626';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
-import { backToMenu } from './reset.js?v=1626';           // 软重置（返回菜单不刷新）
+import { modeField, modeMeta } from './mode.js?v=1627';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
+import { backToMenu } from './reset.js?v=1627';           // 软重置（返回菜单不刷新）
 import {
   STATE, roster, nets, mode, gamemode, iAmHost, myPeerId, myTeam, netSize, pingProbe,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostNameHint,
   hostNameHint, myName, mapLobbyTimerId, pickTimer, setPickTimer, setPickPhase, setMyPickSide, setPickDealPending, setKillCount,
-} from './state.js?v=1626';
-import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1626';
-import { Net, cleanName } from './net.js?v=1626';
+  isRefHost } from './state.js?v=1627';
+import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1627';
+import { Net, cleanName } from './net.js?v=1627';
 import {
   signalProbe, signalShutdown, signalCreate, makeRoomCode, signalHostPoll, signalHostOffer,
   signalBeaconRefresh, signalJoin, signalJoinPoll, signalJoinAnswer, signalJoinDone, signalLeave,
-} from './signal.js?v=1626';
-import { disconnectAllNet, onNetTeardown, netSessionSeq } from './netclose.js?v=1626';
-import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast, endMatchIfFoesGone } from './netev.js?v=1626';
-import { hideAllPanels, showMenuBox, startMapLobby, showMpSub } from './lobby.js?v=1626';
-import { checkRoundEnd, resetKillLedger } from './combat.js?v=1626';
-import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1626';
-import { audio } from './core.js?v=1626';
-import { clearMenuProps } from './scene3d.js?v=1626';
-import { buildAllUnits } from './units.js?v=1626';
+} from './signal.js?v=1627';
+import { disconnectAllNet, onNetTeardown, netSessionSeq } from './netclose.js?v=1627';
+import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast, endMatchIfFoesGone } from './netev.js?v=1627';
+import { hideAllPanels, showMenuBox, startMapLobby, showMpSub } from './lobby.js?v=1627';
+import { checkRoundEnd, resetKillLedger } from './combat.js?v=1627';
+import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1627';
+import { audio } from './core.js?v=1627';
+import { clearMenuProps } from './scene3d.js?v=1627';
+import { buildAllUnits } from './units.js?v=1627';
 // main.js（循环依赖：仅运行时函数调用）
-import { nextRound, lockPointer } from './match.js?v=1626';
+import { nextRound, lockPointer } from './match.js?v=1627';
 
 /* ================= 联机：手动 SDP 交换（mesh 多人） ================= */
 // 主机：选规模 → 逐个为每个好友生成邀请码并连接
@@ -160,6 +160,7 @@ export function isKickedPeer(id) { return !!kickedPeers[id]; }
    "开火者画面里的目标位置"与"房主权威位置"的偏差越小，判定越公平。 */
 export function hostPingCheck(id) {
   if (!iAmHost || mode !== 'net') return;
+  const gateMs = isRefHost ? 300 : PING_KICK_MS;   // 托管房主走 WSS/TCP，门槛放宽到 300ms 防 TCP 抖动误踢
   if (pingProbe[id] || pingPass[id]) return;                  // 已在探测 / 已通过
   const pr = pingProbe[id] = { samples: [], sent: 0, timer: null, round: 0 };
   const step = () => {
@@ -175,14 +176,14 @@ export function hostPingCheck(id) {
       //   连接刚建立时对端可能正在做首帧渲染 / GC / 加载模式包，pong 被主线程卡住 →
       //   RTT 采样虚高（这不是网络问题）。一轮 540ms 的窗口太短，必须给第二次机会；
       //   两轮都不达标才判定为真实网络问题（此时踢人不会冤枉人）。
-      if ((!has || best >= PING_KICK_MS) && pr.round < PING_RETRY_ROUNDS) {
+      if ((!has || (!isRefHost && best >= gateMs)) && pr.round < PING_RETRY_ROUNDS) {
         pr.round++; pr.samples = []; pr.sent = 0;
         pr.timer = setTimeout(step, 1000);
         return;
       }
       delete pingProbe[id];
       if (!has) { kickPeer(id, 0, 'noresp'); return; }
-      if (best >= PING_KICK_MS) { kickPeer(id, best); return; }
+      if (!isRefHost && best >= gateMs) { kickPeer(id, best); return; }
       pingPass[id] = true;
       updateHostStatus();   // ★ 通过后才可能「人齐」→ 这时才进选图/选阵营
       return;
@@ -235,7 +236,7 @@ function kickPeer(id, ms, reason) {
 }
 
 export function updateHostStatus() {
-  const need = netSize - 1;
+  const need = isRefHost ? netSize : netSize - 1;
   const connected = helloJoiners();
   const ready = readyJoiners();
   if (ready >= need) {

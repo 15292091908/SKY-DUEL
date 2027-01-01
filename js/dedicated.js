@@ -5,13 +5,13 @@ import {
   STATE, roster, nets, pickSelections, pickPhase, pickDealPending,
   setIsRefHost, setGamemode, setMode, setIAmHost, setMyName, setNetSize, setMyTeam, setMySlot,
   setLobbyPickedMap,
-} from './state.js?v=1629';
-import { loadMode, readModes, modeField } from './mode.js?v=1629';
-import { WsNet } from './net.js?v=1629';
-import { wireNet } from './netev.js?v=1629';
-import { completePickAndDeal, startPickPhase } from './pick.js?v=1629';
-import { resetState } from './match.js?v=1629';
-import { backToMenu } from './reset.js?v=1629';
+} from './state.js?v=1630';
+import { loadMode, readModes, modeField } from './mode.js?v=1630';
+import { WsNet } from './net.js?v=1630';
+import { wireNet } from './netev.js?v=1630';
+import { completePickAndDeal, startPickPhase } from './pick.js?v=1630';
+import { resetState } from './match.js?v=1630';
+import { backToMenu } from './reset.js?v=1630';
 
 export function initDedicatedHost() {
   setIsRefHost(true);

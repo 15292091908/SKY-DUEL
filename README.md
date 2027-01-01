@@ -74,7 +74,7 @@ node server/pack.js    # 生成 发布/ 目录（覆盖式复制 + 自动重扫�
   - **纯匹配模式（match，默认）**：只撮合、随机指定房主（死斗房主填击杀目标）、转发 WebRTC offer/answer；P2P 连通后自动断开匹配服，对局纯 P2P 直连（`iceServers: []`，无 STUN/TURN）。**房主连不上时自动换下一位房主重试**（最多 3 位），全部失败整组优先重聚重排；匹配页有「连接诊断」面板。
   - **托管一体模式（host）**：服务器自己当房主（无头 Chrome 跑原版裁判房主，自动选图、均衡分队与伤害仲裁，不占玩家名额）。玩家通过 WebSocket 连服务器，无需 NAT 打洞；死斗击杀目标由玩家入队时设定。**空战对决·歼灭**支持托管 AI 补位（差 1~2 人等待超时后由服务器本地 AI 补位，并在名单/HUD 明确标注 `AI-1`/`AI-2`，默认关闭可配置）。
 - **主从集群（1 主服务器 + N 子服务器，玩家只记主服地址）**：
-  - 服务器间两两直连（主↔子 + 子↔子全互联）；**严格全员准入 + 双向实连 + 加权评分**：新子服须与主服及全部现有子服双向实连，且按「丢包 60% > 抖动 28% > 延迟 12%」评分 ≥ `cluster-min-score` 并低于延迟/丢包红线；某台反复连不上或评分过低则整体拒绝（A 过 B 不过则 C 不入群，A 也不保留 C）。
+  - 服务器间两两直连（主↔子 + 子↔子全互联）；**严格全员准入 + 双向实连 + 加权评分 + 主服拒绝权**：新子服须与主服及全部现有子服双向实连，且按「丢包 60% > 抖动 28% > 延迟 12%」评分 ≥ `cluster-min-score` 并低于延迟/丢包红线；主服可手动拒绝入群或按节点 ID 永久拉黑；某台反复连不上或评分过低则整体拒绝（A 过 B 不过则 C 不入群，A 也不保留 C）。已入群子服失联或复测不过**不自动删除**，仅标记离线并提示是否手动移出；主服可指定任意子服互测另一台子服，并错峰协调集群分批更新。
   - 客户端只填主服地址：主服 `/servers` 下发节点名单 → 客户端测丢包/抖动/延迟 → **按加权评分择优（越接近 100% 越优先）**（低延迟高丢包 vs 高延迟零丢包 → 选后者；丢包相同比抖动）→ 连到该节点排队/对局；同一节点连不上重试 2 次后自动切下一台。
   - 子服务器**可以没有域名**：只需主服/兄弟服可直连的 `ws://IP:端口`；HTTPS 玩家流量由主服 `/edge/<节点ID>/...` 边缘转发，真实 IP 经 HMAC 传递以保持 ACL/限流准确。
   - 子服务器的配置、黑白名单、DDNS、重启、关闭、断开全部由主服后台统一控制；子服本地只保留**查看流量、断开主服连接、重启、关闭**。
@@ -101,7 +101,7 @@ curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/ma
 
 - 后台：`http://<服务器IP>:8789/admin`（默认 admin / admin）；主服后台包含「多服务器集群」子服控制面板；子服登录只看到流量与断连/重启/关闭。
 - 绑域名：`sudo skyduel-match domain <域名>`（自动测可用性与证书，主服建议绑定，子服可不绑）。
-- 常用命令：`set server-mode host`、`set cluster-role master|child`、`cluster invite/join/status`、`acl add/list/mode/test`、`ddns run/status`、`audit`、`set max-load`、`set host-ai-fill on`（详见 `server/match/README.md` 与落地页「08 自建服务器」及专栏第 09 篇）。
+- 常用命令：`set server-mode host`、`set cluster-role master|child`、`cluster invite/join/status/reject-admission/reject/unblock/probe/rolling-update`、`acl add/list/mode/test`、`ddns run/status`、`audit`、`set max-load`、`set host-ai-fill on`（详见 `server/match/README.md` 与落地页「08 自建服务器」及专栏第 09 篇）。
 
 ## 技术要点
 

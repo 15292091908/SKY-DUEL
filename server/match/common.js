@@ -60,6 +60,7 @@ const DEFAULT_CONFIG = {
   clusterMaxRttMs: 120,        // 准入链路双向延迟红线（ms），超过直接拒绝入群
   clusterMaxLossPct: 10,       // 准入链路双向丢包红线（%），超过直接拒绝入群
   clusterMinScore: 75,         // 准入综合评分门槛（0~100%，丢包权重最大、抖动其次、延迟最小）
+  clusterUpdateStaggerSec: 30, // 主服协调集群分批更新时每台子服之间的错峰间隔（秒）
   clusterRetrySec: 30,         // 入群被拒后自动重试间隔（秒）
 
   // —— 跨服托管择优与约战组队 ——
@@ -122,6 +123,7 @@ const CONFIG_META = {
   clusterMaxRttMs:     { label: '集群准入延迟红线（ms）', type: 'int', min: 10, max: 2000, aliases: ['cluster-max-rtt', 'cluster-rtt'] },
   clusterMaxLossPct:   { label: '集群准入丢包红线（%）', type: 'int', min: 0, max: 100, aliases: ['cluster-max-loss', 'cluster-loss'] },
   clusterMinScore:     { label: '集群准入综合评分下限（%，丢失/抖动/延迟加权）', type: 'int', min: 0, max: 100, aliases: ['cluster-min-score', 'cluster-score'] },
+  clusterUpdateStaggerSec: { label: '集群分批更新错峰间隔（秒）', type: 'int', min: 0, max: 600, aliases: ['cluster-update-stagger'] },
   clusterRetrySec:     { label: '入群被拒自动重试间隔（秒）', type: 'int', min: 5, max: 3600, aliases: ['cluster-retry'] },
 
   hostSelectStrategy:  { label: '跨服托管选房策略（smart 自动选最优 / queue 原协调者）', type: 'enum', values: ['smart', 'queue'], aliases: ['host-select', 'host-select-strategy'] },
@@ -240,6 +242,7 @@ function normalizeConfig(raw, base) {
     clusterMaxRttMs: clampInt(src.clusterMaxRttMs != null ? src.clusterMaxRttMs : b.clusterMaxRttMs, 10, 2000, b.clusterMaxRttMs),
     clusterMaxLossPct: clampInt(src.clusterMaxLossPct != null ? src.clusterMaxLossPct : b.clusterMaxLossPct, 0, 100, b.clusterMaxLossPct),
     clusterMinScore: clampInt(src.clusterMinScore != null ? src.clusterMinScore : b.clusterMinScore, 0, 100, b.clusterMinScore != null ? b.clusterMinScore : 75),
+    clusterUpdateStaggerSec: clampInt(src.clusterUpdateStaggerSec != null ? src.clusterUpdateStaggerSec : b.clusterUpdateStaggerSec, 0, 600, b.clusterUpdateStaggerSec != null ? b.clusterUpdateStaggerSec : 30),
     clusterRetrySec: clampInt(src.clusterRetrySec != null ? src.clusterRetrySec : b.clusterRetrySec, 5, 3600, b.clusterRetrySec),
 
     hostSelectStrategy: normEnum(src.hostSelectStrategy != null ? src.hostSelectStrategy : b.hostSelectStrategy, ['smart', 'queue'], b.hostSelectStrategy || 'smart'),

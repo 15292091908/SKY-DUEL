@@ -142,6 +142,7 @@ class ClusterManager {
       url: this.selfBaseUrl(),
       role: this.role() === 'master' ? 'master' : 'child',
       stats: (prev && prev.stats) || null,
+      version: String(this.ctx.getVersion ? this.ctx.getVersion() : ''),
     };
   }
 
@@ -183,6 +184,7 @@ class ClusterManager {
     return [...this.members.values()].map((m) => ({
       nodeId: m.nodeId, name: m.name, url: m.url, role: m.role,
       stats: m.stats || null,
+      offline: !!m.offline, offlineSince: m.offlineSince || 0, version: m.version || '',
     }));
   }
 
@@ -254,6 +256,14 @@ class ClusterManager {
           try { w.send({ t: 'pDecide', probeId, verdict: v }); } catch (e) {}
           setTimeout(() => { try { w.close(); } catch (e) {} }, 350);
         });
+      return;
+    }
+    // 主服/子服后台「测一测」的短连接探测：只回 pong，不加入集群
+    if (w.role === 'probe') {
+      w.role = 'probe';
+      w.onMsg((msg) => { if (msg && msg.t === 'pPing') this._replyPong(w, msg); });
+      const t = setTimeout(() => { try { w.close(); } catch (e) {} }, 5000);
+      if (t.unref) t.unref();
       return;
     }
     if (w.role === 'member') {
@@ -335,6 +345,15 @@ class ClusterManager {
       this._scheduleMeshEnsure();
       return;
     }
+    if (t === 'memberStatus') {
+      if (!w.isOfficialLink || w.nodeId !== this.masterId) return;
+      const nid = String(d.nodeId || ''), m = this.members.get(nid);
+      if (m) {
+        m.offline = !!d.offline; m.offlineSince = d.offlineSince || 0;
+        this._refreshState();
+      }
+      return;
+    }
     if (t === 'expectCandidate') {
       if (this.isMaster() || !w.isOfficialLink || w.nodeId !== this.masterId) return;
       this._onExpectCandidate(d);
@@ -376,6 +395,7 @@ class ClusterManager {
       next.set(m.nodeId, {
         nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '',
         role: m.role === 'master' ? 'master' : 'child', stats: m.stats || (this.members.get(m.nodeId) || {}).stats || null,
+        offline: !!m.offline, offlineSince: m.offlineSince || 0, version: m.version || '',
       });
     }
     if (!next.has(this.selfId())) next.set(this.selfId(), this.selfDescriptor());
@@ -557,7 +577,9 @@ class ClusterManager {
     const cand = { nodeId: nid, name: String(d.name || '').slice(0, 40) || nid, url: normalizeWsBase(d.url || ''), role: 'child' };
     if (!cand.url) { w.send({ t: 'joinRejected', reason: '候选节点未提供可直连的集群地址（nodePublicUrl）' }); w.close(); return; }
     const nonce = 'jn_' + rnd(6);
-    const children = [...this.members.values()].filter((m) => m.nodeId !== this.selfId() && m.role === 'child');
+    const children = [...this.members.values()].filter((m) => m.nodeId !== this.selfId() && m.role === 'child' && !m.offline);
+    const offlineN = [...this.members.values()].filter((m) => m.nodeId !== this.selfId() && m.role === 'child' && m.offline).length;
+    if (offlineN) this.logJoin(false, '集群当前有 ' + offlineN + ' 台离线成员，未参与本次全员准入检测；可在主服后台决定是否手动移出');
     const allMembers = this.membersArray();
     w.nodeId = nid;
     w.role = 'join';
@@ -742,7 +764,7 @@ class ClusterManager {
     const probeId = 'jm_' + s.nonce.slice(-5);
     s.masterMeasureP = this._measure(w, { role: 'follow', probeId, maxRttMs: s.thresholds.maxRttMs, maxLossPct: s.thresholds.maxLossPct, minScore: s.thresholds.minScore });
     // 向每个现有子服发起候选直连测速（主服除外；主服由当前链路直接测）
-    const peers = members.filter((m) => m.nodeId !== this.selfId() && m.nodeId !== master.nodeId);
+    const peers = members.filter((m) => m.nodeId !== this.selfId() && m.nodeId !== master.nodeId && !m.offline);
     for (const m of peers) this._spawnCandidateLink(s, m);
     if (!peers.length) { /* 只有主服时，主服会独自完成检测并直接下发 joinCommit */ }
   }
@@ -1005,6 +1027,14 @@ class ClusterManager {
     w.rtt = null;
     this.links.set(nodeId, w);
     delete this._missSince[nodeId];
+    const mem = this.members.get(nodeId);
+    if (mem && mem.offline) {
+      mem.offline = false; mem.offlineSince = 0;
+      this._offlineNotified = this._offlineNotified || new Set();
+      this._offlineNotified.delete(nodeId);
+      this.logJoin(true, '子服务器「' + mem.name + '」重新连上，离线标记已清除');
+      if (this.isMaster()) this.broadcastMesh({ t: 'memberStatus', nodeId, offline: false, offlineSince: 0 });
+    }
     if (!w._closeCleanupBound) {
       w._closeCleanupBound = true;
       w.onClose(() => {
@@ -1228,6 +1258,30 @@ class ClusterManager {
     return { ok: true };
   }
 
+  // 主服：手动拒绝正在申请入群的候选节点（可选永久禁止其再次申请）
+  rejectAdmission(reason, permanent) {
+    if (!this.isMaster()) throw new Error('只有主服务器可以拒绝入群申请');
+    const adm = this.admission;
+    if (!adm || adm.decided) throw new Error('当前没有待处理的入群申请');
+    const nid = adm.cand && adm.cand.nodeId;
+    const msg = String(reason || '主服务器管理员手动拒绝本次入群').slice(0, 120);
+    if (permanent && nid) this.blockedNodes.set(nid, { reason: msg, name: (adm.cand && adm.cand.name) || nid, ts: Date.now() });
+    this.logJoin(false, '主服务器手动拒绝节点「' + ((adm.cand && adm.cand.name) || nid || '未知') + '」入群：' + msg + (permanent ? '（已加入永久拒绝名单）' : ''));
+    this._failAdmission(adm, msg, this.selfId());
+    return { ok: true, reason: msg, permanent: !!permanent };
+  }
+
+  // 主服：把节点加入永久拒绝名单（不必等到它申请入群）
+  blockNode(nodeId, reason, name) {
+    if (!this.isMaster()) throw new Error('只有主服务器可以设置拒绝名单');
+    const nid = String(nodeId || '').trim();
+    if (!nid) throw new Error('请填写要拒绝的节点 ID');
+    const msg = String(reason || '主服管理员手动拒绝加入').slice(0, 120);
+    this.blockedNodes.set(nid, { reason: msg, name: name || nid, ts: Date.now() });
+    this.logJoin(false, '主服务器已将节点「' + (name || nid.slice(0, 8)) + '」加入拒绝名单：' + msg);
+    return { ok: true, nodeId: nid, reason: msg };
+  }
+
   kickMember(nodeId, mode) { return this.removeChild(nodeId, mode || 'disconnect'); }
 
   // 兼容旧名：子服手动重新触发入群检测；主服直接返回已在集群
@@ -1273,18 +1327,32 @@ class ClusterManager {
   // 主服周期/事件同步：成员表 + 各节点实时统计（负载/房间/延迟）
   _masterPublish() {
     if (!this.isMaster()) return;
-    // 清理失联超过 15s 的子服
+    // 失联超过 15s 只标记为离线并提示管理员手动移出，绝不自动从成员名单删除
     const now = Date.now();
     for (const [nid, m] of [...this.members]) {
       if (nid === this.selfId() || m.role === 'master') continue;
       const l = this.links.get(nid);
-      if (l && !l.closed) { delete this._missSince[nid]; continue; }
+      if (l && !l.closed) {
+        delete this._missSince[nid];
+        if (m.offline) {
+          m.offline = false; m.offlineSince = 0;
+          this._offlineNotified = this._offlineNotified || new Set();
+          this._offlineNotified.delete(nid);
+          this.logJoin(true, '子服务器「' + m.name + '」链路已恢复，离线标记自动清除');
+          this.broadcastMesh({ t: 'memberStatus', nodeId: nid, offline: false, offlineSince: 0 });
+        }
+        continue;
+      }
       if (!this._missSince[nid]) this._missSince[nid] = now;
-      if (now - this._missSince[nid] > 15000) {
-        this.members.delete(nid);
-        this.logJoin(false, '子服务器「' + m.name + '」失联超过 15 秒，已从成员名单移除');
-        this.broadcastMesh({ t: 'memberRemoved', nodeId: nid, reason: '失联超时', members: this.membersArray() });
-        if (this.onNodeRemoved) { try { this.onNodeRemoved(nid, '子服务器失联超时'); } catch (e) {} }
+      if (now - this._missSince[nid] > 15000 && !m.offline) {
+        m.offline = true; m.offlineSince = now;
+        this.logJoin(false, '子服务器「' + m.name + '」失联超过 15 秒，已标记为离线（未自动移除，请在主服后台决定是否手动移出）');
+        this.broadcastMesh({ t: 'memberStatus', nodeId: nid, offline: true, offlineSince: now });
+        this._offlineNotified = this._offlineNotified || new Set();
+        if (!this._offlineNotified.has(nid)) {
+          this._offlineNotified.add(nid);
+          if (this.onNodeRemoved) { try { this.onNodeRemoved(nid, '子服务器失联超时'); } catch (e) {} }
+        }
       }
     }
     for (const [nid, l] of this.links) {
@@ -1453,10 +1521,12 @@ class ClusterManager {
         nodeId: m.nodeId, name: m.name, url: m.url, role: m.role || 'child',
         self: m.nodeId === this.selfId(),
         connected: m.nodeId === this.selfId() ? true : !!(l && !l.closed),
+        offline: !!m.offline, offlineSince: m.offlineSince || 0, version: m.version || '',
         rtt: l && l.rtt != null ? l.rtt : null,
         stats: m.stats || null,
         lastProbe: this.probeResults[m.nodeId] || null,
         blocked: this.blockedNodes.has(m.nodeId),
+        blockReason: (this.blockedNodes.get(m.nodeId) || {}).reason || '',
       };
     });
     // 主服额外列出被移出（封禁）的子服
@@ -1477,12 +1547,21 @@ class ClusterManager {
       paused: this.paused, pauseReason: this.pauseReason,
       joining: this.joiningNow, lastRejectReason: this.lastRejectReason, lastRejectBy: this.lastRejectBy,
       nextRetryAt: this.nextRetryAt || 0,
-      minScore: this.cfg().clusterMinScore,
+      minScore: this.cfg().clusterMinScore, staggerSec: this.cfg().clusterUpdateStaggerSec,
       maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct,
       retrySec: this.cfg().clusterRetrySec,
       hostSelectStrategy: this.cfg().hostSelectStrategy || 'smart',
       members, joinLog: this.joinLog.slice(0, 16),
       pendingAdmission: !!(this.admission && !this.admission.decided),
+      admissionInfo: (this.admission && !this.admission.decided) ? {
+        nodeId: this.admission.cand.nodeId, name: this.admission.cand.name, url: this.admission.cand.url,
+        startedAt: this.admission.ts, votes: [...this.admission.votes.entries()].map(([id, v]) => ({ nodeId: id, name: v.fromName, ok: v.ok, reason: v.reason, score: v.score })),
+        masterVerdict: this.admission.masterVerdict,
+      } : null,
+      offlineNodes: members.filter((m) => m.offline).map((m) => ({ nodeId: m.nodeId, name: m.name, since: m.offlineSince })),
+      blockedList: [...this.blockedNodes.entries()].map(([id, b]) => ({ nodeId: id, name: b.name || id, reason: b.reason || '', ts: b.ts })),
+      selfVersion: String(this.ctx.getVersion ? this.ctx.getVersion() : ''),
+      versionMismatch: members.filter((m) => m.version && this.ctx.getVersion && m.version !== this.ctx.getVersion()).map((m) => ({ nodeId: m.nodeId, name: m.name, version: m.version })),
     };
   }
 }

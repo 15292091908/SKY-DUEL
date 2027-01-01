@@ -63,8 +63,8 @@ let C = null;
 try { C = require('./common.js'); } catch (e) { C = null; }
 if (!C) C = makeFallbackCommon();
 
-const SERVER_VERSION = '2.4.0';
-const GAME_VERSION_HINT = 'v4.5.0';
+const SERVER_VERSION = '2.5.0';
+const GAME_VERSION_HINT = 'v4.6.0';
 const PROTO = 1;
 const INIT_PORT = parseInt(process.env.PORT || '8788', 10);
 const INIT_ADMIN_PORT = parseInt(process.env.ADMIN_PORT || '8789', 10);
@@ -347,6 +347,7 @@ const acl = new AclManager({ getConfig: () => CFG, saveConfig });
 const ddns = new DdnsManager({ getConfig: () => CFG, saveConfig });
 const cluster = new ClusterManager({
   getConfig: () => CFG, saveConfig, log,
+  getVersion: () => SERVER_VERSION,
   getSvcPort: () => { try { return boundSvcPort || CFG.port; } catch (e) { return CFG.port; } },
   onCtrl: (action, payload, fromNode) => handleChildCtrlRpc(action, payload, fromNode),
 });
@@ -1765,7 +1766,7 @@ function publicConfig() {
     clusterEnabled: CFG.clusterEnabled, clusterRole: CFG.clusterRole || 'none', masterUrl: CFG.masterUrl || '',
     nodeName: CFG.nodeName, nodePublicUrl: CFG.nodePublicUrl,
     clusterSeedsText: CFG.clusterSeedsText, clusterMaxRttMs: CFG.clusterMaxRttMs, clusterMaxLossPct: CFG.clusterMaxLossPct,
-    clusterMinScore: CFG.clusterMinScore, clusterRetrySec: CFG.clusterRetrySec,
+    clusterMinScore: CFG.clusterMinScore, clusterUpdateStaggerSec: CFG.clusterUpdateStaggerSec, clusterRetrySec: CFG.clusterRetrySec,
     hostSelectStrategy: CFG.hostSelectStrategy || 'smart', partyWaitSec: CFG.partyWaitSec,
     hostAiFill: CFG.hostAiFill, hostAiFillDelaySec: CFG.hostAiFillDelaySec, hostAiFillMax: CFG.hostAiFillMax,
     p2pFailoverSec: CFG.p2pFailoverSec, p2pMaxHostTries: CFG.p2pMaxHostTries,
@@ -1836,6 +1837,13 @@ async function handleChildCtrlRpc(action, payload, fromNode) {
   if (action === 'ddns') {
     if (p.action === 'run') { const r = await ddns.runNow(true); audit(actor, 'ddns.run', r.msg || ''); return { ddns: ddns.status(), result: { ok: !!r.ok, msg: r.msg || '', ip: r.ip || '' } }; }
     return { ddns: ddns.status() };
+  }
+  if (action === 'probePeer') {
+    const url = String(p.url || '');
+    if (!url) throw new Error('缺少被测节点地址');
+    const r = await cluster.measurePeer(url);
+    return Object.assign({ targetId: p.targetId || '', fromName: CFG.nodeName || CFG.serverNote || '' }, r,
+      { minScore: CFG.clusterMinScore, maxRttMs: CFG.clusterMaxRttMs, maxLossPct: CFG.clusterMaxLossPct });
   }
   if (action === 'action') {
     const op = String(p.op || '');
@@ -2226,8 +2234,49 @@ function dispatchAdmin(req, res, pathname) {
           return json(res, { ok: true, cluster: cluster.status() });
         }
         if (act === 'probe') {
-          const r = await cluster.measurePeer(d.url);
-          return json(res, { ok: true, result: r, minScore: CFG.clusterMinScore, maxRttMs: CFG.clusterMaxRttMs, maxLossPct: CFG.clusterMaxLossPct });
+          const fromNode = String(d.fromNode || '');
+          let url = String(d.url || '');
+          const targetId = String(d.targetNodeId || '');
+          if (targetId && cluster.members && cluster.members.has(targetId) && !url) url = cluster.members.get(targetId).url || '';
+          let r;
+          if (fromNode && fromNode !== selfNodeId()) {
+            if (role !== 'master') return json(res, { ok: false, msg: '只有主服务器可以指定子服发起互测' }, 400);
+            r = await cluster.callNode(fromNode, { action: 'probePeer', payload: { url, targetId } }, 12000);
+          } else {
+            r = await cluster.measurePeer(url);
+          }
+          return json(res, { ok: true, result: r, from: fromNode || selfNodeId(), targetId, minScore: CFG.clusterMinScore, maxRttMs: CFG.clusterMaxRttMs, maxLossPct: CFG.clusterMaxLossPct });
+        }
+        if (act === 'rejectAdmission') {
+          if (role !== 'master') return json(res, { ok: false, msg: '只有主服务器可以拒绝入群申请' }, 400);
+          const r = cluster.rejectAdmission(d.reason || '主服务器管理员拒绝本次入群', !!d.permanent);
+          audit(actor, 'cluster.rejectAdmission', String((cluster.status().admissionInfo || {}).nodeId || '').slice(0, 8), actorIp);
+          return json(res, { ok: true, result: r, cluster: cluster.status() });
+        }
+        if (act === 'block') {
+          if (role !== 'master') return json(res, { ok: false, msg: '只有主服务器可以设置拒绝名单' }, 400);
+          const r = cluster.blockNode(d.nodeId, d.reason, d.name);
+          audit(actor, 'cluster.block', String(d.nodeId || '').slice(0, 8), actorIp);
+          return json(res, { ok: true, result: r, cluster: cluster.status() });
+        }
+        if (act === 'rollingUpdate') {
+          if (role !== 'master') return json(res, { ok: false, msg: '只有主服务器可以协调集群分批更新' }, 400);
+          const stagger = Math.max(0, Math.min(600, Number(CFG.clusterUpdateStaggerSec) || 0));
+          const online = [...cluster.members.values()].filter((m) => m.nodeId !== selfNodeId() && cluster.links.get(m.nodeId) && !cluster.links.get(m.nodeId).closed);
+          const steps = [];
+          for (let i = 0; i < online.length; i++) {
+            const m = online[i];
+            if (i > 0 && stagger > 0) await new Promise((r) => setTimeout(r, stagger * 1000));
+            try {
+              const r = await cluster.callNode(m.nodeId, { action: 'action', payload: { op: 'update' } }, 10000);
+              steps.push({ nodeId: m.nodeId, name: m.name, ok: true, msg: (r && r.msg) || '已触发检查更新' });
+            } catch (e) {
+              steps.push({ nodeId: m.nodeId, name: m.name, ok: false, msg: e.message || '下发失败' });
+            }
+          }
+          runUpdaterFromAdmin();
+          audit(actor, 'cluster.rollingUpdate', '子服 ' + online.length + ' 台 + 主服', actorIp);
+          return json(res, { ok: true, result: { steps, staggerSec: stagger, master: '已触发本机检查更新' }, cluster: cluster.status() });
         }
         return json(res, { ok: false, msg: '未知集群操作' }, 400);
       } catch (e) { return json(res, { ok: false, msg: e.message || '集群操作失败' }, 400); }

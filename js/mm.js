@@ -21,18 +21,18 @@ import {
   mapLobbyTimerId, pickTimer, myTeam,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostPeerId,
   setMapLobbyTimerId, setPickTimer, setGamemode, setPickPhase, setMyPickSide, setPickDealPending, setLobbyPickedMap,
-} from './state.js?v=1629';
-import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1629';
-import { loadMode, modeField } from './mode.js?v=1629';
-import { $ } from './hud.js?v=1629';
-import { audio } from './core.js?v=1629';
-import { hideAllPanels, showMenuBox, showMpSub } from './lobby.js?v=1629';
-import { resetState } from './match.js?v=1629';
-import { Net, WsNet, cleanName } from './net.js?v=1629';
-import { wireNet, resetNetState } from './netev.js?v=1629';
-import { resetSdpState } from './sdp.js?v=1629';
-import { backToMenu } from './reset.js?v=1629';
-import { onNetTeardown } from './netclose.js?v=1629';
+} from './state.js?v=1630';
+import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1630';
+import { loadMode, modeField } from './mode.js?v=1630';
+import { $ } from './hud.js?v=1630';
+import { audio } from './core.js?v=1630';
+import { hideAllPanels, showMenuBox, showMpSub } from './lobby.js?v=1630';
+import { resetState } from './match.js?v=1630';
+import { Net, WsNet, cleanName } from './net.js?v=1630';
+import { wireNet, resetNetState } from './netev.js?v=1630';
+import { resetSdpState } from './sdp.js?v=1630';
+import { backToMenu } from './reset.js?v=1630';
+import { onNetTeardown } from './netclose.js?v=1630';
 
 const PROTO = 1;
 const HTTP_PROBE_MS = 4000;

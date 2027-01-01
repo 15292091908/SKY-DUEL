@@ -1577,7 +1577,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
           <div class="sv-step"><b class="num">04</b><span>玩家只需填 <code>主服域名</code>：测丢包/抖动/延迟后按加权评分选最优节点，无需记住各子服</span></div>
         </div>
         <div class="sv-links">
-          <a href="/articles/server-preview.html" target="_blank" rel="noopener">打开服务器后台体验页 ↗</a>
+          <a href="/articles/server-preview.html" target="_blank" rel="noopener">打开后台体验页（单服 / 主服 / 子服三视图） ↗</a>
           <a href="/articles/self-host-match/">部署与排错教程 →</a>
           <a href="/articles/server-cluster/">双模式与主从集群原理 →</a>
         </div>
@@ -1593,9 +1593,9 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
               <tr><td><b>拓扑</b></td><td>1 主服 + N 子服；主↔子直连，<b>子服之间也两两直连</b>（全互联，不经第三台转发）</td></tr>
               <tr><td><b>自动选服</b></td><td>主服下发节点名单 → 客户端测丢包/抖动/延迟 → <b>加权评分（丢包 60% &gt; 抖动 28% &gt; 延迟 12%）</b>，越接近 100% 越优先；同一节点连不上先重试 2 次再自动切下一台</td></tr>
               <tr><td><b>子服免域名</b></td><td>子服只需主服/兄弟服可连的 <code>ws://IP:端口</code>；HTTPS 玩家流量由主服 <code>/edge/节点ID/…</code> 转发，ACL 仍按真实 IP 判断</td></tr>
-              <tr><td><b>全员准入</b></td><td>新子服必须与主服及每个现有子服<b>双向实连</b>且评分 ≥ <code>cluster-min-score</code>（默认 75%）并低于延迟/丢包红线；某台反复连不上或评分过低则 C 整体不入群，A 也不保留 C</td></tr>
+              <tr><td><b>全员准入</b></td><td>新子服必须与主服及每个现有子服<b>双向实连</b>且评分 ≥ <code>cluster-min-score</code>（默认 75%）并低于延迟/丢包红线；主服也可<b>手动拒绝入群</b>或按节点 ID 永久拉黑；某台反复连不上或评分过低则 C 整体不入群，A 也不保留 C</td></tr>
               <tr><td><b>控制上交</b></td><td>子服模式/载荷/黑白名单/DDNS/更新/重启/关闭由主服后台统一下发；子服本地只剩<b>看流量、断连、重启、关闭</b></td></tr>
-              <tr><td><b>容错</b></td><td>纯匹配房主连不上 → 自动换下一位房主重试，全失败优先重聚；托管房主服宕机 → 客户端自动回匹配页重新选服排位</td></tr>
+              <tr><td><b>容错</b></td><td>纯匹配房主连不上 → 自动换下一位房主重试，全失败优先重聚；托管房主服宕机 → 客户端自动回匹配页重新选服排位；已入群子服失联或复测不过<b>不自动删除</b>，仅标记离线并提示是否手动移出</td></tr>
             </tbody>
           </table>
           <p class="sv-foot">命令行等价：<code>set cluster-role master|child</code>、<code>cluster invite</code>、<code>cluster join ws://主服IP:8788 密钥</code>、<code>cluster status</code>。主服后台「多服务器集群」卡片可查看/控制每台子服。</p>
@@ -1615,6 +1615,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
               <tr><td><b>约战口令</b></td><td>匹配面板填 2~12 位口令或复制邀请链接，好友同口令优先同批同局，不被野排拆散；可收藏主服地址</td></tr>
               <tr><td><b>托管 AI 补位</b></td><td><code>set host-ai-fill on</code> — 空战对决·歼灭差 1~2 人等待超时后，服务器本地 AI 补位并明确标注 AI（默认关闭）</td></tr>
               <tr><td><b>连接诊断</b></td><td>匹配页一键查看选服/连接/换房主记录与失败原因，多次 P2P 失败时建议改用托管服</td></tr>
+              <tr><td><b>集群运维</b></td><td>主服可指定任意子服互测另一子服（评分/丢包/抖动/延迟），失联不自动删只提示手动移出；支持主服协调错峰分批更新与版本一致性提示（<code>cluster rolling-update</code>）</td></tr>
             </tbody>
           </table>
           <p class="sv-foot">控制面板与命令行读写同一份配置、热生效：<code>sudo skyduel-match status / config / help / audit</code>。子服本地仅保留流量查看与断连/重启/关闭；其余全部由主服统一控制。</p>

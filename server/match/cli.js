@@ -113,18 +113,26 @@ function printHelp() {
   out('');
   out('【多服务器集群（主服务器 + 子服务器）】');
   out('  集群角色由 set cluster-role <none|master|child> 指定（网页后台也可改）');
-  out('  主服务器：玩家只需记住主服地址，主服下发节点名单，客户端测速后按「丢包低优先、延迟其次」选最优节点；');
+  out('  主服务器：玩家只需记住主服地址，主服下发节点名单，客户端按「丢包 60% > 抖动 28% > 延迟 12%」加权评分择优；');
   out('           主服统一管理子服的配置/黑白名单/DDNS/重启/关闭；子服可不绑域名，玩家流量可经主服 /edge 转发。');
-  out('  cluster status                    查看集群角色、运行状态、成员与最近入群/被拒原因');
+  out('  cluster status                    查看集群角色、运行状态、成员（含离线/版本/评分）与最近被拒原因');
   out('  cluster key                       查看本机集群共享密钥（仅主服务器/单机；子服由主服管理）');
   out('  cluster invite                    主服务器：打印子服务器加入命令（含地址与密钥）');
-  out('  cluster join <主服地址> <密钥> [--name 名称]   把本机设为子服务器并申请入群（等待全员延迟/丢包检测）');
+  out('  cluster join <主服地址> <密钥> [--name 名称]   把本机设为子服务器并申请入群（等待全员双向实连与评分检测）');
   out('  cluster leave                     主服务器：关闭集群协同（仅主服；子服请在网页后台断开或在主服移出）');
+  out('  cluster reject-admission [--permanent]   主服务器：手动拒绝当前待处理入群申请（可选永久禁止）');
+  out('  cluster reject <节点ID>           主服务器：把节点加入永久拒绝加入名单');
+  out('  cluster unblock <节点ID>          主服务器：从拒绝名单解除');
+  out('  cluster probe <地址或节点ID> [--from <发起子服ID>]  测试评分/丢包/抖动/延迟（可指定子服发起互测）');
+  out('  cluster rolling-update            主服务器：按错峰顺序逐台更新在线子服，最后更新主服');
   out('  set node-name <名称>              本节点名称/地域（如 黑龙江-哈尔滨）');
   out('  set node-public-url <地址>        本节点对外集群地址（子服可填 ws://子服公网IP:8788，可不绑域名）');
-  out('  set cluster-max-rtt <ms>          入群准入最大延迟（默认 120ms）');
-  out('  set cluster-max-loss <%>          入群准入最大丢包率（默认 10%）');
-  out('  入群规则：新子服须与主服及全部现有子服逐一互测通过，任一成员不通过则整体拒绝，不保留候选关系');
+  out('  set cluster-min-score <%>         入群综合评分下限（默认 75%，丢包权重最大、抖动其次、延迟最小）');
+  out('  set cluster-max-rtt <ms>          入群延迟红线（默认 120ms）');
+  out('  set cluster-max-loss <%>          入群丢包红线（默认 10%）');
+  out('  set cluster-update-stagger <秒>   集群分批更新错峰间隔（默认 30 秒）');
+  out('  入群规则：新子服须与主服及全部现有子服双向实连并全员评分达标，任一成员不通过或主服手动拒绝则整体拒绝；');
+  out('           已入群子服失联或复测不过不会自动删除，仅标记离线并提示管理员手动移出');
   out('');
   out('【域名、账号、更新维护】');
   out('  domain <域名> [--https-port 端口]   测试域名可用性并绑定（主服建议绑定，子服可不绑）');
@@ -395,7 +403,64 @@ async function doCluster(argv) {
     out('当前未开启集群协同。');
     return;
   }
-  die('用法：skyduel-match cluster [status|key|invite|join <主服地址> <密钥> [--name 名称]|leave]');
+  const cfgNow = loadCfg();
+  async function adminClusterPost(body) {
+    const port = cfgNow.adminPort;
+    let r = await fetch('http://127.0.0.1:' + port + '/admin/api/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: 'admin', pass: 'admin' }),
+    }).catch(() => null);
+    if (!r || !r.ok) die('需先登录主服后台操作（若已修改默认 admin/admin 密码，请使用后台网页）');
+    const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+    r = await fetch('http://127.0.0.1:' + port + '/admin/api/cluster', {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(body),
+    }).catch(() => null);
+    if (!r) die('无法连接本机后台服务');
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d || d.ok === false) die((d && d.msg) || ('HTTP ' + r.status));
+    return d;
+  }
+  if (sub === 'reject-admission') {
+    if (cfgNow.clusterRole !== 'master') die('只有主服务器可以拒绝入群申请');
+    const d = await adminClusterPost({ action: 'rejectAdmission', reason: '主服管理员通过命令行拒绝入群', permanent: argv.includes('--permanent') });
+    out('已拒绝本次入群申请' + (argv.includes('--permanent') ? '并永久禁止该节点' : ''));
+    return;
+  }
+  if (sub === 'reject') {
+    if (cfgNow.clusterRole !== 'master') die('只有主服务器可以设置拒绝名单');
+    const nid = (argv[1] || '').trim(); if (!nid) die('用法：skyduel-match cluster reject <节点ID>');
+    await adminClusterPost({ action: 'block', nodeId: nid, reason: '主服管理员通过命令行拒绝加入' });
+    out('已把节点 ' + nid + ' 加入拒绝名单');
+    return;
+  }
+  if (sub === 'unblock') {
+    if (cfgNow.clusterRole !== 'master') die('只有主服务器可以解除拒绝名单');
+    const nid = (argv[1] || '').trim(); if (!nid) die('用法：skyduel-match cluster unblock <节点ID>');
+    await adminClusterPost({ action: 'unblock', nodeId: nid });
+    out('已解除节点 ' + nid + ' 的拒绝');
+    return;
+  }
+  if (sub === 'probe') {
+    const target = (argv[1] || '').trim(); if (!target) die('用法：skyduel-match cluster probe <地址或节点ID> [--from <发起子服ID>]');
+    const fi = argv.indexOf('--from');
+    const from = fi >= 0 ? (argv[fi + 1] || '') : '';
+    const body = { action: 'probe', fromNode: from };
+    if (/^wss?:\/\//i.test(target)) body.url = target; else body.targetNodeId = target;
+    const d = await adminClusterPost(body);
+    const r = d.result || {};
+    out('测评结果：' + (r.ok ? '达标' : '不达标') + ' · 评分 ' + r.score + '% · 丢包 ' + r.loss + '% · 抖动 ' + r.jitter + 'ms · 延迟 ' + r.rtt + 'ms'
+      + (from ? '（由子服 ' + from.slice(0, 8) + ' 发起）' : '（主服发起）'));
+    if (!r.ok) out('提示：不会自动删除该节点，可在主服后台决定是否手动移出。');
+    return;
+  }
+  if (sub === 'rolling-update') {
+    if (cfgNow.clusterRole !== 'master') die('只有主服务器可以协调集群分批更新');
+    const d = await adminClusterPost({ action: 'rollingUpdate' });
+    const steps = (d.result && d.result.steps) || [];
+    out('已按错峰顺序触发 ' + steps.length + ' 台子服更新，最后更新主服：');
+    for (const s of steps) out('  ' + s.name + '：' + (s.ok ? s.msg : ('失败 ' + s.msg)));
+    return;
+  }
+  die('用法：skyduel-match cluster [status|key|invite|join|leave|reject-admission|reject|unblock|probe|rolling-update]');
 }
 
 function showAudit(n) {

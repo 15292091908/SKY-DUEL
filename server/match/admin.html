@@ -232,8 +232,9 @@
         <div class="frow"><label>综合评分准入下限（%）</label><input type="number" id="cf_clusterMinScore" min="0" max="100"></div>
         <div class="frow"><label>延迟红线（ms）</label><input type="number" id="cf_clusterMaxRttMs" min="10" max="2000"></div>
         <div class="frow"><label>丢包红线（%）</label><input type="number" id="cf_clusterMaxLossPct" min="0" max="100"></div>
+        <div class="frow"><label>分批更新错峰（秒）</label><input type="number" id="cf_clusterUpdateStaggerSec" min="0" max="600"></div>
         <div class="frow"><label>被拒自动重试（秒）</label><input type="number" id="cf_clusterRetrySec" min="5" max="3600"></div>
-        <div class="hint" style="margin-bottom:8px">评分 = 丢包分×60% + 抖动分×28% + 延迟分×12%（丢包 1% 扣 1.8 分、抖动 1ms 扣 0.42 分、延迟 1ms 扣 0.06 分）。新子服须与主服及全部现有子服双向实连并通过评分与红线检测才能入群。</div>
+        <div class="hint" style="margin-bottom:8px">评分 = 丢包分×60% + 抖动分×28% + 延迟分×12%（丢包 1% 扣 1.8 分、抖动 1ms 扣 0.42 分、延迟 1ms 扣 0.06 分）。新子服须与主服及全部现有子服双向实连并通过评分与红线检测才能入群，主服也可在下方「待处理入群申请」手动拒绝。已入群子服失联或复测不过<b>不会自动删除</b>，只会标记离线并提示是否手动移出。</div>
       </div>
       <div class="toolbar">
         <button class="btn primary" id="btnSaveCluster">保存集群配置</button>
@@ -249,7 +250,18 @@
         </div>
         <div class="hint" style="margin-bottom:4px">子服务器加入命令（已有服务器在子服上执行第一行；新装服务器可把第二行里的地址与密钥换成上面显示的值执行）：</div>
         <pre class="log" id="clusterInviteCmd" style="max-height:140px;user-select:all;margin-bottom:8px"></pre>
-        <div class="hint" style="margin-bottom:12px">子服务器可以没有域名：<code class="inline">nodePublicUrl</code> 填 <code class="inline">ws://子服公网IP:端口</code> 即可。玩家只填主服地址，主服下发节点名单，客户端测速后按「丢包低优先、延迟其次」自动选择；无域名子服的玩家流量由主服从主服域名（/edge/节点ID/...）转发。</div>
+        <div class="hint" style="margin-bottom:12px">子服务器可以没有域名：<code class="inline">nodePublicUrl</code> 填 <code class="inline">ws://子服公网IP:端口</code> 即可。玩家只填主服地址，主服下发节点名单，客户端按「丢包 60% &gt; 抖动 28% &gt; 延迟 12%」加权评分择优；HTTPS 游戏页连无加密子服时会自动走主服 <code class="inline">wss://</code> 的 /edge/节点ID/... 转发，不会被浏览器混合内容策略拦截。</div>
+        <div id="clusterPendingBox" class="hidden" style="border:1px solid rgba(217,119,6,.35);background:rgba(217,119,6,.08);border-radius:12px;padding:12px;margin-bottom:12px">
+          <div style="font-size:13px;font-weight:700;color:#b45309;margin-bottom:6px">待处理入群申请</div>
+          <div id="clusterPendingInfo" class="hint" style="margin-bottom:8px"></div>
+          <div class="toolbar" style="margin-bottom:0">
+            <button class="btn primary" id="btnAdmissionAccept" type="button">同意（仍须全员评分达标）</button>
+            <button class="btn danger" id="btnAdmissionReject" type="button">手动拒绝本次加入</button>
+            <button class="btn danger" id="btnAdmissionBan" type="button">拒绝并永久禁止该节点</button>
+          </div>
+        </div>
+        <div id="clusterOfflineBox" class="errBanner hidden"></div>
+        <div id="clusterVersionBox" class="kv hidden"></div>
         <div class="twrap" id="clusterMembersTable"></div>
         <div id="childPanel" class="hidden" style="border-top:1px solid rgba(15,23,42,.08);margin:16px 0 0;padding-top:14px">
           <h2 style="margin-bottom:10px">控制子服务器：<span id="childPanelTitle" style="color:#1d4ed8"></span></h2>
@@ -288,9 +300,19 @@
         </div>
       </div>
       <div class="toolbar" style="margin-top:10px">
-        <input type="text" class="inp" id="probeUrl" placeholder="输入节点地址测延迟与丢包（ws://IP:8788）" style="max-width:320px">
-        <button class="btn" id="btnClusterProbe">测延迟与丢包</button>
+        <span class="hint">互测：</span>
+        <select id="probeFrom" class="inp" style="max-width:160px"><option value="">主服务器发起</option></select>
+        <select id="probeTarget" class="inp" style="max-width:190px"><option value="">自定义地址</option></select>
+        <input type="text" class="inp" id="probeUrl" placeholder="输入节点地址测评分/丢包/抖动/延迟（ws://IP:8788）" style="max-width:300px">
+        <button class="btn" id="btnClusterProbe">开始测速</button>
         <span id="probeResult" class="hint"></span>
+      </div>
+      <div id="probeWarnBox" class="errBanner hidden"></div>
+      <div class="toolbar" style="margin-top:6px">
+        <button class="btn" id="btnClusterRollingUpdate" type="button">协调集群分批更新（子服错峰 → 主服）</button>
+        <input type="text" class="inp" id="blockNodeId" placeholder="按节点 ID 永久拒绝加入（如 a1b2c3d4…）" style="max-width:300px">
+        <button class="btn danger" id="btnClusterBlock" type="button">加入拒绝名单</button>
+        <span class="hint" id="blockListInfo"></span>
       </div>
       <div class="steps" id="clusterLogs"></div>
     </div>
@@ -460,6 +482,7 @@
     setValIfNotFocus('cf_nodePublicUrl', c.nodePublicUrl || '');
     setValIfNotFocus('cf_masterUrl', c.masterUrl || '');
     setValIfNotFocus('cf_clusterMinScore', c.clusterMinScore != null ? c.clusterMinScore : 75);
+    setValIfNotFocus('cf_clusterUpdateStaggerSec', c.clusterUpdateStaggerSec != null ? c.clusterUpdateStaggerSec : 30);
     setValIfNotFocus('cf_clusterMaxRttMs', c.clusterMaxRttMs || 120);
     setValIfNotFocus('cf_clusterMaxLossPct', c.clusterMaxLossPct != null ? c.clusterMaxLossPct : 10);
     setValIfNotFocus('cf_clusterRetrySec', c.clusterRetrySec || 30);
@@ -621,7 +644,7 @@
     if (cl.lastRejectReason) { $('clusterRejectBox').textContent = '提示：' + cl.lastRejectReason; $('clusterRejectBox').classList.remove('hidden'); }
     else $('clusterRejectBox').classList.add('hidden');
     if (role === 'master') {
-      $('clusterSummary').innerHTML = '角色 <span class="badge ok">主服务器</span> · 节点ID <code>' + esc((cl.nodeId || '').slice(0, 8)) + '</code> · 在线子服 <b>' + (cl.childrenOnline || 0) + '</b> / ' + (cl.childCount || 0) + ' · 成员共 <b>' + (cl.memberCount || 1) + '</b> 台 · 直连链路 <b>' + (cl.linkCount || 0) + '</b> · 准入：评分 ≥ ' + cl.minScore + '% · 延迟 ≤ ' + cl.maxRttMs + 'ms / 丢包 ≤ ' + cl.maxLossPct + '% · 本机对外地址 <code>' + esc(cl.publicUrl || '') + '</code>';
+      $('clusterSummary').innerHTML = '角色 <span class="badge ok">主服务器</span> · 节点ID <code>' + esc((cl.nodeId || '').slice(0, 8)) + '</code> · 版本 <code>' + esc(cl.selfVersion || '-') + '</code> · 在线子服 <b>' + (cl.childrenOnline || 0) + '</b> / ' + (cl.childCount || 0) + ' · 成员共 <b>' + (cl.memberCount || 1) + '</b> 台 · 直连链路 <b>' + (cl.linkCount || 0) + '</b> · 准入：评分 ≥ ' + cl.minScore + '% · 延迟 ≤ ' + cl.maxRttMs + 'ms / 丢包 ≤ ' + cl.maxLossPct + '% · 分批更新错峰 ' + (cl.staggerSec != null ? cl.staggerSec : 30) + '秒 · 本机对外地址 <code>' + esc(cl.publicUrl || '') + '</code>';
     } else {
       $('clusterSummary').innerHTML = '角色 <span class="badge ' + (role === 'child' ? 'warn' : '') + '">' + (role === 'child' ? '子服务器' : '单机') + '</span> · 节点ID <code>' + esc((cl.nodeId || '').slice(0, 8)) + '</code> · 成员 ' + (cl.memberCount || 1) + ' 台 · 链路 ' + (cl.linkCount || 0) + ' · 本机对外地址 <code>' + esc(cl.publicUrl || '') + '</code>' + (cl.lastRejectReason ? ' · 最近被拒原因：' + esc(cl.lastRejectReason) : '');
     }
@@ -631,8 +654,50 @@
     if ($('clusterInviteCmd')) $('clusterInviteCmd').textContent = 'sudo skyduel-match cluster join ' + masterUrlForCmd + ' ' + keyForCmd + '\n# 全新安装子服务器：\ncurl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --role child --master ' + masterUrlForCmd + ' --cluster-key ' + keyForCmd + ' --node-name 节点名';
 
     const mems = cl.members || [];
+    // 待处理入群申请：主服可手动同意（仍须全员评分达标）/拒绝/永久禁止
+    const adm = cl.admissionInfo || null;
+    if (role === 'master' && adm) {
+      $('clusterPendingBox').classList.remove('hidden');
+      $('clusterPendingInfo').innerHTML = '候选节点 <b>' + esc(adm.name) + '</b> (<code>' + esc(String(adm.nodeId).slice(0, 8)) + '</code>) · 地址 <code>' + esc(adm.url || '-') + '</code> · 当前投票：'
+        + ((adm.votes || []).map((v) => esc(v.name) + (v.ok ? ' ✓' + (v.score != null ? ' (' + v.score + '%)' : '') : ' ✕' + (v.reason ? ' ' + esc(v.reason) : ''))).join('；') || '检测进行中')
+        + (adm.masterVerdict ? ' · 主服测评：' + (adm.masterVerdict.ok ? '通过' : '未通过') + (adm.masterVerdict.score != null ? ' (' + adm.masterVerdict.score + '%)' : '') : '');
+    } else $('clusterPendingBox').classList.add('hidden');
+
+    // 离线/复测未达标绝不自动删除，只提示管理员是否手动移出
+    const offLines = cl.offlineNodes || [];
+    const badProbes = mems.filter((m) => !m.self && m.lastProbe && m.lastProbe.ok === false && !m.offline);
+    const warnNodes = offLines.map((x) => Object.assign({ name: x.name, reason: '链路失联（已标记离线，未自动删除）' }, x))
+      .concat(badProbes.map((x) => ({ nodeId: x.nodeId, name: x.name, reason: '最近测评未通过：' + ((x.lastProbe && x.lastProbe.reason) || '评分/红线不达标') })));
+    if (role === 'master' && warnNodes.length) {
+      $('clusterOfflineBox').innerHTML = '<b>以下成员失联或网络测评未通过，已保留在名单中（不会自动删除）</b>：'
+        + warnNodes.map((x) => '<div class="stepLine" style="margin-top:6px">' + esc(x.name) + ' (<code>' + esc(String(x.nodeId).slice(0, 8)) + '</code>) · ' + esc(x.reason)
+          + ' · <button class="btn sm danger" data-cl-askremove="' + esc(x.nodeId) + '" data-cl-name="' + esc(x.name) + '">是否手动移出？</button></div>').join('');
+      $('clusterOfflineBox').classList.remove('hidden');
+    } else $('clusterOfflineBox').classList.add('hidden');
+
+    const mismatch = cl.versionMismatch || [];
+    if (role === 'master' && mismatch.length) {
+      $('clusterVersionBox').innerHTML = '<span class="badge warn">版本不一致</span> 主服 <code>' + esc(cl.selfVersion || '-') + '</code>，'
+        + mismatch.map((x) => esc(x.name) + ' <code>' + esc(x.version) + '</code>').join('、')
+        + ' · 可用「协调集群分批更新」逐台错峰更新';
+      $('clusterVersionBox').classList.remove('hidden');
+    } else $('clusterVersionBox').classList.add('hidden');
+
+    $('blockListInfo').textContent = (cl.blockedList && cl.blockedList.length) ? ('当前拒绝名单 ' + cl.blockedList.length + ' 台：' + cl.blockedList.map((b) => b.name).join('、')) : '';
+    const fromSel = $('probeFrom'), targetSel = $('probeTarget');
+    if (fromSel) {
+      const cur = fromSel.value;
+      fromSel.innerHTML = '<option value="">主服务器发起</option>' + mems.filter((m) => !m.self && m.connected && !m.offline).map((m) => '<option value="' + esc(m.nodeId) + '">' + esc(m.name) + ' 发起</option>').join('');
+      fromSel.value = cur;
+    }
+    if (targetSel) {
+      const cur = targetSel.value;
+      targetSel.innerHTML = '<option value="">自定义地址</option>' + mems.filter((m) => !m.self).map((m) => '<option value="' + esc(m.nodeId) + '">' + esc(m.name) + '</option>').join('');
+      targetSel.value = cur;
+    }
+
     $('clusterMembersTable').innerHTML = mems.length
-      ? '<table><thead><tr><th>名称</th><th>角色</th><th>节点ID</th><th>互联地址</th><th>状态</th><th>模式</th><th>载荷</th><th>托管房</th><th>评分 / 抖动</th><th>RTT</th><th>操作</th></tr></thead><tbody>'
+      ? '<table><thead><tr><th>名称</th><th>角色</th><th>节点ID</th><th>互联地址</th><th>版本</th><th>状态</th><th>模式</th><th>载荷</th><th>托管房</th><th>评分 / 抖动</th><th>RTT</th><th>操作</th></tr></thead><tbody>'
         + mems.map((m) => {
           const ms = m.stats || {};
           const modeTxt = ms.serverMode === 'host' ? '托管' : (ms.serverMode === 'match' ? '纯匹配' : '-');
@@ -641,10 +706,12 @@
           let act = '-';
           if (m.self) act = '<span class="badge ok">本机</span>';
           else if (m.blocked) act = '<button class="btn sm" data-cl-unblock="' + esc(m.nodeId) + '">解除封禁</button>';
+          else if (m.offline) act = '<button class="btn sm danger" data-cl-askremove="' + esc(m.nodeId) + '" data-cl-name="' + esc(m.name) + '">是否手动移出？</button>';
           else if (m.connected) act = '<button class="btn sm primary" data-cl-ctrl="' + esc(m.nodeId) + '">控制</button>';
           const lp = m.lastProbe || null;
-          const scoreTxt = lp && lp.score != null ? (lp.score + '%' + (lp.jitter != null ? ' · 抖动 ' + lp.jitter + 'ms' : '')) : '-';
-          return '<tr><td><b>' + esc(m.name) + '</b>' + (childNodeId === m.nodeId ? ' <span class="badge">控制中</span>' : '') + '</td><td>' + (m.self || m.role === 'master' ? '主服' : '子服') + '</td><td><code class="inline">' + esc(String(m.nodeId || '').slice(0, 8)) + '</code></td><td><code class="inline">' + esc(m.url || '-') + '</code></td><td>' + (m.self ? '<span class="badge ok">本机</span>' : (m.blocked ? '<span class="badge red">已移出</span>' : (m.connected ? '<span class="badge ok">在线直连</span>' : '<span class="badge warn">离线</span>'))) + '</td><td>' + modeTxt + '</td><td>' + esc(loadTxt) + '</td><td>' + esc(roomsTxt) + '</td><td>' + esc(scoreTxt) + '</td><td>' + (m.rtt != null ? m.rtt + ' ms' : '-') + '</td><td>' + act + '</td></tr>';
+          const scoreTxt = lp && lp.score != null ? (lp.score + '%' + (lp.jitter != null ? ' · 抖动 ' + lp.jitter + 'ms' : '') + (lp.ok === false ? ' · 未达标' : '')) : '-';
+          const stateTxt = m.self ? '<span class="badge ok">本机</span>' : (m.blocked ? '<span class="badge red">已移出</span>' : (m.offline ? '<span class="badge red">离线（未自动删）</span>' : (m.connected ? '<span class="badge ok">在线直连</span>' : '<span class="badge warn">未直连</span>')));
+          return '<tr><td><b>' + esc(m.name) + '</b>' + (childNodeId === m.nodeId ? ' <span class="badge">控制中</span>' : '') + '</td><td>' + (m.self || m.role === 'master' ? '主服' : '子服') + '</td><td><code class="inline">' + esc(String(m.nodeId || '').slice(0, 8)) + '</code></td><td><code class="inline">' + esc(m.url || '-') + '</code></td><td><code>' + esc(m.version || '-') + '</code></td><td>' + stateTxt + '</td><td>' + modeTxt + '</td><td>' + esc(loadTxt) + '</td><td>' + esc(roomsTxt) + '</td><td>' + esc(scoreTxt) + '</td><td>' + (m.rtt != null ? m.rtt + ' ms' : '-') + '</td><td>' + act + '</td></tr>';
         }).join('') + '</tbody></table>'
       : '<div class="hint">暂无成员</div>';
     $('clusterLogs').innerHTML = (cl.joinLog || []).slice(0, 8).map((x) => '<div class="stepLine ' + (x.ok ? 'ok' : 'fail') + '">' + fmtTime(x.ts) + ' · ' + esc(x.msg) + '</div>').join('');
@@ -892,6 +959,7 @@
     const body = { clusterRole: role, nodeName: $('cf_nodeName').value, nodePublicUrl: $('cf_nodePublicUrl').value };
     if (role === 'master') {
       body.clusterMinScore = Number($('cf_clusterMinScore').value);
+      body.clusterUpdateStaggerSec = Number($('cf_clusterUpdateStaggerSec').value);
       body.clusterMaxRttMs = Number($('cf_clusterMaxRttMs').value);
       body.clusterMaxLossPct = Number($('cf_clusterMaxLossPct').value);
       body.clusterRetrySec = Number($('cf_clusterRetrySec').value);
@@ -948,13 +1016,63 @@
   };
   $('btnClusterProbe').onclick = async () => {
     try {
-      const d = await api('/admin/api/cluster', 'POST', { action: 'probe', url: $('probeUrl').value.trim() });
+      const tid = $('probeTarget').value, from = $('probeFrom').value;
+      const body = { action: 'probe', url: $('probeUrl').value.trim(), fromNode: from, targetNodeId: tid };
+      const d = await api('/admin/api/cluster', 'POST', body);
       const r = d.result;
-      $('probeResult').innerHTML = '<span class="badge ' + (r.ok ? 'ok' : 'red') + '">' + (r.ok ? '达标' : '不达标') + '</span> 评分 <b>' + r.score + '%</b>（下限 ' + d.minScore + '%）· 丢包 ' + r.loss + '% · 抖动 ' + r.jitter + 'ms · 延迟 ' + r.rtt + 'ms（红线 ' + d.maxRttMs + 'ms / ' + d.maxLossPct + '%）';
+      const who = from ? ((lastData && lastData.cluster && (lastData.cluster.members || []).find((m) => m.nodeId === from) || {}).name || from.slice(0, 8)) + ' 发起 → ' : '主服发起 → ';
+      $('probeResult').innerHTML = who + '<span class="badge ' + (r.ok ? 'ok' : 'red') + '">' + (r.ok ? '达标' : '不达标') + '</span> 评分 <b>' + r.score + '%</b>（下限 ' + d.minScore + '%）· 丢包 ' + r.loss + '% · 抖动 ' + r.jitter + 'ms · 延迟 ' + r.rtt + 'ms（红线 ' + d.maxRttMs + 'ms / ' + d.maxLossPct + '%）';
+      if (!r.ok && tid) {
+        const mem = ((lastData && lastData.cluster && lastData.cluster.members) || []).find((m) => m.nodeId === tid);
+        $('probeWarnBox').innerHTML = '目标节点 <b>' + esc((mem && mem.name) || tid) + '</b> 本次互测未达标（评分 ' + r.score + '%）。该节点不会被自动删除，是否手动移出？'
+          + ' <button class="btn sm danger" id="btnProbeAskRemove" data-node="' + esc(tid) + '" type="button">是否手动移出？</button>';
+        $('probeWarnBox').classList.remove('hidden');
+      } else $('probeWarnBox').classList.add('hidden');
+      loadStats(false);
     } catch (e) { $('probeResult').textContent = e.message; toast(e.message); }
+  };
+  $('probeWarnBox').addEventListener('click', askRemoveClick);
+  $('clusterOfflineBox').addEventListener('click', askRemoveClick);
+  async function askRemoveClick(e) {
+    const b = e.target && e.target.getAttribute ? e.target : null; if (!b) return;
+    const nid = b.getAttribute('data-cl-askremove') || b.getAttribute('data-node');
+    const nm = b.getAttribute('data-cl-name') || nid;
+    if (!nid) return;
+    if (!confirm('确定把「' + nm + '」从集群中移出？\n取消则仅保留离线/未达标提示，不自动删除。')) return;
+    try {
+      await api('/admin/api/children', 'POST', { action: 'kick', nodeId: nid, mode: 'disconnect', reason: '管理员在体检提示后手动移出' });
+      toast('已手动移出「' + nm + '」'); loadStats(false);
+    } catch (err) { toast(err.message); }
+  }
+  $('btnAdmissionReject').onclick = async () => {
+    if (!confirm('确定手动拒绝本次入群申请？')) return;
+    try { const d = await api('/admin/api/cluster', 'POST', { action: 'rejectAdmission', reason: '主服管理员手动拒绝本次入群', permanent: false }); toast(d.result.reason); loadStats(false); }
+    catch (e) { toast(e.message); }
+  };
+  $('btnAdmissionBan').onclick = async () => {
+    const adm = (lastData && lastData.cluster && lastData.cluster.admissionInfo) || {};
+    if (!confirm('确定拒绝「' + (adm.name || adm.nodeId) + '」加入并永久禁止其再次申请？（可在拒绝名单解除）')) return;
+    try { const d = await api('/admin/api/cluster', 'POST', { action: 'rejectAdmission', reason: '主服管理员拒绝并永久禁止加入', permanent: true }); toast(d.result.reason); loadStats(false); }
+    catch (e) { toast(e.message); }
+  };
+  $('btnAdmissionAccept').onclick = () => toast('入群仍须通过主服与全部现有子服的双向实连及加权评分检测；达标后会自动放行，无需额外操作');
+  $('btnClusterBlock').onclick = async () => {
+    const nid = $('blockNodeId').value.trim(); if (!nid) return toast('请填写要拒绝的节点 ID');
+    try { const d = await api('/admin/api/cluster', 'POST', { action: 'block', nodeId: nid, reason: '主服管理员手动加入拒绝名单' }); $('blockNodeId').value = ''; toast('已拒绝节点 ' + nid.slice(0, 8) + ' 加入集群'); loadStats(false); }
+    catch (e) { toast(e.message); }
+  };
+  $('btnClusterRollingUpdate').onclick = async () => {
+    if (!confirm('确定按错峰顺序逐台更新所有在线子服，最后更新主服？每台子服间隔取自「分批更新错峰」配置。')) return;
+    try {
+      const d = await api('/admin/api/cluster', 'POST', { action: 'rollingUpdate' });
+      const s = d.result.steps || [];
+      toast('集群分批更新已触发：子服 ' + s.length + ' 台（成功 ' + s.filter((x) => x.ok).length + '）+ 主服', 6000);
+      loadStats(false);
+    } catch (e) { toast(e.message, 5000); }
   };
   $('clusterMembersTable').addEventListener('click', async (e) => {
     const t = e.target && e.target.getAttribute ? e.target : null; if (!t) return;
+    if (t.getAttribute('data-cl-askremove')) { await askRemoveClick(e); return; }
     const ctrl = t.getAttribute('data-cl-ctrl'); const unb = t.getAttribute('data-cl-unblock');
     if (ctrl) { selectChild(ctrl); return; }
     if (unb) {

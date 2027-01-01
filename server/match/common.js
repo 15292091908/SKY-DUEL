@@ -57,8 +57,9 @@ const DEFAULT_CONFIG = {
   nodePublicUrl: '',           // 本节点对外可被其它服务器直连的地址（如 ws://公网IP:8788 或 wss://域名）
   clusterKey: '',              // 集群共享密钥（首次启动自动生成，同集群所有节点必须一致）
   clusterSeedsText: '',        // 旧版种子字段（兼容迁移；新部署子服请用 masterUrl）
-  clusterMaxRttMs: 120,        // 准入链路双向平均延迟上限（ms），超过拒绝入群
-  clusterMaxLossPct: 10,       // 准入链路双向丢包率上限（%），超过拒绝入群
+  clusterMaxRttMs: 120,        // 准入链路双向延迟红线（ms），超过直接拒绝入群
+  clusterMaxLossPct: 10,       // 准入链路双向丢包红线（%），超过直接拒绝入群
+  clusterMinScore: 75,         // 准入综合评分门槛（0~100%，丢包权重最大、抖动其次、延迟最小）
   clusterRetrySec: 30,         // 入群被拒后自动重试间隔（秒）
 
   // —— 跨服托管择优与约战组队 ——
@@ -118,8 +119,9 @@ const CONFIG_META = {
   nodePublicUrl:       { label: '本节点对外集群地址（ws://IP:端口 或 wss://域名）', type: 'text', minLen: 0, maxLen: 200, aliases: ['node-url', 'public-url', 'node-public-url'] },
   clusterKey:          { label: '集群共享密钥', type: 'secret', minLen: 6, maxLen: 64, aliases: ['cluster-key', 'clusterkey'] },
   clusterSeedsText:    { label: '旧版集群种子地址（兼容字段）', type: 'text', minLen: 0, maxLen: 600, aliases: ['cluster-seeds', 'seeds', 'cluster-seeds-text'] },
-  clusterMaxRttMs:     { label: '集群准入最大延迟（ms）', type: 'int', min: 10, max: 2000, aliases: ['cluster-max-rtt', 'cluster-rtt'] },
-  clusterMaxLossPct:   { label: '集群准入最大丢包率（%）', type: 'int', min: 0, max: 100, aliases: ['cluster-max-loss', 'cluster-loss'] },
+  clusterMaxRttMs:     { label: '集群准入延迟红线（ms）', type: 'int', min: 10, max: 2000, aliases: ['cluster-max-rtt', 'cluster-rtt'] },
+  clusterMaxLossPct:   { label: '集群准入丢包红线（%）', type: 'int', min: 0, max: 100, aliases: ['cluster-max-loss', 'cluster-loss'] },
+  clusterMinScore:     { label: '集群准入综合评分下限（%，丢失/抖动/延迟加权）', type: 'int', min: 0, max: 100, aliases: ['cluster-min-score', 'cluster-score'] },
   clusterRetrySec:     { label: '入群被拒自动重试间隔（秒）', type: 'int', min: 5, max: 3600, aliases: ['cluster-retry'] },
 
   hostSelectStrategy:  { label: '跨服托管选房策略（smart 自动选最优 / queue 原协调者）', type: 'enum', values: ['smart', 'queue'], aliases: ['host-select', 'host-select-strategy'] },
@@ -237,6 +239,7 @@ function normalizeConfig(raw, base) {
     clusterSeedsText: cleanText(src.clusterSeedsText != null ? src.clusterSeedsText : b.clusterSeedsText, 600, false),
     clusterMaxRttMs: clampInt(src.clusterMaxRttMs != null ? src.clusterMaxRttMs : b.clusterMaxRttMs, 10, 2000, b.clusterMaxRttMs),
     clusterMaxLossPct: clampInt(src.clusterMaxLossPct != null ? src.clusterMaxLossPct : b.clusterMaxLossPct, 0, 100, b.clusterMaxLossPct),
+    clusterMinScore: clampInt(src.clusterMinScore != null ? src.clusterMinScore : b.clusterMinScore, 0, 100, b.clusterMinScore != null ? b.clusterMinScore : 75),
     clusterRetrySec: clampInt(src.clusterRetrySec != null ? src.clusterRetrySec : b.clusterRetrySec, 5, 3600, b.clusterRetrySec),
 
     hostSelectStrategy: normEnum(src.hostSelectStrategy != null ? src.hostSelectStrategy : b.hostSelectStrategy, ['smart', 'queue'], b.hostSelectStrategy || 'smart'),
@@ -407,9 +410,35 @@ function localDateStr(d) {
   return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
 }
 
+// 统一网络质量评分（0~100%，越接近 100 越好）
+// 三项各自 0~100 分后加权：丢包 60% > 抖动 28% > 延迟 12%
+// 单位扣分：1% 丢包 = 1.8 分，1ms 抖动 = 0.42 分，1ms 延迟 = 0.06 分（比例 30 : 7 : 1）
+// 与前端 js/mm.js 的 netScore() 保持完全一致
+function netScoreOf(st) {
+  const o = st || {};
+  const loss = Math.max(0, Number(o.loss) || 0);
+  const jitter = Math.max(0, Number(o.jitter) || 0);
+  const rtt = Math.max(0, Number(o.rtt) || 0);
+  if (loss >= 100 || rtt >= 90000) return 0;
+  const lossS = Math.max(0, 100 - loss * 3);
+  const jitterS = Math.max(0, 100 - jitter * 1.5);
+  const rttS = Math.max(0, 100 - rtt * 0.5);
+  return Math.round((lossS * 0.60 + jitterS * 0.28 + rttS * 0.12) * 10) / 10;
+}
+
+// 由按序 RTT 样本计算抖动（相邻往返时间差的均值，ms）
+function jitterOf(rttList) {
+  const a = (rttList || []).filter((x) => Number.isFinite(x) && x >= 0);
+  if (a.length < 2) return 0;
+  let sum = 0;
+  for (let i = 1; i < a.length; i++) sum += Math.abs(a[i] - a[i - 1]);
+  return Math.round((sum / (a.length - 1)) * 10) / 10;
+}
+
 module.exports = {
   CONFIG_PATH, DEFAULT_CONFIG, CONFIG_META,
   normalizeConfig, resolveConfigKey, parseConfigValue,
   hashPassword, verifyPassword, readConfigFromDisk, writeConfigToDisk, ensureConfigOnDisk,
   maintenanceStartMinutes, validTime, localDateStr, validDomain, cleanDomainInput,
+  netScoreOf, jitterOf,
 };

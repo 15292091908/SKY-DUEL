@@ -7,11 +7,11 @@
 //
 // 新增玩法：在 js/modes/ 下加一个文件夹（mode.json + index.js + net.js + maps.js + maps/ + lobby.css），
 // 开发服务器 / 打包脚本会自动把它写进清单 —— 不用改本文件、lobby.js 或任何 HTML。
-import { resetState } from './match.js?v=1628';
-import { readModes, loadMode } from './mode.js?v=1628';
-import { renderModeTabs, setMenuGm } from './lobby.js?v=1628';
-import { setGamemode } from './state.js?v=1628';
-import './mm.js?v=1628';          // 匹配模式（v3.65）：自建 WS 匹配服撮合，模块内自绑定第四个主按钮
+import { resetState } from './match.js?v=1629';
+import { readModes, loadMode } from './mode.js?v=1629';
+import { renderModeTabs, setMenuGm } from './lobby.js?v=1629';
+import { setGamemode } from './state.js?v=1629';
+import './mm.js?v=1629';          // 匹配模式（v3.65）：自建 WS 匹配服撮合，模块内自绑定第四个主按钮
 
 let modes = [];
 try {
@@ -33,7 +33,7 @@ await loadMode(first.id);          // 加载模式包（index.js / maps.js / net
 resetState();                      // 默认地图来自刚加载的 mode.json
 if (IS_DEDICATED_PAGE) {
   // 服务器托管房主页面：不预载默认玩法包/3D 展示，直接由 dedicated.js 按房间指定玩法加载一次
-  const dm = await import('./dedicated.js?v=1628');
+  const dm = await import('./dedicated.js?v=1629');
   dm.initDedicatedHost();
 } else {
   await setMenuGm(first.id);

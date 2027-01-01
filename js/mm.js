@@ -21,18 +21,18 @@ import {
   mapLobbyTimerId, pickTimer, myTeam,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostPeerId,
   setMapLobbyTimerId, setPickTimer, setGamemode, setPickPhase, setMyPickSide, setPickDealPending, setLobbyPickedMap,
-} from './state.js?v=1628';
-import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1628';
-import { loadMode, modeField } from './mode.js?v=1628';
-import { $ } from './hud.js?v=1628';
-import { audio } from './core.js?v=1628';
-import { hideAllPanels, showMenuBox, showMpSub } from './lobby.js?v=1628';
-import { resetState } from './match.js?v=1628';
-import { Net, WsNet, cleanName } from './net.js?v=1628';
-import { wireNet, resetNetState } from './netev.js?v=1628';
-import { resetSdpState } from './sdp.js?v=1628';
-import { backToMenu } from './reset.js?v=1628';
-import { onNetTeardown } from './netclose.js?v=1628';
+} from './state.js?v=1629';
+import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1629';
+import { loadMode, modeField } from './mode.js?v=1629';
+import { $ } from './hud.js?v=1629';
+import { audio } from './core.js?v=1629';
+import { hideAllPanels, showMenuBox, showMpSub } from './lobby.js?v=1629';
+import { resetState } from './match.js?v=1629';
+import { Net, WsNet, cleanName } from './net.js?v=1629';
+import { wireNet, resetNetState } from './netev.js?v=1629';
+import { resetSdpState } from './sdp.js?v=1629';
+import { backToMenu } from './reset.js?v=1629';
+import { onNetTeardown } from './netclose.js?v=1629';
 
 const PROTO = 1;
 const HTTP_PROBE_MS = 4000;
@@ -43,7 +43,7 @@ const PEER_CONNECT_LIMIT_MS = 25000;   // 个体 / 小组连接超时（服务�
 const M = {
   urlRaw: '', httpBase: '', wsUrl: '', serverOk: false, serverInfo: null,
   // 主服务器地址（玩家只填这一个）：httpBase/wsBase 指向主服；最终撮合连接的是测速选出的最优节点
-  masterRaw: '', masterHttpBase: '', masterWsBase: '', srvList: [], selResults: [], candList: [], candIdx: 0, connectingNode: false,
+  masterRaw: '', masterHttpBase: '', masterWsBase: '', srvList: [], selResults: [], candList: [], candIdx: 0, candTries: 0, connectingNode: false,
   selected: { nodeId: '', name: '', role: '', mode: '', base: '', epMode: '' },
   selSeq: 0, epoch: 0, attempt: 0, maxAttempts: 0, failoverSec: 9, prevHost: '', party: '',
   hostedActive: false, recoveringHostLoss: false, favs: [],
@@ -173,7 +173,7 @@ function bindChoices() {
   }
 }
 
-// ---------------- 集群节点测速与服务器选择（丢包优先、延迟其次） ----------------
+// ---------------- 集群节点测速与服务器选择（加权评分：丢包 60% > 抖动 28% > 延迟 12%） ----------------
 function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function pageAllowsWs(base) {
   try {
@@ -195,11 +195,38 @@ function buildServerEndpoints(s) {
   if (s.role === 'child' && s.nodeId && M.masterWsBase) eps.push({ base: M.masterWsBase + '/edge/' + encodeURIComponent(s.nodeId), epMode: 'edge' });
   return eps;
 }
-// 单个节点 /probe 测速：发出 6 个探测包，短截止 420ms 内未回包记为丢包（浏览器 WS 无法读网卡丢包，用超时/重传丢失率作为口径），中位 RTT
+// 统一网络质量评分（0~100%，越接近 100 越好；与服务端 common.js netScoreOf 一致）
+// 丢包分×60% + 抖动分×28% + 延迟分×12%；单位扣分：1% 丢包=1.8 分，1ms 抖动=0.42 分，1ms 延迟=0.06 分
+function netScore(st) {
+  const loss = Math.max(0, Number(st.loss) || 0);
+  const jitter = Math.max(0, Number(st.jitter) || 0);
+  const rtt = Math.max(0, Number(st.rtt) || 0);
+  if (loss >= 100 || rtt >= 90000) return 0;
+  const lossS = Math.max(0, 100 - loss * 3);
+  const jitterS = Math.max(0, 100 - jitter * 1.5);
+  const rttS = Math.max(0, 100 - rtt * 0.5);
+  return Math.round((lossS * 0.60 + jitterS * 0.28 + rttS * 0.12) * 10) / 10;
+}
+function jitterOf(rttList) {
+  const a = (rttList || []).filter((x) => Number.isFinite(x) && x >= 0);
+  if (a.length < 2) return 0;
+  let sum = 0;
+  for (let i = 1; i < a.length; i++) sum += Math.abs(a[i] - a[i - 1]);
+  return Math.round((sum / (a.length - 1)) * 10) / 10;
+}
+function scoreCompare(a, b) {
+  return ((b.score != null ? b.score : netScore(b)) - (a.score != null ? a.score : netScore(a)))
+    || ((a.loss >= 100 ? 1 : 0) - (b.loss >= 100 ? 1 : 0))
+    || ((a.loss || 0) - (b.loss || 0))
+    || ((a.jitter || 0) - (b.jitter || 0))
+    || ((a.rtt || 0) - (b.rtt || 0))
+    || ((a.order || 0) - (b.order || 0));
+}
+// 单个节点 /probe 测速：发出 6 个探测包，短截止 420ms 内未回包记为丢包（浏览器 WS 无法读网卡丢包，用超时/重传丢失率作为口径），中位 RTT、相邻 RTT 差均值作抖动，再算综合评分
 function probeEndpoint(base) {
   return new Promise((resolve) => {
     const N = 6, INTERVAL = 70, DEADLINE = 420;
-    const st = new Array(N).fill('pending'), sentTs = new Array(N).fill(0), rtts = [];
+    const st = new Array(N).fill('pending'), sentTs = new Array(N).fill(0), rttBySeq = new Array(N).fill(-1), rtts = [];
     let ws = null, sent = 0, done = false;
     const finish = () => {
       if (done) return; done = true; clearTimeout(totalTimer);
@@ -208,7 +235,9 @@ function probeEndpoint(base) {
       const loss = Math.round(((N - ok) / N) * 1000) / 10;
       let rtt = 9999;
       if (rtts.length) { const a = rtts.slice().sort((x, y) => x - y); rtt = Math.round(a[Math.floor((a.length - 1) / 2)] * 10) / 10; }
-      resolve({ loss, rtt, ok: ok > 0 });
+      const jitter = jitterOf(rttBySeq.filter((x) => x >= 0));
+      const score = loss >= 100 ? 0 : netScore({ loss, jitter, rtt });
+      resolve({ loss, jitter, rtt, score, ok: ok > 0 });
     };
     const totalTimer = setTimeout(finish, 4000);
     const maybe = () => { if (done || sent < N) return; for (const x of st) if (x === 'pending') return; finish(); };
@@ -230,7 +259,8 @@ function probeEndpoint(base) {
       if (!d || d.t !== 'pong' || typeof d.seq !== 'number') return;
       const s = d.seq;
       if (s < 0 || s >= N || st[s] !== 'pending') return;
-      st[s] = 'ok'; rtts.push(Math.max(0, performance.now() - sentTs[s])); maybe();
+      const r = Math.max(0, performance.now() - sentTs[s]);
+      st[s] = 'ok'; rttBySeq[s] = r; rtts.push(r); maybe();
     };
     ws.onerror = () => { if (sent === 0) finish(); };
     ws.onclose = () => { if (!done) { for (let i = 0; i < N; i++) if (st[i] === 'pending') st[i] = 'lost'; finish(); } };
@@ -249,14 +279,14 @@ function paintServerList(stage) {
     let metric = '等待测速';
     if (r) {
       if (r.loss >= 100) metric = '不可达';
-      else metric = '丢包 ' + (r.loss || 0) + '% · 延迟 ' + (r.rtt >= 9999 ? '-' : r.rtt + 'ms') + (r.epMode === 'edge' ? ' · 主服转发' : ' · 直连');
+      else metric = '评分 ' + (r.score != null ? r.score : netScore(r)) + '% · 丢包 ' + (r.loss || 0) + '% · 抖动 ' + (r.jitter != null ? r.jitter : 0) + 'ms · 延迟 ' + (r.rtt >= 9999 ? '-' : r.rtt + 'ms') + (r.epMode === 'edge' ? ' · 主服转发' : ' · 直连');
     }
     return '<div class="mmSrvRow' + (isSel ? ' sel' : '') + '"><span class="mmSrvName">' + (isSel ? '★ ' : '') + escHtml(s.name || s.nodeId) + '</span>'
       + '<span class="mmSrvTag">' + (s.role === 'master' ? '主服' : (s.role === 'child' ? '子服' : '节点')) + ' · ' + mode + '</span>'
       + '<span class="mmSrvStat">' + escHtml(metric) + '</span><span class="mmSrvLoad">载荷 ' + escHtml(load) + '</span></div>';
   }).join('');
-  const hint = stage === 'probing' ? '正在测速：优先选择丢包最低的服务器，丢包相同再比延迟…'
-    : (stage === 'done' ? '已按「丢包优先、延迟其次」自动选择最优节点（★ 为当前选用）' : '集群节点名单（开始匹配时自动测速择优）');
+  const hint = stage === 'probing' ? '正在测速：按加权评分择优（丢包权重最大、抖动其次、延迟最小）…'
+    : (stage === 'done' ? '已按加权评分（越接近 100% 越优先）自动选择节点（★ 为当前选用）' : '集群节点名单（开始匹配时自动测速评分择优）');
   box.innerHTML = '<div class="mmSrvHint">' + hint + '</div>' + rows;
   box.classList.remove('hidden');
 }
@@ -279,9 +309,9 @@ async function measureAndRankServers() {
   const srv = M.srvList && M.srvList.length ? M.srvList : await fetchServerList();
   if (srv.length <= 1) {
     const s = srv[0];
-    M.selResults = [{ server: s, base: M.masterWsBase, epMode: 'direct', loss: 0, rtt: 0, order: 0 }];
+    M.selResults = [{ server: s, base: M.masterWsBase, epMode: 'direct', loss: 0, jitter: 0, rtt: 0, score: 100, order: 0 }];
     paintServerList('idle');
-    return [{ server: s, base: M.masterWsBase, epMode: 'direct', loss: 0, rtt: 0, order: 0 }];
+    return [{ server: s, base: M.masterWsBase, epMode: 'direct', loss: 0, jitter: 0, rtt: 0, score: 100, order: 0 }];
   }
   M.selResults = []; paintServerList('probing');
   const jobs = [];
@@ -289,17 +319,17 @@ async function measureAndRankServers() {
     const eps = buildServerEndpoints(s);
     eps.forEach((ep, ei) => { jobs.push({ s, ep, order: si * 10 + ei }); });
   });
-  await Promise.all(jobs.map(async (j) => { const r = await probeEndpoint(j.ep.base); j.loss = r.loss; j.rtt = r.rtt; }));
+  await Promise.all(jobs.map(async (j) => { const r = await probeEndpoint(j.ep.base); j.loss = r.loss; j.jitter = r.jitter; j.rtt = r.rtt; j.score = r.score; }));
   const bestBySrv = new Map();
   for (const j of jobs) {
     const cur = bestBySrv.get(j.s);
-    if (!cur || j.loss < cur.loss || (j.loss === cur.loss && j.rtt < cur.rtt) || (j.loss === cur.loss && j.rtt === cur.rtt && j.order < cur.order)) {
-      bestBySrv.set(j.s, { server: j.s, base: j.ep.base, epMode: j.ep.epMode, loss: j.loss, rtt: j.rtt, order: j.order });
+    if (!cur || scoreCompare(j, cur) < 0) {
+      bestBySrv.set(j.s, { server: j.s, base: j.ep.base, epMode: j.ep.epMode, loss: j.loss, jitter: j.jitter, rtt: j.rtt, score: j.score, order: j.order });
     }
   }
   const all = [...bestBySrv.values()];
   M.selResults = all.map((x) => Object.assign({}, x));
-  all.sort((a, b) => (a.loss - b.loss) || (a.rtt - b.rtt) || (a.order - b.order));   // 丢包低者优先；丢包相同比延迟；再相同按名单/直连优先
+  all.sort(scoreCompare);   // 综合评分越接近 100% 越优先；同分再比丢包、抖动、延迟、名单顺序
   return all;
 }
 function closeMatchSocketOnly() {
@@ -319,10 +349,24 @@ function onSelectExhausted() {
 function onCandidateConnectFail(reason) {
   if (!M.connectingNode) return;
   M.connectingNode = false; clearTimer('connect');
-  pushDiag('节点 ' + (M.selected.name || '') + ' 连接失败：' + reason);
   const ws = M.ws; M.ws = null; M.wsOpen = false;
   if (ws) { try { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; } catch (e) {} try { ws.close(); } catch (e) {} }
   const mySel = M.selSeq;
+  M.candTries = (M.candTries || 0) + 1;
+  // 同一节点先快速重试一次（共 2 次），仍失败则切到评分排名下一台服务器
+  if (M.candTries < 2) {
+    pushDiag('节点 ' + (M.selected.name || '') + ' 第 1 次连接失败：' + reason + '，0.8 秒后重试该节点');
+    setStatus((M.selected.name || '节点') + ' 连接失败，正在重试（1/2）…');
+    M.connectingNode = true;   // 重试间隙保持“正在选服连接”状态，避免巡检误判为掉线
+    M.timers.connect = setTimeout(() => {
+      if (M.selSeq !== mySel || !M.connectingNode || !M.wantQueue) return;
+      clearTimer('connect');
+      M.timers.connect = setTimeout(() => { if (M.connectingNode && !M.wsOpen && M.wantQueue) onCandidateConnectFail('连接超时'); }, 4500);
+      openMatchSocket();
+    }, 800);
+    return;
+  }
+  pushDiag('节点 ' + (M.selected.name || '') + ' 重试 2 次仍失败（' + reason + '），切换下一个节点');
   if (M.candIdx + 1 < M.candList.length) {
     setStatus((M.selected.name || '节点') + ' 暂时不可用，正在切换下一个节点…');
     connectCandidate(M.candIdx + 1, mySel);
@@ -332,7 +376,7 @@ function connectCandidate(i, mySel) {
   if (mySel != null && mySel !== M.selSeq) return;
   if (!M.wantQueue || M.phase === 'off' || M.phase === 'panel') return;
   if (i >= M.candList.length) { onSelectExhausted(); return; }
-  const c = M.candList[i]; M.candIdx = i;
+  const c = M.candList[i]; M.candIdx = i; M.candTries = 0;
   M.selected = {
     nodeId: (c.server && c.server.nodeId) || '', name: (c.server && c.server.name) || '匹配服务器',
     role: (c.server && c.server.role) || '', mode: c.serverMode, base: c.base, epMode: c.epMode,
@@ -345,17 +389,18 @@ function connectCandidate(i, mySel) {
   M.connectingNode = true;
   clearTimer('connect'); clearTimer('retry');
   closeMatchSocketOnly();
-  pushDiag('选择节点「' + M.selected.name + '」（' + (c.epMode === 'edge' ? '主服转发' : '直连') + '，丢包 ' + (c.loss | 0) + '%，延迟 ' + (c.rtt >= 9999 ? '-' : c.rtt + 'ms') + '）');
+  const scoreTxt = c.score != null ? c.score + '%' : netScore(c) + '%';
+  pushDiag('选择节点「' + M.selected.name + '」（评分 ' + scoreTxt + ' · ' + (c.epMode === 'edge' ? '主服转发' : '直连') + '，丢包 ' + (c.loss | 0) + '%，抖动 ' + (c.jitter != null ? c.jitter : 0) + 'ms，延迟 ' + (c.rtt >= 9999 ? '-' : c.rtt + 'ms') + '）');
   M.timers.connect = setTimeout(() => { if (M.connectingNode && !M.wsOpen && M.wantQueue) onCandidateConnectFail('连接超时'); }, 4500);
   openMatchSocket();
-  setStatus('已选「' + M.selected.name + '」（丢包 ' + (c.loss | 0) + '% · 延迟 ' + (c.rtt >= 9999 ? '-' : c.rtt + 'ms') + '）· 正在连接…');
+  setStatus('已选「' + M.selected.name + '」（评分 ' + scoreTxt + ' · 丢包 ' + (c.loss | 0) + '% · 抖动 ' + (c.jitter != null ? c.jitter : 0) + 'ms · 延迟 ' + (c.rtt >= 9999 ? '-' : c.rtt + 'ms') + '）· 正在连接…');
   updateButtons();
 }
 async function beginServerSelection() {
   const mySel = ++M.selSeq;
   if (!M.masterWsBase) { M.phase = 'panel'; M.wantQueue = false; setStatus('未配置主服务器地址'); updateButtons(); return; }
   M.connectingNode = false; closeMatchSocketOnly();
-  if (M.srvList && M.srvList.length > 1) { setStatus('正在测速选择丢包/延迟最低的服务器…'); paintServerList('probing'); }
+  if (M.srvList && M.srvList.length > 1) { setStatus('正在测速并按加权评分选择最优服务器…'); paintServerList('probing'); }
   else setStatus('正在连接主服务器…');
   updateButtons();
   let ranked = [];
@@ -364,15 +409,15 @@ async function beginServerSelection() {
     if (mySel !== M.selSeq || !M.wantQueue || M.phase === 'off' || M.phase === 'panel') return;
     ranked = await measureAndRankServers();
   } catch (e) {
-    ranked = [{ server: { nodeId: M.masterNodeId || 'master', name: '主服务器', role: 'standalone' }, base: M.masterWsBase, epMode: 'direct', loss: 0, rtt: 0, order: 0 }];
+    ranked = [{ server: { nodeId: M.masterNodeId || 'master', name: '主服务器', role: 'standalone' }, base: M.masterWsBase, epMode: 'direct', loss: 0, jitter: 0, rtt: 0, score: 100, order: 0 }];
   }
   if (mySel !== M.selSeq || !M.wantQueue || M.phase === 'off' || M.phase === 'panel') return;
   if (!ranked || !ranked.length) { onSelectExhausted(); return; }
   M.candList = ranked.map((r) => Object.assign({}, r, { serverMode: ((r.server && r.server.stats && r.server.stats.serverMode) || M.serverMode || 'match') }));
-  M.candList.sort((a, b) => ((a.loss >= 100 ? 1 : 0) - (b.loss >= 100 ? 1 : 0)) || (a.loss - b.loss) || (a.rtt - b.rtt) || (a.order - b.order));
+  M.candList.sort(scoreCompare);
   if (M.srvList && M.srvList.length > 1) {
     const best = M.candList[0];
-    setStatus('测速完成：将连接「' + ((best.server && best.server.name) || '节点') + '」（丢包 ' + (best.loss | 0) + '% · 延迟 ' + (best.rtt >= 9999 ? '-' : best.rtt + 'ms') + '）');
+    setStatus('测速完成：将连接「' + ((best.server && best.server.name) || '节点') + '」（评分 ' + (best.score != null ? best.score : netScore(best)) + '% · 丢包 ' + (best.loss | 0) + '% · 抖动 ' + (best.jitter != null ? best.jitter : 0) + 'ms · 延迟 ' + (best.rtt >= 9999 ? '-' : best.rtt + 'ms') + '）');
   }
   connectCandidate(0, mySel);
 }
@@ -464,7 +509,7 @@ async function probeServer(silent) {
     const qCount = d.queued != null ? d.queued : 0;
     const n = M.srvList.length;
     const modeTag = M.serverMode === 'host' ? '托管一体服（服务器当房主）' : '纯匹配服（玩家直连）';
-    const head = n > 1 ? ('主服务器（集群 ' + n + ' 台 · 自动选择丢包/延迟最低节点）') : (d.clusterRole === 'master' ? '主服务器 · 子服务器均离线' : modeTag);
+    const head = n > 1 ? ('主服务器（集群 ' + n + ' 台 · 自动按加权评分择优）') : (d.clusterRole === 'master' ? '主服务器 · 子服务器均离线' : modeTag);
     renderProbeStatus('✓ ' + head + ' · 在线 ' + (d.online | 0) + ' 人 · 排队 ' + qCount + ' 人' +
       (n <= 1 && M.serverMode === 'match' ? ' · 上限载荷 ' + (d.maxLoad || '') : '') +
       (d.note ? ' · ' + d.note : '') + (d.draining ? ' · 维护中' : ''), true);
@@ -1391,7 +1436,7 @@ if (typeof window !== 'undefined') {
     status: M.statusText, serverMode: M.serverMode, rosterN: roster.length, netsN: Object.keys(nets).length,
     epoch: M.epoch, attempt: M.attempt, maxAttempts: M.maxAttempts, failovers: M.diag.failovers, diag: M.diag.events.slice(-8),
     hostedActive: M.hostedActive, selected: Object.assign({}, M.selected), srvList: (M.srvList || []).map((s) => ({ nodeId: s.nodeId, name: s.name, role: s.role, mode: (s.stats && s.stats.serverMode) || '' })),
-    selResults: (M.selResults || []).map((x) => ({ name: (x.server && x.server.name) || '', nodeId: (x.server && x.server.nodeId) || '', epMode: x.epMode, loss: x.loss, rtt: x.rtt, chosen: !!x.chosen })),
+    selResults: (M.selResults || []).map((x) => ({ name: (x.server && x.server.name) || '', nodeId: (x.server && x.server.nodeId) || '', epMode: x.epMode, loss: x.loss, jitter: x.jitter, rtt: x.rtt, score: x.score, chosen: !!x.chosen })),
     ded: M.dedicatedNet ? { closed: M.dedicatedNet.closed, connected: M.dedicatedNet.connected, url: M.dedicatedNet.url, code: M.dedicatedNet.closeCode || 0, reason: M.dedicatedNet.closeReason || '' } : null,
   });
 }

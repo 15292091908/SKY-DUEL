@@ -347,7 +347,7 @@ async function doCluster(argv) {
     out('集群角色：' + (cfg.clusterRole || 'none') + '（none 单机 / master 主服务器 / child 子服务器）');
     out('本节点名称：' + (cfg.nodeName || '(默认)') + '   本节点对外集群地址：' + (cfg.nodePublicUrl || (cfg.domain ? ('wss://' + cfg.domain) : 'ws://自动取本机IP:' + cfg.port)));
     if (cfg.clusterRole === 'child') out('主服务器地址：' + (cfg.masterUrl || '(未配置)'));
-    out('准入阈值：延迟 ≤ ' + cfg.clusterMaxRttMs + 'ms，丢包 ≤ ' + cfg.clusterMaxLossPct + '%   被拒重试：' + cfg.clusterRetrySec + ' 秒');
+    out('准入阈值：综合评分 ≥ ' + cfg.clusterMinScore + '%（丢包权重最大、抖动其次、延迟最小），延迟 ≤ ' + cfg.clusterMaxRttMs + 'ms，丢包 ≤ ' + cfg.clusterMaxLossPct + '%   被拒重试：' + cfg.clusterRetrySec + ' 秒');
     if (h) {
       out('运行态：' + (h.clusterState || 'disabled') + '   成员 ' + (h.clusterMembers || 0) + ' 台   直连链路 ' + (h.clusterLinks || 0) + '   在线子服 ' + (h.clusterChildren || 0));
       if (h.clusterPaused) out('当前已断开与主服的连接（重启服务后会重新申请入群）');

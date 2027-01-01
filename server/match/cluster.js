@@ -3,8 +3,9 @@
 // 拓扑与规则（v4.4.0 定案）：
 //   · 1 台主服务器（clusterRole=master）+ N 台子服务器（clusterRole=child）。主服务器既是控制面，也可参与撮合/托管。
 //   · 子服务器之间的链路：除主↔子直连外，所有子服务器两两直接建立 P2P 全互联（Mesh 完全图，不经第三台转发）。
-//   · 入群准入（严格全员通过）：新子服 C 连接主服后，主服协调 C 与「主服自己 + 所有现有子服」逐一直连并双向测延迟/丢包；
-//     任一现有成员不通过（或无法直连/超时），主服整体拒绝 C 入群，同时通知所有成员中止候选关系；主服与其它已通过成员都不会保留 C。
+//   · 入群准入（严格全员通过 + 双向实连）：新子服 C 连接主服后，主服协调 C 与「主服自己 + 所有现有子服」逐一直连，
+//     既测 C→现有子服也测现有子服→C 的实际建链；双向均按加权评分（丢包 60% > 抖动 28% > 延迟 12%）与红线检测；
+//     任一现有成员不通过（或反复连不上/超时），主服整体拒绝 C 入群，同时通知所有成员中止候选关系；主服与其它已通过成员都不会保留 C。
 //   · 子服务器可以没有域名：子服对外只需一个主服与其它子服能直连的集群地址（默认自动取本机 IP:服务端口）；
 //     玩家浏览器侧由主服 /edge/<nodeId>/... 反向代理兜底（主服域名 HTTPS 即可），玩家只需记住主服地址。
 //   · 控制面：子服务器的配置/黑白名单/DDNS/重启/关闭/断开等由主服通过 ctrlReq 统一下发；子服本地只保留断连、关闭、重启、看流量。
@@ -15,6 +16,21 @@ const crypto = require('crypto');
 const os = require('os');
 const { connectWs } = require('./wsclient.js');
 const { acceptWsUpgrade, httpReject } = require('./wsutil.js');
+let netScoreOf, jitterOf;
+try { ({ netScoreOf, jitterOf } = require('./common.js')); } catch (e) {}
+if (typeof netScoreOf !== 'function') {
+  netScoreOf = (st) => {
+    const o = st || {}, loss = Math.max(0, Number(o.loss) || 0), jitter = Math.max(0, Number(o.jitter) || 0), rtt = Math.max(0, Number(o.rtt) || 0);
+    if (loss >= 100 || rtt >= 90000) return 0;
+    return Math.round((Math.max(0, 100 - loss * 3) * 0.60 + Math.max(0, 100 - jitter * 1.5) * 0.28 + Math.min(100, Math.max(0, 100 - rtt * 0.5)) * 0.12) * 10) / 10;
+  };
+  jitterOf = (list) => {
+    const a = (list || []).filter((x) => Number.isFinite(x) && x >= 0);
+    if (a.length < 2) return 0;
+    let s = 0; for (let i = 1; i < a.length; i++) s += Math.abs(a[i] - a[i - 1]);
+    return Math.round((s / (a.length - 1)) * 10) / 10;
+  };
+}
 
 const PROBE_COUNT = 10;
 const PROBE_INTERVAL_MS = 80;
@@ -224,6 +240,22 @@ class ClusterManager {
       this._onCandidateInbound(w, d);
       return;
     }
+    // 现有子服 → 候选节点的反向实连预检（验证候选 nodePublicUrl 对全部现有成员真实可达）
+    if (w.role === 'prelink') {
+      if (this.isMaster() || this.admitted || !this.joinSession || !this.joinSession.nonce || this.joinSession.nonce !== d.nonce) {
+        w.send({ t: 'err', reason: '当前节点不接受反向实连预检' }); w.close(); return;
+      }
+      if (process.env.MM_TEST_REVERSE_FAIL === '1') {
+        w.send({ t: 'err', reason: '反向实连预检被拒绝（测试注入）' }); w.close(); return;
+      }
+      const probeId = String(d.probeId || 'rp_' + this.joinSession.nonce.slice(-5));
+      this._measure(w, { role: 'lead', probeId, maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct, minScore: this.cfg().clusterMinScore })
+        .then((v) => {
+          try { w.send({ t: 'pDecide', probeId, verdict: v }); } catch (e) {}
+          setTimeout(() => { try { w.close(); } catch (e) {} }, 350);
+        });
+      return;
+    }
     if (w.role === 'member') {
       if (!this.members.has(w.nodeId) || w.nodeId === this.selfId()) {
         w.send({ t: 'notMember', reason: '本节点不在当前集群成员名单中，请重新入群' });
@@ -356,12 +388,14 @@ class ClusterManager {
 
   // ---------------- 延迟/丢包探测（lead/follow，数据窗口完成后取中位数，防高负载误判） ----------------
   _replyPong(w, d) {
-    const onCandIn = !!(w && w.isInbound && w.role === 'candidate');
+    const onCandIn = !!(w && w.isInbound && (w.role === 'candidate' || w.role === 'prelink'));
     const extraDelay = Number(process.env.MM_TEST_PING_DELAY_MS || 0) + (onCandIn && process.env.MM_TEST_SLOW_FOR_CAND === '1' ? 260 : 0);
+    const jitterMs = Number(process.env.MM_TEST_PING_JITTER_MS || 0) + (onCandIn && process.env.MM_TEST_JITTER_FOR_CAND === '1' ? 260 : 0);
+    const delay = extraDelay + (jitterMs > 0 ? ((w._jpFlip = (w._jpFlip || 0) + 1) % 2 ? jitterMs : 0) : 0);
     const dropPct = Number(process.env.MM_TEST_PING_DROP_PCT || 0) + (onCandIn && process.env.MM_TEST_DROP_FOR_CAND === '1' ? 45 : 0);
     if (dropPct > 0 && Math.random() * 100 < dropPct) return;
     const sendIt = () => { try { w.send({ t: 'pPong', probeId: d.probeId, seq: d.seq, ts: d.ts }); } catch (e) {} };
-    if (extraDelay > 0) setTimeout(sendIt, extraDelay); else sendIt();
+    if (delay > 0) setTimeout(sendIt, delay); else sendIt();
   }
 
   _measure(w, opts) {
@@ -370,20 +404,25 @@ class ClusterManager {
     const role = o.role || 'lead';
     const maxRtt = Number(o.maxRttMs != null ? o.maxRttMs : this.cfg().clusterMaxRttMs);
     const maxLoss = Number(o.maxLossPct != null ? o.maxLossPct : this.cfg().clusterMaxLossPct);
+    const minScore = Number(o.minScore != null ? o.minScore : this.cfg().clusterMinScore);
     const self = this;
     return new Promise((resolve) => {
-      const sentTs = new Set(), rtts = [];
+      const sentTs = new Set(), rtts = [], rttBySeq = {};
       let peerStat = null, done = false, sentCount = 0, lastSentAt = 0, statSent = false, deciding = false;
       const timers = [];
       const localStat = () => {
         const n = rtts.length;
         let rtt = 99999;
         if (n) {
-          // 准入判定取最小 RTT：反映链路真实基础延迟，避免宿主机 CPU 抖动/调度排队把正常链路误判为高延迟
+          // 准入判定取最小 RTT 作为基础延迟，抖动单列（相邻 RTT 差均值），避免宿主机调度抖动重复压低延迟分
           const sorted = rtts.slice().sort((x, y) => x - y);
           rtt = sorted[0];
         }
-        return { rtt: Math.round(rtt * 10) / 10, loss: Math.round(((PROBE_COUNT - n) / PROBE_COUNT) * 1000) / 10 };
+        const loss = Math.round(((PROBE_COUNT - n) / PROBE_COUNT) * 1000) / 10;
+        const seqOrder = Object.keys(rttBySeq).map(Number).sort((a, b) => a - b).map((k) => rttBySeq[k]);
+        const jitter = jitterOf(seqOrder);
+        const rttR = Math.round(rtt * 10) / 10;
+        return { rtt: rttR, loss, jitter, score: netScoreOf({ rtt: rttR, loss, jitter }) };
       };
       const finish = (v) => {
         if (done) return;
@@ -399,13 +438,15 @@ class ClusterManager {
           if (d.t === 'pPong') {
             if (!sentTs.has(d.seq) || typeof d.ts !== 'number') return true;
             sentTs.delete(d.seq);
-            rtts.push(Math.max(0, Date.now() - d.ts));
+            const r = Math.max(0, Date.now() - d.ts);
+            rttBySeq[d.seq] = r; rtts.push(r);
             return true;
           }
-          if (d.t === 'pStat') { peerStat = { rtt: Number(d.rtt), loss: Number(d.loss) }; return true; }
+          if (d.t === 'pStat') { peerStat = { rtt: Number(d.rtt), loss: Number(d.loss), jitter: Number(d.jitter) || 0 }; return true; }
           if (d.t === 'pDecide') { finish(d.verdict || { ok: false, rtt: 99999, loss: 100 }); return true; }
           return false;
         },
+        cancel: (reason) => finish({ ok: false, rtt: 99999, loss: 100, jitter: 0, score: 0, reason: reason || '链路探测中止' }),
       };
       let seq = 0;
       timers.push(setInterval(() => {
@@ -424,11 +465,13 @@ class ClusterManager {
           deciding = true;
           setImmediate(() => setImmediate(() => {
             if (done) return;
-            const ls = localStat(), ps = peerStat || { rtt: 99999, loss: 100 };
+            const ls = localStat(), ps = peerStat || { rtt: 99999, loss: 100, jitter: 0 };
             const rtt = Math.round(Math.max(ls.rtt, ps.rtt) * 10) / 10;
             const loss = Math.round(Math.max(ls.loss, ps.loss) * 10) / 10;
-            const ok = Number.isFinite(rtt) && rtt <= maxRtt && loss <= maxLoss;
-            const v = { ok, rtt, loss, localRtt: ls.rtt, localLoss: ls.loss, peerRtt: ps.rtt, peerLoss: ps.loss };
+            const jitter = Math.round(Math.max(ls.jitter, ps.jitter || 0) * 10) / 10;
+            const score = netScoreOf({ rtt, loss, jitter });
+            const ok = Number.isFinite(rtt) && rtt <= maxRtt && loss <= maxLoss && score >= minScore;
+            const v = { ok, rtt, loss, jitter, score, minScore, localRtt: ls.rtt, localLoss: ls.loss, localJitter: ls.jitter, peerRtt: ps.rtt, peerLoss: ps.loss, peerJitter: ps.jitter };
             try { w.send({ t: 'pDecide', probeId, verdict: v }); } catch (e) {}
             finish(v);
           }));
@@ -439,20 +482,29 @@ class ClusterManager {
         const ls = localStat();
         const rtt = role === 'lead' ? Math.round(Math.max(ls.rtt, (peerStat && peerStat.rtt) || ls.rtt)) : ls.rtt;
         const loss = role === 'lead' ? Math.max(ls.loss, (peerStat && peerStat.loss) || ls.loss) : ls.loss;
-        const v = { ok: rtt <= maxRtt && loss <= maxLoss, rtt, loss };
+        const jitter = role === 'lead' ? Math.max(ls.jitter, (peerStat && peerStat.jitter) || 0) : ls.jitter;
+        const score = netScoreOf({ rtt, loss, jitter });
+        const v = { ok: rtt <= maxRtt && loss <= maxLoss && score >= minScore, rtt, loss, jitter, score, minScore };
         if (role === 'lead') { try { w.send({ t: 'pDecide', probeId, verdict: v }); } catch (e) {} }
         finish(v);
       }, 15000));
     });
   }
 
+  _verdictBody(v) {
+    const minScore = this.cfg().clusterMinScore, maxRtt = this.cfg().clusterMaxRttMs, maxLoss = this.cfg().clusterMaxLossPct;
+    const score = v.score != null ? v.score : netScoreOf(v);
+    const rBad = v.rtt > maxRtt, lBad = v.loss > maxLoss, sBad = score < minScore;
+    const parts = [];
+    if (lBad) parts.push('丢包 ' + v.loss + '% 超红线 ' + maxLoss + '%');
+    if (rBad) parts.push('延迟 ' + v.rtt + 'ms 超红线 ' + maxRtt + 'ms');
+    if (sBad && !lBad && !rBad) parts.push('综合评分 ' + score + '% 低于准入下限 ' + minScore + '%（丢包权重最大、抖动其次、延迟最小）');
+    if (!parts.length) parts.push('双向实连或加权评分未达标（评分 ' + score + '% · 丢包 ' + v.loss + '% · 抖动 ' + (v.jitter || 0) + 'ms · 延迟 ' + v.rtt + 'ms）');
+    return parts.join('；');
+  }
+
   _verdictReason(v, peerName) {
-    const rBad = v.rtt > this.cfg().clusterMaxRttMs;
-    const lBad = v.loss > this.cfg().clusterMaxLossPct;
-    let s = (rBad ? '平均延迟 ' + v.rtt + 'ms 超上限 ' + this.cfg().clusterMaxRttMs + 'ms' : '')
-      + (rBad && lBad ? '；' : '')
-      + (lBad ? '丢包率 ' + v.loss + '% 超上限 ' + this.cfg().clusterMaxLossPct + '%' : '');
-    if (!s) s = v && v.reason ? v.reason : '延迟或丢包未达标';
+    let s = v && v.reason ? v.reason : this._verdictBody(v || {});
     return (peerName ? '被节点「' + peerName + '」拒绝入群：' : '') + s;
   }
 
@@ -476,7 +528,10 @@ class ClusterManager {
     const n = rtts.length;
     const avg = n ? Math.round(rtts.reduce((a, b) => a + b, 0) / n * 10) / 10 : 99999;
     const loss = Math.round(((PROBE_COUNT - n) / PROBE_COUNT) * 1000) / 10;
-    return { ok: avg <= this.cfg().clusterMaxRttMs && loss <= this.cfg().clusterMaxLossPct, rtt: avg, loss };
+    const jitter = jitterOf(rtts);
+    const score = netScoreOf({ rtt: avg, loss, jitter });
+    const ok = avg <= this.cfg().clusterMaxRttMs && loss <= this.cfg().clusterMaxLossPct && score >= this.cfg().clusterMinScore;
+    return { ok, rtt: avg, loss, jitter, score, minScore: this.cfg().clusterMinScore };
   }
 
   // ================= 主服务器：入群准入（严格全员通过） =================
@@ -516,7 +571,7 @@ class ClusterManager {
     // 1) 先让现有子服准备候选链路探测
     for (const ch of children) this.sendToNode(ch.nodeId, { t: 'expectCandidate', nonce, cand });
     // 2) 把成员表与阈值发给候选节点（它据此向每个现有子服发起候选直连）
-    w.send({ t: 'joinTicket', nonce, master: this.selfDescriptor(), members: allMembers, thresholds: { maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct } });
+    w.send({ t: 'joinTicket', nonce, master: this.selfDescriptor(), members: allMembers, thresholds: { maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct, minScore: this.cfg().clusterMinScore } });
     // 3) 主服自己与候选节点做双向测速（lead）
     this._measure(w, { role: 'lead', probeId: 'jm_' + nonce.slice(-5) }).then((v) => {
       if (adm.decided) return;
@@ -544,9 +599,9 @@ class ClusterManager {
     if (cand && cand.nodeId !== adm.cand.nodeId) return;
     adm.votes.set(fromNode, {
       fromNode, fromName: d.fromName || (this.members.get(fromNode) || {}).name || fromNode,
-      ok: !!d.ok, reason: d.reason || '', rtt: d.rtt, loss: d.loss,
+      ok: !!d.ok, reason: d.reason || '', rtt: d.rtt, loss: d.loss, jitter: d.jitter || 0, score: d.score,
     });
-    this.probeResults[adm.cand.nodeId] = { rtt: d.rtt, loss: d.loss, ok: !!d.ok, ts: Date.now(), by: fromNode };
+    this.probeResults[adm.cand.nodeId] = { rtt: d.rtt, loss: d.loss, jitter: d.jitter || 0, score: d.score, ok: !!d.ok, ts: Date.now(), by: fromNode };
     this._checkAdmission(adm);
   }
 
@@ -685,7 +740,7 @@ class ClusterManager {
     s.thresholds = d.thresholds || {};
     // 与主服务器的正式 join 链路同时作为入群测速链路：follow 角色
     const probeId = 'jm_' + s.nonce.slice(-5);
-    s.masterMeasureP = this._measure(w, { role: 'follow', probeId, maxRttMs: s.thresholds.maxRttMs, maxLossPct: s.thresholds.maxLossPct });
+    s.masterMeasureP = this._measure(w, { role: 'follow', probeId, maxRttMs: s.thresholds.maxRttMs, maxLossPct: s.thresholds.maxLossPct, minScore: s.thresholds.minScore });
     // 向每个现有子服发起候选直连测速（主服除外；主服由当前链路直接测）
     const peers = members.filter((m) => m.nodeId !== this.selfId() && m.nodeId !== master.nodeId);
     for (const m of peers) this._spawnCandidateLink(s, m);
@@ -714,7 +769,7 @@ class ClusterManager {
     cw.role = 'candidateOut'; cw.nodeId = m.nodeId; cw.helloDone = true;
     info.w = cw;
     const probeId = 'cp_' + s.nonce.slice(-5);
-    const probeP = this._measure(cw, { role: 'lead', probeId, maxRttMs: s.thresholds.maxRttMs, maxLossPct: s.thresholds.maxLossPct });
+    const probeP = this._measure(cw, { role: 'lead', probeId, maxRttMs: s.thresholds.maxRttMs, maxLossPct: s.thresholds.maxLossPct, minScore: s.thresholds.minScore });
     info.probeP = probeP;
     // 探测帧由 _probe.handle 消费；其余 vote / abort 帧这里忽略或处理
     cw.onMsg((d2) => {
@@ -739,15 +794,6 @@ class ClusterManager {
         try { s.w.send({ t: 'joinLinkFail', nonce: s.nonce, peerId: m.nodeId, peerName: info.name, reason }); } catch (e2) {}
       }
     });
-  }
-
-  _verdictBody(v) {
-    const rBad = v.rtt > this.cfg().clusterMaxRttMs;
-    const lBad = v.loss > this.cfg().clusterMaxLossPct;
-    let s = (rBad ? '平均延迟 ' + v.rtt + 'ms 超上限 ' + this.cfg().clusterMaxRttMs + 'ms' : '')
-      + (rBad && lBad ? '；' : '')
-      + (lBad ? '丢包率 ' + v.loss + '% 超上限 ' + this.cfg().clusterMaxLossPct + '%' : '');
-    return s || '延迟或丢包未达标';
   }
 
   _onJoinCommit(w, d) {
@@ -802,31 +848,99 @@ class ClusterManager {
     this._refreshState();
   }
 
-  // 现有子服 D：响应主服 expectCandidate，等待候选节点 C 的候选链路
+  // 现有子服 D：响应主服 expectCandidate
+  // 双向实连预检：① 等待候选 C→D 的入站候选链路测速；② 主动反复实连 C 的 nodePublicUrl 测速
+  // 两向都通过（评分与红线均达标）才向主服投赞成票；任一方向反复连不上立即投反对票
   _onExpectCandidate(d) {
     const nonce = String(d.nonce || '');
     const cand = d.cand || {};
     if (!nonce || !cand.nodeId) return;
     if (this.pendingCand.has(nonce)) return;
     const entry = {
-      nonce, cand: { nodeId: cand.nodeId, name: cand.name || cand.nodeId, url: cand.url || '' },
-      w: null, voted: false, ts: Date.now(),
-      timer: setTimeout(() => {
+      nonce, cand: { nodeId: cand.nodeId, name: cand.name || cand.nodeId, url: normalizeWsBase(cand.url || '') },
+      w: null, voted: false, inbound: null, reverse: null, ts: Date.now(), timer: null,
+      tryVote: () => {
         if (entry.voted) return;
+        const ib = entry.inbound, rv = entry.reverse;
+        if (!ib || !rv) return;
         entry.voted = true;
+        if (entry.timer) clearTimeout(entry.timer);
         const cur = this.pendingCand.get(nonce);
         if (cur === entry) this.pendingCand.delete(nonce);
+        const ok = !!ib.ok && !!rv.ok;
+        const rtt = Math.round(Math.max(ib.rtt || 0, rv.rtt || 0) * 10) / 10;
+        const loss = Math.max(ib.loss || 0, rv.loss || 0);
+        const jitter = Math.max(ib.jitter || 0, rv.jitter || 0);
+        const score = Math.min(ib.score != null ? ib.score : netScoreOf(ib), rv.score != null ? rv.score : netScoreOf(rv));
+        const bad = !ib.ok ? ib : (!rv.ok ? rv : null);
+        const reason = ok ? '' : ((bad && bad.reason) || this._verdictBody({ rtt, loss, jitter, score }));
+        this.probeResults[cand.nodeId] = { rtt, loss, jitter, score, ok, ts: Date.now() };
+        try { if (entry.w) entry.w.send({ t: 'vote', nonce, fromNode: this.selfId(), fromName: this.selfDescriptor().name, ok, reason, rtt, loss, jitter, score }); } catch (e) {}
         this.sendToNode(this.masterId, {
           t: 'candVote', nonce, cand: entry.cand, fromName: this.selfDescriptor().name,
-          ok: false, reason: '候选节点无法直连本节点（检测超时）', rtt: 99999, loss: 100,
+          ok, reason, rtt, loss, jitter, score,
         });
-      }, 7500),
+        setTimeout(() => {
+          try { if (entry.w) entry.w.close(); } catch (e) {}
+          this.candLinks.delete(entry.w);
+        }, 250);
+      },
     };
+    entry.timer = setTimeout(() => {
+      if (entry.voted) return;
+      const fail = { ok: false, reason: '候选节点与本节点双向实连检测超时', rtt: 99999, loss: 100, jitter: 0, score: 0 };
+      if (!entry.reverse) entry.reverse = Object.assign({}, fail, { reason: '本节点反复无法反向直连候选节点「' + entry.cand.name + '」（检测超时）' });
+      if (!entry.inbound) entry.inbound = Object.assign({}, fail, { reason: '候选节点无法直连本节点（检测超时）' });
+      entry.tryVote();
+    }, 7500);
     if (entry.timer.unref) entry.timer.unref();
     this.pendingCand.set(nonce, entry);
+    this._spawnReversePrelink(entry);
   }
 
-  // 现有子服 D：收到候选节点 C 的入站候选链路 → 互测并投票给主服
+  // 现有子服 D 主动实连候选节点 C（重试 3 次），验证 C 的对外集群地址真实可达
+  async _spawnReversePrelink(entry) {
+    const base = entry.cand.url;
+    const probeId = 'rp_' + entry.nonce.slice(-5);
+    let lastErr = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (entry.voted || this.pendingCand.get(entry.nonce) !== entry) return;
+      if (!base) { lastErr = '候选节点未提供可直连的集群地址'; break; }
+      let raw;
+      try { raw = await connectWs(this.clusterUrlOf(base), { timeoutMs: 2500 }); }
+      catch (e) { lastErr = (e && e.message) || String(e); await new Promise((r) => setTimeout(r, 450)); continue; }
+      if (entry.voted || this.pendingCand.get(entry.nonce) !== entry) { try { raw.close(); } catch (e) {} return; }
+      const w = wrapLink(raw, true);
+      w.role = 'prelink'; w.nodeId = entry.cand.nodeId; w.helloDone = true;
+      let gotErr = '';
+      w.onMsg((d) => {
+        if (w._probe && w._probe.handle(d)) return;
+        if ((d.t === 'err' || d.t === 'notMember') && !gotErr) {
+          gotErr = d.reason || '候选节点拒绝反向实连预检';
+          if (w._probe && w._probe.cancel) w._probe.cancel(gotErr);
+        }
+      });
+      w.send({ t: 'helloCluster', nodeId: this.selfId(), name: this.selfDescriptor().name, url: this.selfBaseUrl(),
+        clusterKey: this.cfg().clusterKey, role: 'prelink', nonce: entry.nonce, probeId });
+      const v = await this._measure(w, { role: 'follow', probeId,
+        maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct, minScore: this.cfg().clusterMinScore });
+      try { w.close(); } catch (e) {}
+      if (gotErr || !v.ok) {
+        lastErr = gotErr || this._verdictBody(v);
+        await new Promise((r) => setTimeout(r, 450));
+        continue;
+      }
+      entry.reverse = Object.assign({}, v, { reason: '' });
+      entry.tryVote();
+      return;
+    }
+    if (entry.voted || this.pendingCand.get(entry.nonce) !== entry) return;
+    entry.reverse = { ok: false, rtt: 99999, loss: 100, jitter: 0, score: 0,
+      reason: '本节点连续 3 次无法反向直连候选节点「' + entry.cand.name + '」：' + (lastErr || '连接失败') };
+    entry.tryVote();
+  }
+
+  // 现有子服 D：收到候选节点 C 的入站候选链路 → 测速并等待反向实连结果一起投票
   _onCandidateInbound(w, d) {
     const nonce = String(d.nonce || '');
     if (!nonce) { w.close(); return; }
@@ -836,7 +950,7 @@ class ClusterManager {
     if (!entry) {
       entry = {
         nonce, cand: { nodeId: candId, name: d.name || candId, url: normalizeUrlSafe(d.url) },
-        w: null, voted: false, ts: Date.now(), timer: null,
+        w: null, voted: false, inbound: null, reverse: null, ts: Date.now(), timer: null, tryVote: () => {},
       };
       this.pendingCand.set(nonce, entry);
     }
@@ -844,25 +958,11 @@ class ClusterManager {
     w.role = 'candidate'; w.nodeId = candId;
     this.candLinks.add(w);
     const probeId = 'cp_' + nonce.slice(-5);
-    // follow 端：与旧版一致，lead 端下发 pDecide 后 follow 也拿到同一份结论
-    const maxRttMs = this.cfg().clusterMaxRttMs, maxLossPct = this.cfg().clusterMaxLossPct;
-    this._measure(w, { role: 'follow', probeId, maxRttMs, maxLossPct }).then((v) => {
+    const maxRttMs = this.cfg().clusterMaxRttMs, maxLossPct = this.cfg().clusterMaxLossPct, minScore = this.cfg().clusterMinScore;
+    this._measure(w, { role: 'follow', probeId, maxRttMs, maxLossPct, minScore }).then((v) => {
       if (entry.voted) return;
-      entry.voted = true;
-      if (entry.timer) clearTimeout(entry.timer);
-      const ok = !!v.ok;
-      const reason = ok ? '' : this._verdictBody(v);
-      this.probeResults[candId] = { rtt: v.rtt, loss: v.loss, ok, ts: Date.now() };
-      try { w.send({ t: 'vote', nonce, fromNode: this.selfId(), fromName: this.selfDescriptor().name, ok, reason, rtt: v.rtt, loss: v.loss }); } catch (e) {}
-      this.sendToNode(this.masterId, {
-        t: 'candVote', nonce, cand: entry.cand, fromName: this.selfDescriptor().name,
-        ok, reason, rtt: v.rtt, loss: v.loss,
-      });
-      setTimeout(() => {
-        try { w.close(); } catch (e) {}
-        this.candLinks.delete(w);
-        if (this.pendingCand.get(nonce) === entry) this.pendingCand.delete(nonce);
-      }, 250);
+      entry.inbound = Object.assign({}, v, { reason: v.ok ? '' : ('候选节点直连本节点评分/红线未达标：' + this._verdictBody(v)) });
+      entry.tryVote();
     });
   }
 
@@ -1377,6 +1477,7 @@ class ClusterManager {
       paused: this.paused, pauseReason: this.pauseReason,
       joining: this.joiningNow, lastRejectReason: this.lastRejectReason, lastRejectBy: this.lastRejectBy,
       nextRetryAt: this.nextRetryAt || 0,
+      minScore: this.cfg().clusterMinScore,
       maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct,
       retrySec: this.cfg().clusterRetrySec,
       hostSelectStrategy: this.cfg().hostSelectStrategy || 'smart',

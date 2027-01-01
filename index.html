@@ -1574,7 +1574,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
           <div class="sv-step"><b class="num">01</b><span>进后台 <code>http://服务器IP:8789/admin</code>（默认 admin / admin，请改密码）</span></div>
           <div class="sv-step"><b class="num">02</b><span>主服绑定域名：<code>sudo skyduel-match domain 你的域名</code>（自动测试可用性）</span></div>
           <div class="sv-step"><b class="num">03</b><span>主服后台选「master 主服务器」→「复制子服加入命令」发给子服执行；子服可不绑域名</span></div>
-          <div class="sv-step"><b class="num">04</b><span>玩家只需填 <code>主服域名</code>：自动测速选丢包最低/延迟最低节点，无需记住各子服</span></div>
+          <div class="sv-step"><b class="num">04</b><span>玩家只需填 <code>主服域名</code>：测丢包/抖动/延迟后按加权评分选最优节点，无需记住各子服</span></div>
         </div>
         <div class="sv-links">
           <a href="/articles/server-preview.html" target="_blank" rel="noopener">打开服务器后台体验页 ↗</a>
@@ -1591,9 +1591,9 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
             <thead><tr><th>能力</th><th>实现</th></tr></thead>
             <tbody>
               <tr><td><b>拓扑</b></td><td>1 主服 + N 子服；主↔子直连，<b>子服之间也两两直连</b>（全互联，不经第三台转发）</td></tr>
-              <tr><td><b>自动选服</b></td><td>主服下发节点名单 → 客户端测速 → <b>丢包最低优先，丢包相同再比延迟</b>（低延迟高丢包 vs 高延迟零丢包时选后者）</td></tr>
+              <tr><td><b>自动选服</b></td><td>主服下发节点名单 → 客户端测丢包/抖动/延迟 → <b>加权评分（丢包 60% &gt; 抖动 28% &gt; 延迟 12%）</b>，越接近 100% 越优先；同一节点连不上先重试 2 次再自动切下一台</td></tr>
               <tr><td><b>子服免域名</b></td><td>子服只需主服/兄弟服可连的 <code>ws://IP:端口</code>；HTTPS 玩家流量由主服 <code>/edge/节点ID/…</code> 转发，ACL 仍按真实 IP 判断</td></tr>
-              <tr><td><b>全员准入</b></td><td>新子服必须与主服及每个现有子服都通过延迟/丢包检测；A 过 B 不过则 C 整体不入群，A 也不保留 C</td></tr>
+              <tr><td><b>全员准入</b></td><td>新子服必须与主服及每个现有子服<b>双向实连</b>且评分 ≥ <code>cluster-min-score</code>（默认 75%）并低于延迟/丢包红线；某台反复连不上或评分过低则 C 整体不入群，A 也不保留 C</td></tr>
               <tr><td><b>控制上交</b></td><td>子服模式/载荷/黑白名单/DDNS/更新/重启/关闭由主服后台统一下发；子服本地只剩<b>看流量、断连、重启、关闭</b></td></tr>
               <tr><td><b>容错</b></td><td>纯匹配房主连不上 → 自动换下一位房主重试，全失败优先重聚；托管房主服宕机 → 客户端自动回匹配页重新选服排位</td></tr>
             </tbody>

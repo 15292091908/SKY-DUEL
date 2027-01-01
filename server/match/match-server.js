@@ -63,8 +63,8 @@ let C = null;
 try { C = require('./common.js'); } catch (e) { C = null; }
 if (!C) C = makeFallbackCommon();
 
-const SERVER_VERSION = '2.3.0';
-const GAME_VERSION_HINT = 'v4.4.0';
+const SERVER_VERSION = '2.4.0';
+const GAME_VERSION_HINT = 'v4.5.0';
 const PROTO = 1;
 const INIT_PORT = parseInt(process.env.PORT || '8788', 10);
 const INIT_ADMIN_PORT = parseInt(process.env.ADMIN_PORT || '8789', 10);
@@ -212,6 +212,7 @@ const rndHex = (n) => crypto.randomBytes(n).toString('hex');
 
 const BOOT_AT = Date.now();
 const stats = { bytesIn: 0, bytesOut: 0, matched: 0, completed: 0, requeue: 0, idleKicks: 0, failover: 0 };
+let matchDropCount = 0;
 const history = [];                 // 每 2s 一个点：{ t, rx, tx, online, queued, groups }，保留最近 300 点（10 分钟）
 let lastSampleAt = Date.now(), lastBytesIn = 0, lastBytesOut = 0;
 
@@ -1764,7 +1765,7 @@ function publicConfig() {
     clusterEnabled: CFG.clusterEnabled, clusterRole: CFG.clusterRole || 'none', masterUrl: CFG.masterUrl || '',
     nodeName: CFG.nodeName, nodePublicUrl: CFG.nodePublicUrl,
     clusterSeedsText: CFG.clusterSeedsText, clusterMaxRttMs: CFG.clusterMaxRttMs, clusterMaxLossPct: CFG.clusterMaxLossPct,
-    clusterRetrySec: CFG.clusterRetrySec,
+    clusterMinScore: CFG.clusterMinScore, clusterRetrySec: CFG.clusterRetrySec,
     hostSelectStrategy: CFG.hostSelectStrategy || 'smart', partyWaitSec: CFG.partyWaitSec,
     hostAiFill: CFG.hostAiFill, hostAiFillDelaySec: CFG.hostAiFillDelaySec, hostAiFillMax: CFG.hostAiFillMax,
     p2pFailoverSec: CFG.p2pFailoverSec, p2pMaxHostTries: CFG.p2pMaxHostTries,
@@ -2226,7 +2227,7 @@ function dispatchAdmin(req, res, pathname) {
         }
         if (act === 'probe') {
           const r = await cluster.measurePeer(d.url);
-          return json(res, { ok: true, result: r, maxRttMs: CFG.clusterMaxRttMs, maxLossPct: CFG.clusterMaxLossPct });
+          return json(res, { ok: true, result: r, minScore: CFG.clusterMinScore, maxRttMs: CFG.clusterMaxRttMs, maxLossPct: CFG.clusterMaxLossPct });
         }
         return json(res, { ok: false, msg: '未知集群操作' }, 400);
       } catch (e) { return json(res, { ok: false, msg: e.message || '集群操作失败' }, 400); }
@@ -2475,7 +2476,9 @@ function handleProbeUpgrade(req, socket, head, ip) {
       const reply = () => { try { c.send({ t: 'pong', seq: d.seq, ts: d.ts }); } catch (e) {} };
       const drop = Number(process.env.MM_TEST_PROBE_DROP_PCT || 0);
       if (drop > 0 && Math.random() * 100 < drop) return;
-      const delay = Number(process.env.MM_TEST_PROBE_DELAY_MS || 0);
+      const baseDelay = Number(process.env.MM_TEST_PROBE_DELAY_MS || 0);
+      const jit = Number(process.env.MM_TEST_PROBE_JITTER_MS || 0);
+      const delay = baseDelay + (jit > 0 ? ((c._jpFlip = (c._jpFlip || 0) + 1) % 2 ? jit : 0) : 0);
       if (delay > 0) setTimeout(reply, delay); else reply();
     };
   };
@@ -2557,6 +2560,12 @@ function handleUpgrade(req, socket, head) {
   }
   if (pathname !== '/match' && pathname !== '/match/') {
     socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n'); socket.destroy(); return;
+  }
+  // 仅测试注入：前 N 次 /match WS 升级直接断开，用于验证客户端重试后切换节点
+  const dropFirst = Number(process.env.MM_TEST_MATCH_DROP_FIRST || 0);
+  if (dropFirst > 0) {
+    matchDropCount = (matchDropCount || 0) + 1;
+    if (matchDropCount <= dropFirst) { socket.destroy(); return; }
   }
   const maxPerIp = CFG.maxConnsPerIp || 20;
   if (String(req.headers.upgrade || '').toLowerCase() !== 'websocket' || !key || req.headers['sec-websocket-version'] !== '13') {

@@ -299,6 +299,11 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms || 3800);
   }
   const rnd = (a, b) => a + Math.random() * (b - a);
+  function netScore(st) {
+    const loss = Math.max(0, Number(st.loss) || 0), rtt = Math.max(0, Number(st.rtt) || 0), jitter = Number(st.jitter) || 0;
+    if (loss >= 100 || rtt >= 90000) return 0;
+    return Math.round((Math.max(0, 100 - loss * 3) * 0.60 + Math.max(0, 100 - jitter * 1.5) * 0.28 + Math.max(0, 100 - rtt * 0.5) * 0.12) * 10) / 10;
+  }
   function fmtBytes(b) { if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB'; if (b >= 1024) return (b / 1024).toFixed(1) + ' KB'; return (b | 0) + ' B'; }
   function fmtUptime(sec) { const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60); return d > 0 ? d + '天' + h + '小时' : (h > 0 ? h + '小时' + m + '分' : Math.max(1, m) + '分钟'); }
   function fmtTime(ts) { return new Date(ts).toTimeString().slice(0, 8); }
@@ -413,11 +418,12 @@
     const members = S.nodes.filter((n) => n.state === '在线');
     $('mClusterSummary').innerHTML = '<span class="badge ok">集群互联正常</span><span>成员 <b>' + members.length + '</b> 台（1 主 + ' + (members.length - 1) + ' 子）</span>' +
       '<span>直连链路 <b>' + (members.length * (members.length - 1) / 2) + '</b> 条</span>' +
-      '<span>准入上限：延迟 <b>120ms</b> / 丢包 <b>10%</b></span><span>本服：<code>match.example.com</code></span>';
-    $('mClusterTable').innerHTML = '<table><thead><tr><th>节点</th><th>集群地址</th><th>直连状态</th><th>RTT</th><th>丢包</th><th>载荷 / 房间</th><th>操作</th></tr></thead><tbody>' +
+      '<span>准入：评分 ≥ <b>75%</b>（丢包 60% &gt; 抖动 28% &gt; 延迟 12%）· 延迟 ≤ 120ms / 丢包 ≤ 10%</span><span>本服：<code>match.example.com</code></span>';
+    $('mClusterTable').innerHTML = '<table><thead><tr><th>节点</th><th>集群地址</th><th>直连状态</th><th>评分</th><th>RTT</th><th>丢包</th><th>载荷 / 房间</th><th>操作</th></tr></thead><tbody>' +
       S.nodes.map((n) => '<tr><td><b>' + esc(n.name) + '</b>' + (n.my ? ' <span class="badge">主服</span>' : '') + '</td>' +
         '<td><code class="inline">' + esc(n.url) + '</code></td>' +
         '<td>' + (n.my ? '<span class="badge ok">本节点</span>' : (n.state === '在线' ? '<span class="badge ok">' + esc(n.conn) + '</span>' : '<span class="badge red">' + esc(n.state) + '</span>')) + '</td>' +
+        '<td>' + (n.my ? '-' : netScore(n) + '%') + '</td>' +
         '<td>' + (n.my ? '-' : n.rtt + ' ms') + '</td><td>' + (n.my ? '-' : n.loss + '%') + '</td>' +
         '<td>' + esc(n.load) + ' · ' + n.rooms + ' 房</td>' +
         '<td>' + (n.my ? '-' : '<button class="btn sm primary" data-ctrl="' + esc(n.id) + '" type="button">控制</button>') + '</td></tr>').join('') + '</tbody></table>';
@@ -552,8 +558,9 @@
   };
   $('btnProbe').onclick = () => {
     const url = $('probeUrl').value.trim() || 'ws://121.40.88.12:8788';
-    const rtt = (rnd(18, 65)).toFixed(1), loss = rnd(0, 2).toFixed(1);
-    $('probeResult').innerHTML = '测速完成：<b>' + esc(url) + '</b> · RTT <b>' + rtt + ' ms</b> · 丢包 <b>' + loss + '%</b>（通过准入）';
+    const rtt = (rnd(18, 65)).toFixed(1), loss = rnd(0, 2).toFixed(1), jitter = rnd(1, 8).toFixed(1);
+    const sc = netScore({ rtt, loss, jitter });
+    $('probeResult').innerHTML = '测速完成：<b>' + esc(url) + '</b> · 评分 <b>' + sc + '%</b> · 丢包 ' + loss + '% · 抖动 ' + jitter + 'ms · RTT ' + rtt + ' ms（达标）';
     toast('模拟测速完成：延迟与丢包均低于准入阈值');
   };
 

@@ -4,8 +4,8 @@
 // 就断开所有连接：所有 WebRTC（含未进 nets 的半连接）、房间码轮询与 MQTT、匹配服 WS 与重连定时器。
 import {
   nets, roster, pingProbe, mapLobbyTimerId, pickTimer, setMapLobbyTimerId, setPickTimer,
-} from './state.js?v=1627';
-import { closeAllNets } from './net.js?v=1627';
+} from './state.js?v=1628';
+import { closeAllNets } from './net.js?v=1628';
 
 let sessionSeq = 1;
 export function netSessionSeq() { return sessionSeq; }

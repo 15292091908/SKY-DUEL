@@ -5,13 +5,13 @@ import {
   STATE, roster, nets, pickSelections, pickPhase, pickDealPending,
   setIsRefHost, setGamemode, setMode, setIAmHost, setMyName, setNetSize, setMyTeam, setMySlot,
   setLobbyPickedMap,
-} from './state.js?v=1627';
-import { loadMode, readModes, modeField } from './mode.js?v=1627';
-import { WsNet } from './net.js?v=1627';
-import { wireNet } from './netev.js?v=1627';
-import { completePickAndDeal, startPickPhase } from './pick.js?v=1627';
-import { resetState } from './match.js?v=1627';
-import { backToMenu } from './reset.js?v=1627';
+} from './state.js?v=1628';
+import { loadMode, readModes, modeField } from './mode.js?v=1628';
+import { WsNet } from './net.js?v=1628';
+import { wireNet } from './netev.js?v=1628';
+import { completePickAndDeal, startPickPhase } from './pick.js?v=1628';
+import { resetState } from './match.js?v=1628';
+import { backToMenu } from './reset.js?v=1628';
 
 export function initDedicatedHost() {
   setIsRefHost(true);
@@ -66,7 +66,8 @@ export function initDedicatedHost() {
 
   function autoDealTeams() {
     if (closed || !setupDone || STATE.started || STATE.matchEnded || !pickPhase) return;
-    const players = roster.filter((p) => p && p.team >= 0);
+    // 含 AI 补位单位一起均衡分队（AI 标记 ai:true，最终名单中明确显示 AI-N）
+    const players = roster.filter((p) => p && (p.team >= 0 || p.ai));
     if (players.length < 2) return;
     const half = Math.floor(players.length / 2);
     for (const k in pickSelections) delete pickSelections[k];
@@ -114,8 +115,14 @@ export function initDedicatedHost() {
     STATE.matchType = mt; STATE.killTarget = kt;
     STATE.mapFinalized = false;
     roster.length = 0;
-
-    for (const s of (Array.isArray(d.slots) ? d.slots : [])) openLink(s);
+    // 托管 AI 补位：把服务端分配的 AI 单位登记进裁判房主名单（人类玩家随后通过 hello 进入）
+    for (const a of (Array.isArray(d.ai) ? d.ai : [])) {
+      if (!a || !a.id) continue;
+      roster.push({ peerId: String(a.id), ai: true, team: -1, slot: 0, name: String(a.name || 'AI') });
+    }
+    // 只给人类玩家槽位建立 /host-link（AI 槽位由裁判房主本地 AI 控制，不占用链接）
+    const openSlots = Array.isArray(d.humanSlots) && d.humanSlots.length ? d.humanSlots : (Array.isArray(d.slots) ? d.slots : []);
+    for (const s of openSlots) openLink(s);
     sendCtl({ t: 'roomReady', roomId });
   }
 
@@ -157,7 +164,7 @@ export function initDedicatedHost() {
       if (netsCount > 0) lastAliveAt = now;
 
       if (setupDone && !STATE.started && !STATE.matchEnded && !pickDealPending && !pickPhase && now - lastAutoAt > 3500) {
-        const readyPlayers = roster.filter((p) => p && p.team >= 0).length;
+        const readyPlayers = roster.filter((p) => p && (p.team >= 0 || p.ai)).length;
         if (STATE.mapFinalized && readyPlayers >= Math.max(2, (roomCfg && roomCfg.size) || 2)) {
           lastAutoAt = now;
           autoMapAndPick();
@@ -175,7 +182,7 @@ export function initDedicatedHost() {
             if (now - matchEndAt > 150000) { closeRoom = true; reason = '结算后长时间未重赛，自动回收'; }
           } else matchEndAt = 0;
           if (!closeRoom && !STATE.started && now - setupAt > 90000) {
-            const readyP = roster.filter((p) => p && p.team >= 0).length;
+            const readyP = roster.filter((p) => p && (p.team >= 0 || p.ai)).length;
             if (readyP < ((roomCfg && roomCfg.size) || 2)) { closeRoom = true; reason = '房间人数不足未能开局，自动回收'; }
           }
         }

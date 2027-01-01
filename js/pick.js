@@ -8,15 +8,15 @@ import {
   roster, myTeam, myPeerId, mySlot, gamemode, iAmHost, mode, STATE, lobbyPickedMap,
   setPickPhase, setPickRound, setPickTimer, setPickDrag, setPickBtnsBound,
   setMyPickSide, setPickStartTs, setPickDealPending, setMyTeam, setMySlot, setLobbyPickedMap,
-} from './state.js?v=1627';
-import { modeDef, modeField } from './mode.js?v=1627';   // 「游戏内」模式模块
-import { $, menuToast } from './hud.js?v=1627';
-import { hideAllPanels, showMenuBox, renderMapCards, showMpSub, showMpPreparing } from './lobby.js?v=1627';
-import { backToMenu } from './reset.js?v=1627';   // 软重置（回菜单不刷新）
-import { rebuildWorld } from './scene3d.js?v=1627';
-import { netBroadcast, netSendEventTo } from './netev.js?v=1627';
-import { beginMatch } from './sdp.js?v=1627';
-import { scheduleBackToMenu } from './netclose.js?v=1627';
+} from './state.js?v=1628';
+import { modeDef, modeField } from './mode.js?v=1628';   // 「游戏内」模式模块
+import { $, menuToast } from './hud.js?v=1628';
+import { hideAllPanels, showMenuBox, renderMapCards, showMpSub, showMpPreparing } from './lobby.js?v=1628';
+import { backToMenu } from './reset.js?v=1628';   // 软重置（回菜单不刷新）
+import { rebuildWorld } from './scene3d.js?v=1628';
+import { netBroadcast, netSendEventTo } from './netev.js?v=1628';
+import { beginMatch } from './sdp.js?v=1628';
+import { scheduleBackToMenu } from './netclose.js?v=1628';
 
 // 房主：两阵营已分配人数 / 容量上限（奇数时不对称）
 let curPickC0 = 0, curPickC1 = 0, pickTs0 = 1, pickTs1 = 1;
@@ -89,8 +89,9 @@ export function completePickAndDeal() {
   applyPickTeams(teams);          // 房主端先应用（team/slot 落到 roster）
   for (const id in teams) {
     if (id === myPeerId) continue;
-    const myT = teams[id];
     const myP = roster.find(x => x.peerId === id);
+    if (myP && myP.ai) continue;   // 托管 AI 补位单位没有客户端，不需要下发定向分队表
+    const myT = teams[id];
     const mates = [], foes = [];
     for (const oid in teams) {
       if (oid === id) continue;

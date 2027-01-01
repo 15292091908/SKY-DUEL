@@ -162,15 +162,29 @@ class AclManager {
   _compiled() {
     const cfg = this.getConfig();
     const list = Array.isArray(cfg.aclRules) ? cfg.aclRules : [];
+    const now = Date.now();
     const out = [];
     for (const r of list) {
       if (!r || r.enabled === false) continue;
+      if (r.expireAt && Number(r.expireAt) > 0 && Number(r.expireAt) <= now) continue;   // 限时规则到期自动失效
       if (r.type === 'ip') {
         const c = parseCidr(r.value);
         if (c) out.push({ r, c });
       } else out.push({ r });
     }
     return out;
+  }
+
+  _cleanupExpired() {
+    const cfg = this.getConfig();
+    const list = Array.isArray(cfg.aclRules) ? cfg.aclRules : [];
+    const now = Date.now();
+    const active = list.filter((r) => !(r && r.expireAt && Number(r.expireAt) > 0 && Number(r.expireAt) <= now));
+    if (active.length !== list.length) {
+      try { this.saveConfig({ aclRules: active }); } catch (e) {}
+      return list.length - active.length;
+    }
+    return 0;
   }
 
   needsGeo(cfg) {
@@ -316,19 +330,28 @@ class AclManager {
   }
 
   listRules() {
-    return (this.getConfig().aclRules || []).map((r) => ({ id: r.id, action: r.action, type: r.type, value: r.value, note: r.note || '', enabled: r.enabled !== false }));
+    return (this.getConfig().aclRules || []).map((r) => ({
+      id: r.id, action: r.action, type: r.type, value: r.value, note: r.note || '',
+      enabled: r.enabled !== false, createdAt: r.createdAt || 0, expireAt: Number(r.expireAt) || 0,
+    }));
   }
 
-  addRule(value, action, note, type) {
+  addRule(value, action, note, type, expireSec) {
     const cfg = this.getConfig();
+    this._cleanupExpired();
     const norm = normalizeRuleValue(value, type);
     const act = String(action || 'block').toLowerCase();
     if (act !== 'block' && act !== 'allow') throw new Error('规则动作只能是 block（黑名单/拒绝）或 allow（白名单/放行）');
-    const rules = Array.isArray(cfg.aclRules) ? cfg.aclRules.slice() : [];
+    const rules = Array.isArray(this.getConfig().aclRules) ? this.getConfig().aclRules.slice() : [];
     if (rules.length >= 500) throw new Error('规则数量已达上限 500 条');
     const dup = rules.find((r) => r.type === norm.type && r.value.toUpperCase() === norm.value.toUpperCase() && r.action === act);
     if (dup) throw new Error('相同规则已存在：' + dup.value);
-    const item = { id: 'r' + crypto.randomBytes(4).toString('hex'), action: act, type: norm.type, value: norm.value, note: String(note || '').slice(0, 40), enabled: true, createdAt: Date.now() };
+    const sec = Number(expireSec) || 0;
+    const item = {
+      id: 'r' + crypto.randomBytes(4).toString('hex'), action: act, type: norm.type, value: norm.value,
+      note: String(note || '').slice(0, 40), enabled: true, createdAt: Date.now(),
+      expireAt: sec > 0 ? Date.now() + Math.min(366 * 86400, sec) * 1000 : 0,
+    };
     rules.push(item);
     this.saveConfig({ aclRules: rules });
     return item;
@@ -360,9 +383,14 @@ class AclManager {
   }
 
   status() {
+    this._cleanupExpired();
+    const all = Array.isArray(this.getConfig().aclRules) ? this.getConfig().aclRules : [];
+    const now = Date.now();
+    const expired = all.filter((r) => r && r.expireAt && Number(r.expireAt) > 0 && Number(r.expireAt) <= now).length;
     return {
       mode: this.mode(),
       rules: this.listRules(),
+      expiredCount: expired,
       denyCount: this.denyCount,
       allowCount: this.allowCount,
       recentDenies: this.denyLog.slice(0, 15),

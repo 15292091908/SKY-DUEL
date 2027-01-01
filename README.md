@@ -12,7 +12,7 @@
 | 地图 | 海岛 · 都市 · 军事基地 · 海上钻井平台 · 乡村 |
 | 模式 | 练习打 AI（1v1 / 3v3 / 5v5，低 / 中 / 高难度） · 联机 1v1 / 3v3 / 5v5（匹配 / 房间码 / 手动交换） |
 | 规则 | 歼灭（五局三胜） · 死斗（阵亡 3 秒重生，先到目标击杀，支持平局） |
-| 当前版本 | v4.3.0（模块缓存标识 `?v=1627`） |
+| 当前版本 | v4.4.0（模块缓存标识 `?v=1628`） |
 | 许可 | MIT（可商用、可闭源二次开发，保留版权声明即可） |
 
 ## 玩法
@@ -66,29 +66,42 @@ node server/serve.js 8406
 node server/pack.js    # 生成 发布/ 目录（覆盖式复制 + 自动重扫模式清单）；不要把 server/ 上传
 ```
 
-## 匹配模式与自建服务器（可选 · 双模式 + 集群协同）
+## 匹配模式与自建服务器（可选 · 双模式 + 主从集群 + 多项治理）
 
-大厅底部第四个按钮「匹配模式」：填入服务器链接，「检测连接」通过后设定人数（1v1 / 3v3 / 5v5）与规则（歼灭 / 死斗）即可。**玩法直接沿用大厅上方已选玩法，无需重复选择**。四个底部按钮均进入重新设计的全屏独立模式页（返回大厅或在页内互切标签断开所有连接；切到浏览器/Windows 后台保持不断连）。
+大厅底部第四个按钮「匹配模式」：填入**主服务器**链接，「检测连接」通过后设定人数（1v1 / 3v3 / 5v5）与规则（歼灭 / 死斗）即可。**玩法直接沿用大厅上方已选玩法，无需重复选择**。四个底部按钮均进入重新设计的全屏独立模式页（返回大厅或在页内互切标签断开所有连接；切到浏览器/Windows 后台保持不断连）。
 
-- **客户端自动识别两种服务器模式**（界面显示当前类型）：
-  - **纯匹配模式（match，默认）**：只撮合、随机指定房主（死斗房主填击杀目标）、转发 WebRTC offer/answer；P2P 连通后自动断开匹配服，对局纯 P2P 直连（保持 iceServers: []，无 STUN/TURN）。
-  - **托管一体模式（host）**：服务器自己当房主（自动选图、均衡分队、运行游戏原版房主物理与仲裁，不占玩家名额）。玩家通过 WebSocket 连服务器，无需 NAT 打洞；死斗击杀目标由玩家入队时设定。
-- **四大治理能力**（后台网页与命令行 skyduel-match 完全等价、热生效）：
-  1. **限流排队**：超过最大载荷（max-load）或托管最大房间数（max-host-rooms）时进入先来后到限流队列，空出配额自动放行。
-  2. **DDNS**：支持 Cloudflare / DNSPod / 阿里云 / 自定义 Webhook（兼容 ddns-go），定时检测公网 IP 变化自动更新解析，或 ddns run 手动立即更新。
-  3. **黑白名单**：支持按 IP/CIDR（IPv4/IPv6）、国家地区码、ASN 筛选（off / blacklist / whitelist，block 优先于 allow），带 GeoIP 缓存与查询失败策略。
-  4. **多服务器集群协同**：节点两两直连（≥3 台 P2P Mesh 全互联），就近连本地服实现跨服撮合联机。严格准入：配对与入群前测双向延迟与丢包，超过阈值拒绝；新节点必须与每个现有成员都检测通过才入群（A 过 B 不过则 C 整组被拒，A 也不与 C 组小集群）。
+- **两种服务器模式（客户端自动识别）**：
+  - **纯匹配模式（match，默认）**：只撮合、随机指定房主（死斗房主填击杀目标）、转发 WebRTC offer/answer；P2P 连通后自动断开匹配服，对局纯 P2P 直连（`iceServers: []`，无 STUN/TURN）。**房主连不上时自动换下一位房主重试**（最多 3 位），全部失败整组优先重聚重排；匹配页有「连接诊断」面板。
+  - **托管一体模式（host）**：服务器自己当房主（无头 Chrome 跑原版裁判房主，自动选图、均衡分队与伤害仲裁，不占玩家名额）。玩家通过 WebSocket 连服务器，无需 NAT 打洞；死斗击杀目标由玩家入队时设定。**空战对决·歼灭**支持托管 AI 补位（差 1~2 人等待超时后由服务器本地 AI 补位，并在名单/HUD 明确标注 `AI-1`/`AI-2`，默认关闭可配置）。
+- **主从集群（1 主服务器 + N 子服务器，玩家只记主服地址）**：
+  - 服务器间两两直连（主↔子 + 子↔子全互联）；**严格全员准入**：新子服须与主服及全部现有子服逐一通过延迟/丢包检测，任一不过整体拒绝（A 过 B 不过则 C 不入群，A 也不保留 C）。
+  - 客户端只填主服地址：主服 `/servers` 下发节点名单 → 客户端自动测速 → **优先选丢包最低的节点，丢包相同再比延迟**（延时低但丢包高 vs 延时高但零丢包 → 选后者）→ 连到该节点排队/对局。
+  - 子服务器**可以没有域名**：只需主服/兄弟服可直连的 `ws://IP:端口`；HTTPS 玩家流量由主服 `/edge/<节点ID>/...` 边缘转发，真实 IP 经 HMAC 传递以保持 ACL/限流准确。
+  - 子服务器的配置、黑白名单、DDNS、重启、关闭、断开全部由主服后台统一控制；子服本地只保留**查看流量、断开主服连接、重启、关闭**。
+  - 跨服撮合：纯匹配跨服走 Mesh 转发邀请码建立真实 P2P；托管跨服自动选载荷最优房主服，玩家仍连本地归属服并由隧道接入；**房主服宕机/失联时玩家端自动回匹配队列重新选服匹配**（4100 `hostLost`）。
+- **治理与运维**（主服后台与 CLI `skyduel-match` 等价、热生效）：
+  1. **限流排队**：超过 `max-load` 或 `max-host-rooms` 进入先来后到限流队列，空出配额自动放行。
+  2. **DDNS**：Cloudflare / DNSPod / 阿里云 / Webhook，定时检测公网 IP 变化自动更新。
+  3. **黑白名单**：IP/CIDR（v4/v6）、国家地区码、ASN（`block` 优先于 `allow`），支持**限时规则**（`acl add ... --for 2h`，到期自动失效），带 GeoIP 缓存与失败策略。
+  4. **监控告警与审计**：`/metrics` 输出 Prometheus 指标；超阈值（CPU/内存/排队/载荷）POST 告警 Webhook；后台/CLI 关键操作写入 `audit.jsonl` 并可在后台查看。
+  5. **约战口令 / 邀请链接**：匹配面板可填 2~12 位口令或复制邀请链接，好友同口令优先同批同局，不被野排拆散；可收藏常用主服地址。
 
 玩家自部署（Ubuntu / Debian，免域名安装）：
 
 ```bash
+# 单机纯匹配（默认）
 curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash
-# 或一键装成托管一体服（自动装 Chrome 与解包游戏包）：
+# 单机托管一体（自动装 Chrome 与解包游戏包）
 curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --mode host
+
+# 主从集群：主服（后台选 master 或 --role master）；子服（可无域名）
+curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --role child --master ws://主服IP:8788 --cluster-key 集群密钥 --node-name 杭州服 --mode host
+# 已有服务器切换为子服：sudo skyduel-match cluster join ws://主服IP:8788 <集群密钥>
 ```
 
-- 后台：`http://<服务器IP>:8789/admin`（默认 admin / admin）；绑域名：`sudo skyduel-match domain <域名>`（自动测可用性与证书）；
-- 常用新命令：`sudo skyduel-match set server-mode host`、`acl add/list/mode/test`、`ddns run/status`、`cluster join/status/key`、`set max-load`（详见 `server/match/README.md` 与落地页「08 自建服务器」及专栏第 09 篇）。
+- 后台：`http://<服务器IP>:8789/admin`（默认 admin / admin）；主服后台包含「多服务器集群」子服控制面板；子服登录只看到流量与断连/重启/关闭。
+- 绑域名：`sudo skyduel-match domain <域名>`（自动测可用性与证书，主服建议绑定，子服可不绑）。
+- 常用命令：`set server-mode host`、`set cluster-role master|child`、`cluster invite/join/status`、`acl add/list/mode/test`、`ddns run/status`、`audit`、`set max-load`、`set host-ai-fill on`（详见 `server/match/README.md` 与落地页「08 自建服务器」及专栏第 09 篇）。
 
 ## 技术要点
 
@@ -107,7 +120,7 @@ js/world/               共用世界基础设施（天空、边界、地形）
 vendor/                 Three.js r160 + Sky.js
 server/                 打包、镜像、部署、开发服务器、模式扫描（不上线）
 docs/                   模式包规范（modes.md / modes-template）与 AI 强化学习方案
-articles/               五篇技术长文（P2P / 房主小世界 / 预判 / 弹道 / 弱网）
+articles/               专栏技术长文（部署、双模式与主从集群、联机内核等，共九篇）
 ```
 
 更多实现细节见 `docs/modes.md` 与 `articles/`。

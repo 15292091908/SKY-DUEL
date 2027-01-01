@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>子服务器后台 · 苍穹对决</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+    background:linear-gradient(135deg,#eef4ff 0%,#f8fbff 45%,#eaf6ff 100%);color:#0f1f3d;min-height:100vh;padding-bottom:40px}
+  .top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 22px;
+    background:rgba(255,255,255,.8);backdrop-filter:blur(16px) saturate(1.6);border-bottom:1px solid rgba(37,99,235,.12)}
+  .top h1{font-size:17px;font-weight:700;letter-spacing:.5px}
+  .sp{flex:1}
+  .badge{display:inline-block;font-size:12px;padding:3px 9px;border-radius:999px;background:rgba(37,99,235,.1);color:#1d4ed8;font-weight:600}
+  .badge.warn{background:rgba(217,119,6,.14);color:#b45309}
+  .badge.ok{background:rgba(22,163,74,.12);color:#15803d}
+  .badge.red{background:rgba(220,38,38,.12);color:#b91c1c}
+  .btn{border:1px solid rgba(37,99,235,.25);background:rgba(255,255,255,.88);color:#1e293b;border-radius:12px;padding:8px 14px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:.15s}
+  .btn:hover{background:#fff;border-color:#2563eb}
+  .btn.primary{background:rgba(37,99,235,.12);border-color:rgba(37,99,235,.45);color:#1d4ed8}
+  .btn.danger{color:#b91c1c;border-color:rgba(220,38,38,.3)}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .wrap{max-width:1120px;margin:20px auto 0;padding:0 20px}
+  .card{background:rgba(255,255,255,.8);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.95);outline:1px solid rgba(37,99,235,.1);
+    border-radius:20px;padding:20px;margin-bottom:18px;box-shadow:0 10px 30px rgba(30,64,175,.06);min-width:0}
+  .card h2{font-size:15px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .card h2::before{content:"";width:4px;height:15px;border-radius:2px;background:#2563eb}
+  .grid{display:grid;gap:14px}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+  @media(max-width:540px){.g2{grid-template-columns:1fr}.frow label{width:96px}}
+  .stat .k{font-size:12px;color:#64748b;margin-bottom:6px}
+  .stat .v{font-size:25px;font-weight:800;color:#0f172a}
+  .stat .s{font-size:11.5px;color:#94a3b8;margin-top:4px}
+  canvas{width:100%;height:215px;display:block}
+  .lg{display:flex;gap:16px;font-size:12px;color:#475569;margin-bottom:8px;align-items:center;flex-wrap:wrap}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+  .frow{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+  .frow label{width:72px;font-size:13px;color:#334155;flex-shrink:0}
+  .frow input{flex:1;min-width:120px;border:1.5px solid rgba(37,99,235,.2);border-radius:10px;padding:9px 12px;font-size:14px;background:rgba(255,255,255,.92);font-family:inherit;outline:none}
+  .hint{font-size:12px;color:#64748b;line-height:1.65}
+  .kv{font-size:13px;color:#334155;padding:9px 12px;border-radius:10px;background:rgba(37,99,235,.05);margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;word-break:break-all}
+  .kv code{font-family:Consolas,monospace;color:#1d4ed8;font-weight:700}
+  .errBanner{background:rgba(220,38,38,.09);color:#b91c1c;border:1px solid rgba(220,38,38,.25);border-radius:12px;padding:10px 14px;font-size:13px;margin-bottom:14px;line-height:1.55}
+  .toast{position:fixed;right:22px;bottom:22px;z-index:50;max-width:420px;padding:12px 18px;border-radius:14px;background:rgba(15,23,42,.92);color:#fff;font-size:13px;line-height:1.55;box-shadow:0 10px 30px rgba(0,0,0,.2);display:none}
+  .hidden{display:none!important}
+  .loginBox{max-width:380px;margin:13vh auto 0}
+  .actions{display:flex;gap:10px;flex-wrap:wrap}
+  .steps{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+  .stepLine{font-size:12.5px;padding:7px 10px;border-radius:8px;background:rgba(15,23,42,.04);line-height:1.5}
+  .stepLine.ok{color:#166534;background:rgba(22,163,74,.08)}
+  .stepLine.fail{color:#b91c1c;background:rgba(220,38,38,.08)}
+</style>
+</head>
+<body>
+<div class="wrap hidden" id="loginView">
+  <div class="card loginBox">
+    <h2>子服务器后台登录</h2>
+    <div class="frow"><label>用户名</label><input type="text" id="lgUser" value="admin" autocomplete="username"></div>
+    <div class="frow"><label>密码</label><input type="password" id="lgPass" placeholder="密码" autocomplete="current-password"></div>
+    <button class="btn primary" id="lgBtn">登录</button>
+    <div class="hint" style="margin-top:10px">默认 admin / admin。子服务器只保留：查看流量、断开主服连接、重启、关闭。</div>
+  </div>
+</div>
+
+<div id="dashView" class="hidden">
+  <div class="top">
+    <h1>子服务器后台</h1>
+    <span class="badge" id="verBadge">v-</span>
+    <span class="badge" id="nodeBadge">节点</span>
+    <span class="badge" id="connBadge">连接中</span>
+    <span class="sp"></span>
+    <button class="btn" id="btnLogout">退出</button>
+  </div>
+  <div class="wrap">
+    <div id="noticeBanner" class="errBanner hidden"></div>
+    <div class="grid g4">
+      <div class="card stat"><div class="k">在线连接</div><div class="v" id="stOnline">0</div></div>
+      <div class="card stat"><div class="k">排队人数</div><div class="v" id="stQueued">0</div><div class="s" id="stLimitSub">限流排队 0 人</div></div>
+      <div class="card stat"><div class="k">服务器载荷</div><div class="v" id="stLoad">0 / 0</div><div class="s" id="stModeSub">-</div></div>
+      <div class="card stat"><div class="k">累计收 / 发流量</div><div class="v" id="stBytes" style="font-size:19px">0 / 0</div><div class="s" id="stMatchedSub"></div></div>
+    </div>
+
+    <div class="grid g2" style="margin-top:18px">
+      <div class="card">
+        <h2>实时流量</h2>
+        <div class="lg"><span><i class="dot" style="background:#2563eb"></i>接收 KB/s</span><span><i class="dot" style="background:#f97316"></i>发送 KB/s</span></div>
+        <canvas id="cvNet"></canvas>
+      </div>
+      <div class="card">
+        <h2>连接与队列</h2>
+        <div class="lg"><span><i class="dot" style="background:#0f172a"></i>在线连接</span><span><i class="dot" style="background:#0ea5e9"></i>排队人数</span></div>
+        <canvas id="cvConn"></canvas>
+      </div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card">
+        <h2>与主服务器的连接</h2>
+        <div class="kv" id="clusterInfo"></div>
+        <div class="steps" id="clusterLogs"></div>
+        <div class="hint" style="margin-top:10px">本机是子服务器：服务模式、最大载荷、黑白名单、DDNS、自动更新等全部由主服务器统一控制。本地仅保留查看流量、断连、重启、关闭。</div>
+      </div>
+      <div class="card">
+        <h2>本地快捷操作</h2>
+        <div class="actions">
+          <button class="btn primary" id="btnDisconnect">断开与主服连接</button>
+          <button class="btn" id="btnRestart">重启服务器</button>
+          <button class="btn danger" id="btnShutdown">关闭服务器</button>
+        </div>
+        <div class="status hint" id="actStatus" style="margin-top:12px"></div>
+        <div class="hint" style="margin-top:8px">断开连接后本机停止自动入群，重启服务器会重新向主服申请入群（需重新通过全员延迟/丢包检测）。关闭后需在主服或服务器终端重新启动。</div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function() {
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null, busy = false;
+  function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms || 4000); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  async function api(path, method, body) {
+    const opt = { method: method || 'GET', headers: {} };
+    if (body !== undefined) { opt.headers['content-type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    const r = await fetch(path, opt);
+    let d = null; try { d = await r.json(); } catch (e) {}
+    if (r.status === 401 && path !== '/admin/api/login') { showLogin(); throw new Error('登录已失效'); }
+    if (!r.ok || (d && d.ok === false)) throw new Error((d && d.msg) || ('HTTP ' + r.status));
+    return d;
+  }
+  function showLogin() { $('loginView').classList.remove('hidden'); $('dashView').classList.add('hidden'); }
+  function showDash() { $('loginView').classList.add('hidden'); $('dashView').classList.remove('hidden'); }
+  async function doLogin() {
+    const user = $('lgUser').value.trim(), pass = $('lgPass').value;
+    if (!user || !pass) return toast('请输入用户名和密码');
+    $('lgBtn').disabled = true;
+    try { await api('/admin/api/login', 'POST', { user, pass }); $('lgPass').value = ''; showDash(); await loadStats(); }
+    catch (e) { toast(e.message || '登录失败', 4500); }
+    finally { $('lgBtn').disabled = false; }
+  }
+  function fmtBytes(b) { if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB'; if (b >= 1024) return (b / 1024).toFixed(1) + ' KB'; return (b | 0) + ' B'; }
+  function fmtUptime(sec) { const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60); if (d > 0) return d + '天' + h + '小时'; if (h > 0) return h + '小时' + m + '分'; return Math.max(1, m) + '分钟'; }
+  function fmtTime(ts) { const d = new Date(ts); return d.toTimeString().slice(0, 8); }
+  function drawChart(cv, series, opts) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth || 500, h = cv.clientHeight || 215;
+    if (cv.width !== Math.floor(w * dpr) || cv.height !== Math.floor(h * dpr)) { cv.width = Math.floor(w * dpr); cv.height = Math.floor(h * dpr); }
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    const padL = 40, padR = 12, padT = 12, padB = 24, pw = w - padL - padR, ph = h - padT - padB;
+    let maxV = opts.minMax || 10;
+    for (const s of series) for (const v of s.values) if (v > maxV) maxV = v;
+    maxV = maxV * 1.18;
+    ctx.strokeStyle = 'rgba(15,23,42,.08)'; ctx.lineWidth = 1; ctx.fillStyle = '#94a3b8'; ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) { const y = padT + ph - (ph * i / 4); ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke(); const val = maxV * i / 4; ctx.fillText(opts.intOnly ? String(Math.round(val)) : (val >= 100 ? Math.round(val) : val.toFixed(1)), padL - 6, y + 4); }
+    const n = Math.max(series[0] ? series[0].values.length : 0, 2);
+    for (const s of series) {
+      if (!s.values.length) continue;
+      ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
+      for (let i = 0; i < s.values.length; i++) { const x = padL + (n > 1 ? (i / (n - 1)) * pw : 0); const y = padT + ph - (Math.min(maxV, s.values[i]) / maxV) * ph; if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
+    if (series[0] && series[0].times.length) { ctx.fillText(fmtTime(series[0].times[0]), padL + 24, h - 6); ctx.fillText(fmtTime(series[0].times[series[0].times.length - 1]), w - padR - 24, h - 6); }
+  }
+  let last = null;
+  async function loadStats() {
+    try {
+      const d = await api('/admin/api/stats'); last = d; showDash();
+      $('verBadge').textContent = 'v' + d.ver;
+      $('nodeBadge').textContent = (d.config.nodeName || '子服务器') + ' · 子服';
+      const cl = d.cluster || {};
+      const cb = $('connBadge');
+      const map = { joined: ['已连接主服', 'ok'], joining: ['入群检测中', 'warn'], paused: ['已断开', 'red'], rejected: ['入群被拒（重试中）', 'red'], connecting: ['连接主服中', 'warn'], unconfigured: ['未配置主服', 'red'] };
+      const st = map[cl.state] || [cl.state || '未知', ''];
+      cb.textContent = st[0]; cb.className = 'badge ' + st[1];
+      $('stOnline').textContent = d.online;
+      $('stQueued').textContent = d.queued;
+      $('stLimitSub').textContent = '限流排队 ' + (d.limitQueued || 0) + ' 人 · 成组中 ' + (d.groups || 0);
+      $('stLoad').textContent = (d.loadNow || 0) + ' / ' + d.maxLoad;
+      $('stModeSub').textContent = (d.config.serverMode === 'host' ? '托管一体（服务器当房主）' : '纯匹配（玩家直连）') + ' · 运行 ' + fmtUptime(d.uptimeSec || 0);
+      $('stBytes').textContent = fmtBytes(d.totals.bytesIn) + ' / ' + fmtBytes(d.totals.bytesOut);
+      $('stMatchedSub').textContent = '匹配 ' + d.totals.matched + ' · 完成 ' + d.totals.completed + ' · 重排 ' + d.totals.requeue;
+      drawChart($('cvNet'), [{ values: d.history.map(x => x.rx / 1024), times: d.history.map(x => x.t), color: '#2563eb' }, { values: d.history.map(x => x.tx / 1024), times: d.history.map(x => x.t), color: '#f97316' }], { minMax: 2 });
+      drawChart($('cvConn'), [{ values: d.history.map(x => x.online), times: d.history.map(x => x.t), color: '#0f172a' }, { values: d.history.map(x => x.queued), times: d.history.map(x => x.t), color: '#0ea5e9' }], { minMax: 4, intOnly: true });
+      const info = [];
+      info.push('<span class="badge ' + (cl.state === 'joined' ? 'ok' : 'warn') + '">' + esc(st[0]) + '</span>');
+      info.push('<span>主服务器：<code>' + esc(cl.masterUrl || '-') + '</code></span>');
+      info.push('<span>本节点：<code>' + esc((cl.nodeId || '').slice(0, 8)) + '</code></span>');
+      info.push('<span>集群成员：<b>' + (cl.memberCount || 1) + '</b> 台</span>');
+      info.push('<span>对外集群地址：<code>' + esc(cl.publicUrl || '-') + '</code></span>');
+      if (cl.pauseReason || cl.lastRejectReason) info.push('<span style="color:#b45309">' + esc(cl.pauseReason || cl.lastRejectReason) + '</span>');
+      $('clusterInfo').innerHTML = info.join('');
+      $('clusterLogs').innerHTML = (cl.joinLog || []).slice(0, 6).map((x) => '<div class="stepLine ' + (x.ok ? 'ok' : 'fail') + '">' + fmtTime(x.ts) + ' · ' + esc(x.msg) + '</div>').join('');
+      if (cl.paused) $('btnDisconnect').disabled = true; else $('btnDisconnect').disabled = false;
+      if (d.runtimeNotice) { $('noticeBanner').textContent = d.runtimeNotice; $('noticeBanner').classList.remove('hidden'); } else $('noticeBanner').classList.add('hidden');
+    } catch (e) {}
+  }
+  $('lgBtn').onclick = doLogin;
+  $('lgPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+  $('btnLogout').onclick = async () => { try { await api('/admin/api/logout', 'POST', {}); } catch (e) {} showLogin(); };
+  async function act(action) {
+    if (busy) return;
+    busy = true;
+    $('btnDisconnect').disabled = true; $('btnRestart').disabled = true; $('btnShutdown').disabled = true;
+    try {
+      const d = await api('/admin/api/child/action', 'POST', { action });
+      $('actStatus').textContent = d.msg || '操作已执行';
+      toast(d.msg || '操作已执行', 5000);
+      if (action === 'restart') { setTimeout(() => { location.reload(); }, 6000); return; }
+      if (action === 'shutdown') { $('actStatus').textContent = '服务器已关闭，本页面即将无法访问。'; return; }
+      await loadStats();
+    } catch (e) { $('actStatus').textContent = e.message || '操作失败'; toast(e.message || '操作失败', 5000); }
+    finally { busy = false; $('btnDisconnect').disabled = false; $('btnRestart').disabled = false; $('btnShutdown').disabled = false; }
+  }
+  $('btnDisconnect').onclick = () => { if (confirm('确定断开与主服务器的连接？断开后将停止自动重连，需重启服务器才能重新入群。')) act('disconnect'); };
+  $('btnRestart').onclick = () => { if (confirm('确定重启子服务器？（约数秒后自动重新连接主服务器，并重新通过全员延迟/丢包检测）')) act('restart'); };
+  $('btnShutdown').onclick = () => { if (confirm('确定关闭子服务器？关闭后在线玩家会断开，需在主服或服务器终端重新启动。')) act('shutdown'); };
+  api('/admin/api/stats').then(() => { showDash(); loadStats(); }).catch(() => { showLogin(); });
+  setInterval(() => { if (!$('dashView').classList.contains('hidden')) loadStats(); }, 2500);
+})();
+</script>
+</body>
+</html>

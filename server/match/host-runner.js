@@ -605,13 +605,16 @@ class HostRunner {
     const gm = opts.gm, size = opts.size, mt = opts.mt === 'dm' ? 'dm' : 'elim';
     const kt = Math.max(1, Math.min(100, Math.round(Number(opts.kt) || 20)));
     const slots = Array.from({ length: size }, (_, i) => 's' + (i + 1));
+    const aiList = Array.isArray(opts.ai) ? opts.ai.slice(0, size) : [];
+    const humanCount = Math.max(1, Math.min(size - aiList.length, Number(opts.humanCount) || (size - aiList.length)));
+    const humanSlots = slots.slice(0, humanCount);
 
     const room = {
       id: roomId, gm, size, mt, kt, token, slots,
       expectedSlots: slots, links: new Map(), players: new Map(),
       ctl: null, targetId: '', cfgSent: false, ready: false,
       started: false, matchEnded: false, createdAt: Date.now(), lastActiveAt: Date.now(), closing: false,
-      wantInit: { roomId, token, gm, size, mt, kt, slots },
+      wantInit: { roomId, token, gm, size, mt, kt, slots, humanSlots, ai: aiList },
     };
 
     // 优先取预热池中已就绪的空闲页（热启动 <2s）

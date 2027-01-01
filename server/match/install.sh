@@ -11,6 +11,10 @@
 #   --admin-port <端口>  后台管理端口（默认 8789）
 #   --domain <域名>      可选：安装完成后立即绑定该域名（也可用 --https-port）
 #   --https-port <端口>  配合 --domain 使用的 HTTPS 端口（默认 443）
+#   --role <master|child> 集群角色：主服务器 / 子服务器（不填则单机）
+#   --master <URL>       子服务器填写的主服务器地址（如 ws://主服IP:8788 或 wss://主服域名）
+#   --cluster-key <KEY>  子服务器填写的集群密钥（主服务器后台可复制加入命令）
+#   --node-name <名称>   本节点名称/地域（如 黑龙江-哈尔滨）
 #   --source <URL>       自定义文件拉取根地址
 
 set -euo pipefail
@@ -24,6 +28,10 @@ MIRROR_SOURCE="https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/matc
 SOURCE_BASE="${MM_SOURCE_BASE:-$DEFAULT_SOURCE}"
 APP_DIR="/opt/skyduel-match"
 SERVER_MODE="match"
+CLUSTER_ROLE=""
+MASTER_URL=""
+CLUSTER_KEY=""
+NODE_NAME=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -33,13 +41,31 @@ while [[ $# -gt 0 ]]; do
     --https-port) HTTPS_PORT="${2:-}"; shift 2 ;;
     --source|-s) SOURCE_BASE="${2:-}"; shift 2 ;;
     --mode|-m) SERVER_MODE="${2:-match}"; shift 2 ;;
+    --role) CLUSTER_ROLE="${2:-}"; shift 2 ;;
+    --master|--master-url) MASTER_URL="${2:-}"; shift 2 ;;
+    --cluster-key) CLUSTER_KEY="${2:-}"; shift 2 ;;
+    --node-name) NODE_NAME="${2:-}"; shift 2 ;;
     --help|-h)
-      echo "用法: sudo bash install.sh [--mode match|host] [--port 8788] [--admin-port 8789] [--domain 域名] [--https-port 443]"
+      echo "用法: sudo bash install.sh [--mode match|host] [--role master|child --master ws://主服IP:8788 --cluster-key 密钥 --node-name 名称] [--port 8788] [--admin-port 8789] [--domain 域名] [--https-port 443]"
+      echo "  --mode   服务器模式：match 纯匹配（默认） / host 托管一体（服务器当房主）"
+      echo "  --role   集群角色：单机不填；master 主服务器；child 子服务器（受主服控制，可无域名）"
       echo "  默认无需域名。安装后可在 http://服务器IP:8789/admin 后台绑定域名，或执行 sudo skyduel-match domain <域名>"
       exit 0 ;;
     *) echo "未知参数: $1（用 --help 查看用法）" >&2; exit 1 ;;
   esac
 done
+
+if [[ -n "$CLUSTER_ROLE" && "$CLUSTER_ROLE" != "master" && "$CLUSTER_ROLE" != "child" ]]; then
+  echo "错误：--role 只能是 master（主服务器）或 child（子服务器）。" >&2; exit 1
+fi
+if [[ "$CLUSTER_ROLE" == "child" ]]; then
+  if [[ -z "$MASTER_URL" || -z "$CLUSTER_KEY" ]]; then
+    echo "错误：子服务器必须同时提供 --master ws://主服IP:8788 与 --cluster-key 集群密钥（主服务器后台可复制加入命令）。" >&2; exit 1
+  fi
+  if [[ ! "$CLUSTER_KEY" =~ ^[A-Za-z0-9_-]{6,64}$ ]]; then
+    echo "错误：集群密钥需为 6~64 位字母数字/下划线/短横线。" >&2; exit 1
+  fi
+fi
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "错误：请使用 root 或 sudo 运行本脚本。" >&2
@@ -240,8 +266,8 @@ if [ -f "$APP_DIR/game-bundle.tar.gz" ]; then
 fi
 "$NODE_BIN" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).version)' "$TMPD/manifest.json" > "$APP_DIR/version.txt"
 
-# 首次安装写入初始端口到 config.json（若已有配置文件则保留原密码与其它设置）
-MM_CONFIG=/etc/skyduel-match/config.json "$NODE_BIN" -e '
+# 首次安装写入初始端口/模式/集群角色到 config.json（若已有配置文件则保留原密码与其它设置）
+MM_CONFIG=/etc/skyduel-match/config.json MM_CLUSTER_ROLE="$CLUSTER_ROLE" MM_MASTER_URL="$MASTER_URL" MM_CLUSTER_KEY="$CLUSTER_KEY" MM_NODE_NAME="$NODE_NAME" "$NODE_BIN" -e '
   const C = require(process.argv[1] + "/common.js");
   const fs = require("fs");
   const existed = fs.existsSync(process.env.MM_CONFIG);
@@ -249,6 +275,12 @@ MM_CONFIG=/etc/skyduel-match/config.json "$NODE_BIN" -e '
   const extra = {};
   if (!existed) { extra.port = Number(process.argv[2]); extra.adminPort = Number(process.argv[3]); }
   if (process.argv[4] === "host" || process.argv[4] === "match") extra.serverMode = process.argv[4];
+  const role = process.env.MM_CLUSTER_ROLE || "";
+  if (role === "master" || role === "child") {
+    extra.clusterRole = role; extra.clusterEnabled = true;
+    if (process.env.MM_NODE_NAME) extra.nodeName = process.env.MM_NODE_NAME;
+    if (role === "child") { extra.masterUrl = process.env.MM_MASTER_URL; extra.clusterKey = process.env.MM_CLUSTER_KEY; }
+  }
   const next = C.normalizeConfig(Object.assign({}, cfg, extra), cfg);
   C.writeConfigToDisk(next);
 ' "$APP_DIR" "$PORT" "$ADMIN_PORT" "$SERVER_MODE"

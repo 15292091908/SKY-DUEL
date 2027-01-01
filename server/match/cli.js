@@ -111,26 +111,35 @@ function printHelp() {
   out('  set ddns-interval <分钟>           自动检测间隔（默认 5 分钟）');
   out('  set ddns on                       开启 DDNS 定时自动更新');
   out('');
-  out('【多服务器集群协同】');
-  out('  cluster status                    查看集群状态、成员列表、直连链路与被拒原因');
-  out('  cluster key                       查看本机集群共享密钥（复制到其它服务器以加入同一集群）');
-  out('  cluster join [种子地址]            开启集群并加入/重试加入（种子例 ws://节点A_IP:8788）');
-  out('  cluster add <种子地址>             添加种子地址（不立即触发可加后再 join）');
-  out('  cluster leave                     退出集群（关闭与其它服务器的协同连接）');
-  out('  set cluster-max-rtt <ms>          入群准入最大平均延迟（默认 120ms）');
+  out('【多服务器集群（主服务器 + 子服务器）】');
+  out('  集群角色由 set cluster-role <none|master|child> 指定（网页后台也可改）');
+  out('  主服务器：玩家只需记住主服地址，主服下发节点名单，客户端测速后按「丢包低优先、延迟其次」选最优节点；');
+  out('           主服统一管理子服的配置/黑白名单/DDNS/重启/关闭；子服可不绑域名，玩家流量可经主服 /edge 转发。');
+  out('  cluster status                    查看集群角色、运行状态、成员与最近入群/被拒原因');
+  out('  cluster key                       查看本机集群共享密钥（仅主服务器/单机；子服由主服管理）');
+  out('  cluster invite                    主服务器：打印子服务器加入命令（含地址与密钥）');
+  out('  cluster join <主服地址> <密钥> [--name 名称]   把本机设为子服务器并申请入群（等待全员延迟/丢包检测）');
+  out('  cluster leave                     主服务器：关闭集群协同（仅主服；子服请在网页后台断开或在主服移出）');
+  out('  set node-name <名称>              本节点名称/地域（如 黑龙江-哈尔滨）');
+  out('  set node-public-url <地址>        本节点对外集群地址（子服可填 ws://子服公网IP:8788，可不绑域名）');
+  out('  set cluster-max-rtt <ms>          入群准入最大延迟（默认 120ms）');
   out('  set cluster-max-loss <%>          入群准入最大丢包率（默认 10%）');
-  out('  入群规则：与每个现有成员互测延迟/丢包，任一成员不通过则整组拒绝该节点入群');
+  out('  入群规则：新子服须与主服及全部现有子服逐一互测通过，任一成员不通过则整体拒绝，不保留候选关系');
   out('');
   out('【域名、账号、更新维护】');
-  out('  domain <域名> [--https-port 端口]   测试域名可用性并绑定');
+  out('  domain <域名> [--https-port 端口]   测试域名可用性并绑定（主服建议绑定，子服可不绑）');
   out('  domain check <域名> [--https-port] 只测试域名可用性');
   out('  domain off                        解绑域名');
   out('  set-admin <新用户名>               修改后台用户名');
   out('  set-password [新密码]              修改后台密码（不带参数隐藏输入；找回密码也用它）');
   out('  set max-load <人数>                服务器最大载荷（超出后新玩家限流排队）');
+  out('  audit [条数]                      查看最近操作审计（默认 30 条）');
   out('  update [--force]                  立即检查并更新代码（同时更新游戏包）');
   out('  restart / logs / uninstall        重启服务 / 查看最近 60 行日志 / 卸载');
   out('');
+  out('  约战与容错配置：set host-select-strategy smart|queue、set party-wait <秒>、set p2p-failover <秒>、set p2p-max-tries <次数>');
+  out('  告警与指标：set metrics on|off、set alert on|off、set alert-webhook <URL>、set alert-queue <人数> 等（见下方键名）');
+  out('  acl add 支持 --for 时长（如 --for 2h / 30m / 7d），到期自动失效');
   out('全部 set 键名（别名通用）：');
   for (const k in C.CONFIG_META) {
     const m = C.CONFIG_META[k];
@@ -153,9 +162,11 @@ function showStatus() {
       out('  在线连接：' + h.online + '   排队人数：' + h.queued + '   成组中：' + h.groups);
       out('  当前载荷：' + (h.loadNow != null ? h.loadNow : '-') + ' / 最大 ' + cfg.maxLoad + '   限流排队：' + (h.limitQueued || 0) + ' 人');
       out('  托管房间：' + (h.hostRooms || 0) + ' / 上限 ' + cfg.maxHostRooms);
-      out('  集群状态：' + (h.clusterState || 'disabled') + '（成员 ' + (h.clusterMembers || 0) + '）');
+      out('  集群角色：' + (cfg.clusterRole || 'none') + '   运行态：' + (h.clusterState || 'disabled') + '（成员 ' + (h.clusterMembers || 0) + ' 台，在线子服 ' + (h.clusterChildren || 0) + '）' + (h.clusterPaused ? ' [已断开主服]' : ''));
+      if (cfg.clusterRole === 'child') out('  主服务器地址：' + (cfg.masterUrl || '(未填写)'));
+      if (h.clusterReject) out('  最近入群/连接提示：' + h.clusterReject);
     }
-    out('服务端口：' + cfg.port + '（/match 撮合、/play 托管对局、/cluster 集群、/healthz）');
+    out('服务端口：' + cfg.port + '（/match 撮合、/play 托管对局、/probe 测速、/edge 主服转发、/cluster 集群、/metrics 指标、/healthz）');
     out('后台端口：' + cfg.adminPort + '（访问 http://服务器IP:' + cfg.adminPort + '/admin）');
     out('绑定域名：' + (cfg.domain ? cfg.domain + (cfg.httpsPort !== 443 ? ':' + cfg.httpsPort : '') : '未绑定'));
     out('黑白名单：' + cfg.aclMode + '（规则 ' + (cfg.aclRules || []).length + ' 条）   DDNS：' + (cfg.ddnsEnabled ? '开' : '关') + '（' + cfg.ddnsProvider + '）');
@@ -235,7 +246,8 @@ async function doAcl(argv) {
     const rules = acl.listRules();
     if (!rules.length) out('（暂无规则）');
     for (const r of rules) {
-      out(`  [${r.enabled ? '启用' : '停用'}] ${r.action === 'block' ? '拒绝 block' : '放行 allow'}  ${r.type.padEnd(7)} ${r.value.padEnd(20)} id=${r.id}${r.note ? '  备注：' + r.note : ''}`);
+      const ex = r.expireAt ? (r.expireAt <= Date.now() ? '  [已过期]' : ('  到期：' + new Date(r.expireAt).toLocaleString())) : '';
+      out(`  [${r.enabled ? '启用' : '停用'}] ${r.action === 'block' ? '拒绝 block' : '放行 allow'}  ${r.type.padEnd(7)} ${r.value.padEnd(20)} id=${r.id}${r.note ? '  备注：' + r.note : ''}${ex}`);
     }
     return;
   }
@@ -245,13 +257,25 @@ async function doAcl(argv) {
     return;
   }
   if (sub === 'add') {
-    const value = argv[1];
-    const action = argv[2] || 'block';
-    const note = argv.slice(3).join(' ');
-    if (!value) die('用法：skyduel-match acl add <IP/CIDR/国家码/ASN> [block|allow] [备注]');
+    const rest = argv.slice(1);
+    const fi = rest.indexOf('--for');
+    let forSec = 0;
+    if (fi >= 0) {
+      const rawDur = String(rest[fi + 1] || '').trim();
+      rest.splice(fi, 2);
+      const m = rawDur.match(/^(\d+)\s*([smhd]?)$/i);
+      if (!m) die('--for 时长格式示例：30m、2h、7d 或纯秒数');
+      const mult = { s: 1, m: 60, h: 3600, d: 86400 }[(m[2] || 's').toLowerCase()] || 1;
+      forSec = parseInt(m[1], 10) * mult;
+      if (forSec <= 0) die('--for 时长必须大于 0');
+    }
+    const value = rest[0];
+    const action = rest[1] || 'block';
+    const note = rest.slice(2).join(' ');
+    if (!value) die('用法：skyduel-match acl add <IP/CIDR/国家码/ASN> [block|allow] [备注] [--for 2h]');
     try {
-      const item = acl.addRule(value, action, note);
-      out('已添加规则：' + item.action + ' ' + item.type + '=' + item.value + '（id=' + item.id + '）');
+      const item = acl.addRule(value, action, note, undefined, forSec);
+      out('已添加规则：' + item.action + ' ' + item.type + '=' + item.value + '（id=' + item.id + '）' + (item.expireAt ? ' 有效期至 ' + new Date(item.expireAt).toLocaleString() : ' 永久有效'));
       const cur = loadCfg();
       out('当前 ACL 模式：' + cur.aclMode + (cur.aclMode === 'off' ? '（提示：当前 ACL 模式为 off 关闭状态，规则暂不生效，执行 skyduel-match acl mode blacklist 或 whitelist 开启）' : ''));
     } catch (e) { die(e.message); }
@@ -302,67 +326,89 @@ async function doDdns(argv) {
 
 async function doCluster(argv) {
   const sub = argv[0] || 'status';
+  const cfg = loadCfg();
   if (sub === 'key') {
-    out(loadCfg().clusterKey || '(未生成)');
+    if (cfg.clusterRole === 'child') die('子服务器由主服务器控制，请在主服务器查看集群密钥');
+    out(cfg.clusterKey || '(未生成)');
+    return;
+  }
+  if (sub === 'invite') {
+    if (cfg.clusterRole !== 'master') die('仅主服务器可生成子服务器加入命令；请先执行 sudo skyduel-match set cluster-role master');
+    const mu = cfg.nodePublicUrl || (cfg.domain ? ('wss://' + cfg.domain + (cfg.httpsPort && cfg.httpsPort !== 443 ? ':' + cfg.httpsPort : '')) : ('ws://服务器公网IP:' + cfg.port));
+    const k = cfg.clusterKey || '<集群密钥>';
+    out('在子服务器上执行（已有服务器切换为子服）：');
+    out('  sudo skyduel-match cluster join ' + mu + ' ' + k + ' --name 子服名称');
+    out('全新安装子服务器：');
+    out('  curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --role child --master ' + mu + ' --cluster-key ' + k + ' --node-name 子服名称');
     return;
   }
   if (sub === 'status') {
-    const cfg = loadCfg();
     const h = await httpJson(cfg.port, '/healthz', 'GET', undefined, 2500);
-    out('集群开关：' + (cfg.clusterEnabled ? '开' : '关'));
-    out('本节点名称：' + (cfg.nodeName || '(默认备注名)') + '   本节点对外集群地址：' + (cfg.nodePublicUrl || '(自动：' + (cfg.domain ? 'wss://' + cfg.domain : 'ws://本机IP:' + cfg.port) + ')'));
-    out('种子地址：' + (cfg.clusterSeedsText || '(无)') + '   准入阈值：延迟 ≤ ' + cfg.clusterMaxRttMs + 'ms，丢包 ≤ ' + cfg.clusterMaxLossPct + '%');
+    out('集群角色：' + (cfg.clusterRole || 'none') + '（none 单机 / master 主服务器 / child 子服务器）');
+    out('本节点名称：' + (cfg.nodeName || '(默认)') + '   本节点对外集群地址：' + (cfg.nodePublicUrl || (cfg.domain ? ('wss://' + cfg.domain) : 'ws://自动取本机IP:' + cfg.port)));
+    if (cfg.clusterRole === 'child') out('主服务器地址：' + (cfg.masterUrl || '(未配置)'));
+    out('准入阈值：延迟 ≤ ' + cfg.clusterMaxRttMs + 'ms，丢包 ≤ ' + cfg.clusterMaxLossPct + '%   被拒重试：' + cfg.clusterRetrySec + ' 秒');
     if (h) {
-      out('运行态集群状态：' + (h.clusterState || 'disabled') + '（成员数 ' + (h.clusterMembers || 0) + '）');
+      out('运行态：' + (h.clusterState || 'disabled') + '   成员 ' + (h.clusterMembers || 0) + ' 台   直连链路 ' + (h.clusterLinks || 0) + '   在线子服 ' + (h.clusterChildren || 0));
+      if (h.clusterPaused) out('当前已断开与主服的连接（重启服务后会重新申请入群）');
       if (h.clusterReject) out('最近一次被拒/失败原因：' + h.clusterReject);
     }
-    out('详细成员直连链路与入群日志请打开后台网页「多服务器集群」卡片查看。');
-    return;
-  }
-  if (sub === 'add') {
-    const url = String(argv[1] || '').trim();
-    if (!url) die('用法：skyduel-match cluster add <种子地址>（如 ws://1.2.3.4:8788 或 wss://域名）');
-    const cur = String(loadCfg().clusterSeedsText || '').split(',').map((x) => x.trim()).filter(Boolean);
-    if (!cur.includes(url)) cur.push(url);
-    persist({ clusterSeedsText: cur.join(',') });
-    out('已添加集群种子地址：' + url + '（当前种子：' + cur.join(', ') + '）');
+    if (cfg.clusterRole === 'master') out('可用 sudo skyduel-match cluster invite 复制子服务器加入命令；成员控制/审计请打开主服后台网页。');
+    else if (cfg.clusterRole === 'child') out('子服务器本地仅保留：网页后台查看流量、断连、重启、关闭；其余控制由主服务器下发。');
     return;
   }
   if (sub === 'join') {
-    const seedUrl = String(argv[1] || '').trim();
-    const patch = { clusterEnabled: true };
-    if (seedUrl) {
-      const cur = String(loadCfg().clusterSeedsText || '').split(',').map((x) => x.trim()).filter(Boolean);
-      if (!cur.includes(seedUrl)) cur.push(seedUrl);
-      patch.clusterSeedsText = cur.join(',');
-    }
-    if (!loadCfg().clusterSeedsText && !patch.clusterSeedsText) die('未配置种子地址：请先执行 sudo skyduel-match cluster join ws://已有集群节点IP:8788');
+    if (cfg.clusterRole === 'master') { out('当前已是主服务器，无需执行 join；子服务器请在本机执行此命令。'); return; }
+    const masterUrl = String(argv[1] || '').trim();
+    const key = String(argv[2] || '').trim();
+    const ni = argv.indexOf('--name');
+    const nm = ni >= 0 ? String(argv[ni + 1] || '').trim() : '';
+    if (!masterUrl || !key) die('用法：sudo skyduel-match cluster join <主服务器地址 ws://主服IP:8788 或 wss://主服域名> <集群密钥> [--name 节点名]');
+    if (!/^wss?:\/\//i.test(masterUrl)) die('主服务器地址必须以 ws:// 或 wss:// 开头');
+    if (!/^[A-Za-z0-9_-]{6,64}$/.test(key)) die('集群密钥需为 6~64 位字母数字/下划线/短横线');
+    const patch = { clusterRole: 'child', clusterEnabled: true, masterUrl: masterUrl.replace(/\/+$/i, ''), clusterKey: key };
+    if (nm) patch.nodeName = nm.slice(0, 40);
     persist(patch);
-    out('已开启集群并触发自动入群（将在几秒内与种子及所有现有成员进行延迟/丢包测试）...');
+    out('已写入子服务器配置并触发入群检测（主服将协调本机与主服及全部现有子服的延迟/丢包检测）...');
     const t0 = Date.now();
     let lastH = null;
     while (Date.now() - t0 < 35000) {
       await sleep(1500);
       lastH = await httpJson(loadCfg().port, '/healthz', 'GET', undefined, 2000);
       if (lastH && (lastH.clusterState === 'joined' || (lastH.clusterMembers | 0) > 1)) {
-        out('成功加入集群！当前集群成员节点数：' + lastH.clusterMembers + '（Mesh 两两直连）');
+        out('成功加入主服务器集群！当前共 ' + lastH.clusterMembers + ' 台（1 主 + ' + Math.max(0, (lastH.clusterMembers | 0) - 1) + ' 子，子服之间全互联）');
         return;
       }
-      if (lastH && lastH.clusterReject) {
-        // 给状态刷新一点余地继续观察，但若明确被拒原因且本次尝试已失败则展示
-      }
     }
-    out('当前尚未确认入群完成。最近一次失败/被拒原因：' + ((lastH && lastH.clusterReject) || '仍在重试中'));
-    out('（只要网络恢复或阈值放宽，服务器会按 cluster-retry 间隔自动重试；也可稍后用 cluster status 查看）');
+    out('尚未确认入群成功。当前状态：' + ((lastH && lastH.clusterState) || '未知') + '，最近原因：' + ((lastH && lastH.clusterReject) || '仍在检测/重试中'));
+    out('被拒后会在 cluster-retry 秒后自动重试；也可以稍后用 sudo skyduel-match cluster status 查看。');
     process.exit(2);
     return;
   }
   if (sub === 'leave') {
-    persist({ clusterEnabled: false });
-    out('已关闭集群协同（服务器将在数秒内断开与其它服务器的集群连接，本机已有对局与排队不受影响）');
+    if (cfg.clusterRole === 'child') die('子服务器本地仅可在网页后台断开连接（或重启/在主服移出）；命令行保留 status / logs / restart');
+    if (cfg.clusterRole === 'master') {
+      persist({ clusterRole: 'none', clusterEnabled: false });
+      out('已关闭集群协同（主服务器会在数秒内断开与全部子服的连接，并通知子服暂停自动重连）');
+      return;
+    }
+    out('当前未开启集群协同。');
     return;
   }
-  die('用法：skyduel-match cluster [status|key|join [种子]|add <种子>|leave]');
+  die('用法：skyduel-match cluster [status|key|invite|join <主服地址> <密钥> [--name 名称]|leave]');
+}
+
+function showAudit(n) {
+  const f = path.join(path.dirname(C.CONFIG_PATH), 'audit.jsonl');
+  let lines = [];
+  try { lines = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).slice(-n) : []; } catch (e) {}
+  if (!lines.length) { out('暂无操作审计记录（文件：' + f + '）'); return; }
+  for (const ln of lines.reverse()) {
+    try {
+      const e = JSON.parse(ln);
+      out(new Date(e.ts).toLocaleString() + '  [' + (e.actor || '-') + ']  ' + (e.action || '') + (e.detail ? '  ' + e.detail : '') + (e.ip ? '  (' + e.ip + ')' : ''));
+    } catch (err) {}
+  }
 }
 
 function parseHttpsPortArg(argv) {
@@ -455,9 +501,18 @@ function promptPassword(cb) {
 
 function main() {
   const cmd = process.argv[2] || 'help';
+  try {
+    const roleNow = loadCfg().clusterRole || 'none';
+    const allowedChild = ['help', '-h', '--help', 'status', 'config', 'restart', 'logs', 'uninstall'];
+    const sub0 = process.argv[3] || '';
+    if (roleNow === 'child' && !allowedChild.includes(cmd) && !(cmd === 'cluster' && (sub0 === 'status' || sub0 === ''))) {
+      die('本机是子服务器：配置、黑白名单、DDNS、集群等控制功能由主服务器统一管理；本地仅保留网页后台查看流量、断连、重启、关闭（命令行可用 status / logs / restart / uninstall）');
+    }
+  } catch (e) { if (e && /子服务器/.test(e.message || '')) throw e; }
   const a1 = process.argv[3], a2 = process.argv.slice(4).join(' ');
   switch (cmd) {
     case 'help': case '-h': case '--help': printHelp(); break;
+    case 'audit': showAudit(Math.max(1, Math.min(300, parseInt(process.argv[3], 10) || 30))); break;
     case 'status': showStatus(); break;
     case 'config': showConfig(); break;
     case 'set': setConfig(a1, process.argv.slice(4).join(' ')).catch((e) => die(e.message)); break;

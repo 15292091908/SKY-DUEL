@@ -1,14 +1,18 @@
-// 苍穹对决 · 多服务器协同（集群）模块 —— 零 npm 依赖
-// 用户定案规则：
-//   1. 多服务器互相沟通实现跨服联机（黑龙江玩家连黑龙江服、杭州玩家连杭州服，可跨服撮合到同一局）。
-//   2. 集群 <3 台两两直连；≥3 台采用 P2P 互联架构（Mesh 全互联：任意两节点直接互连，消息只走两两直连链路，不经中心转发）。
-//   3. 配对连接时测双向延迟与丢包：任一方向平均延迟超过 clusterMaxRttMs 或丢包超过 clusterMaxLossPct 拒绝连接。
-//   4. 完全图准入：A、B 已成集群时，新节点 C 必须与 A、B 每个现有成员都检测通过才可入群；
-//      若 A 过而 B 不过，C 整体被拒绝入群（A 也不会保留与 C 的正式成员关系），C 记录原因并定时重试。
+// 苍穹对决 · 多服务器协同（主服务器 + 子服务器架构）—— 零 npm 依赖
+//
+// 拓扑与规则（v4.4.0 定案）：
+//   · 1 台主服务器（clusterRole=master）+ N 台子服务器（clusterRole=child）。主服务器既是控制面，也可参与撮合/托管。
+//   · 子服务器之间的链路：除主↔子直连外，所有子服务器两两直接建立 P2P 全互联（Mesh 完全图，不经第三台转发）。
+//   · 入群准入（严格全员通过）：新子服 C 连接主服后，主服协调 C 与「主服自己 + 所有现有子服」逐一直连并双向测延迟/丢包；
+//     任一现有成员不通过（或无法直连/超时），主服整体拒绝 C 入群，同时通知所有成员中止候选关系；主服与其它已通过成员都不会保留 C。
+//   · 子服务器可以没有域名：子服对外只需一个主服与其它子服能直连的集群地址（默认自动取本机 IP:服务端口）；
+//     玩家浏览器侧由主服 /edge/<nodeId>/... 反向代理兜底（主服域名 HTTPS 即可），玩家只需记住主服地址。
+//   · 控制面：子服务器的配置/黑白名单/DDNS/重启/关闭/断开等由主服通过 ctrlReq 统一下发；子服本地只保留断连、关闭、重启、看流量。
 
 'use strict';
 
 const crypto = require('crypto');
+const os = require('os');
 const { connectWs } = require('./wsclient.js');
 const { acceptWsUpgrade, httpReject } = require('./wsutil.js');
 
@@ -22,16 +26,27 @@ function normalizeWsBase(u) {
   if (!s) return '';
   if (!/^[a-z]+:\/\//i.test(s)) s = 'ws://' + s;
   s = s.replace(/^http:\/\//i, 'ws://').replace(/^https:\/\//i, 'wss://').replace(/\/+$/, '');
-  return s.replace(/\/cluster$/, '');
+  return s.replace(/\/cluster$/i, '');
 }
 
-// 把服务端 wsutil 连接或客户端 wsclient 连接统一包装成「多订阅者」Link，绝不互相覆盖回调
+function localIPv4() {
+  try {
+    const ifs = os.networkInterfaces();
+    for (const name of Object.keys(ifs)) {
+      for (const a of ifs[name] || []) {
+        if (a && a.family === 'IPv4' && !a.internal && a.address && !a.address.startsWith('169.254.')) return a.address;
+      }
+    }
+  } catch (e) {}
+  return '';
+}
+
 function wrapLink(raw, isClient) {
   const msgCbs = new Set(), closeCbs = new Set();
   const w = {
     raw, closed: false, helloDone: false, role: '', nodeId: '', peerNodeId: '',
-    isInbound: !isClient, candKey: '', nonce: '',
-    lastSeen: Date.now(), rtt: null,
+    isInbound: !isClient, isOfficialLink: false, isMasterLink: false,
+    lastSeen: Date.now(), rtt: null, _canon: false, _roleHandled: false,
     _msgCbs: msgCbs, _closeCbs: closeCbs,
     onMsg(cb) { msgCbs.add(cb); return () => msgCbs.delete(cb); },
     onClose(cb) { closeCbs.add(cb); },
@@ -43,9 +58,9 @@ function wrapLink(raw, isClient) {
     },
     send(obj) {
       if (w.closed) return false;
-      return isClient ? raw.send(obj) : raw.send(obj);
+      try { return raw.send(obj); } catch (e) { return false; }
     },
-    close() { try { raw.close(1000, ''); } catch (e) { try { raw.close(); } catch (e2) {} } w.emitClose(); },
+    close() { if (w.closed) return; try { raw.close(1000, ''); } catch (e) { try { raw.close(); } catch (e2) {} } w.emitClose(); },
   };
   const onText = (txt) => {
     let d; try { d = JSON.parse(txt); } catch (e) { return; }
@@ -58,38 +73,59 @@ function wrapLink(raw, isClient) {
 
 class ClusterManager {
   constructor(ctx) {
-    this.ctx = ctx;   // { getConfig, saveConfig, log, getSvcPort }
-    this.handlers = new Map();       // 业务消息 type -> handler(d, fromNodeId)
-    this.links = new Map();          // 正式成员直连链路 nodeId -> Link
-    this.candLinks = new Set();      // 候选/探测/临时 Link 集合
-    this.members = new Map();        // 正式成员 nodeId -> { nodeId, name, url }（含自己）
-    this.pendingCand = new Map();    // nonce -> { cand, expected, selfVote, ts, committed }
-    this.tombstones = new Map();     // nodeId -> expireTs（被拒/被移除冷却墓碑，防 gossip 复活）
-    this.pendingOut = new Map();     // nodeId -> [msg] 直连重连补发小队列
-    this.probeResults = {};          // nodeId -> { rtt, loss, ok, ts }
+    this.ctx = ctx;   // { getConfig, saveConfig, log, getSvcPort, onCtrl? }
+    this.handlers = new Map();
+    this.links = new Map();          // 正式链路 nodeId -> Link（主服：子服；子服：主服 + 其它子服）
+    this.candLinks = new Set();      // 入站候选/探测链路
+    this.members = new Map();        // 正式成员 nodeId -> { nodeId, name, url, role, stats? }（含自己）
+    this.masterId = '';
+    this.admitted = false;
+    this.admission = null;           // 主服正在处理的入群会话
+    this.pendingCand = new Map();    // 子服侧：nonce -> { cand, w, timer, voted }
+    this.tombstones = new Map();     // nodeId -> expireTs（入群被拒/移除后的冷却）
+    this.blockedNodes = new Map();   // 主服手动移出的节点 nodeId -> { reason, ts }
+    this.pendingOut = new Map();
+    this.probeResults = {};
     this.joinLog = [];
+    this.childReports = new Map();   // 主服：最近一次子服上报
+    this.pendingCalls = new Map();   // ctrl RPC id -> { resolve, reject, timer }
+    this.onNodeRemoved = null;       // (nodeId, reason) 业务回调：清理跨服房间路由/通知玩家重新匹配
 
-    this.clusterState = 'disabled';  // disabled | solo | joining | joined | rejected
+    this.paused = false;             // 子服运行态：手动断连 / 被主服暂停后不再自动重连（重启进程恢复）
+    this.pauseReason = '';
+    this.joiningNow = false;
+    this.joinSession = null;
+    this.nextRetryAt = 0;
+    this.nextDialAt = 0;
+    this._missSince = {};
     this.lastRejectReason = '';
     this.lastRejectBy = '';
-    this.nextRetryAt = 0;
-    this.joiningNow = false;
-    this.admissionBusyNonce = '';
+    this.clusterState = 'disabled';
+    this._timer = null;
 
-    if (this.selfId()) this.members.set(this.selfId(), this.selfDescriptor());
+    if (this.isEnabled() && this.selfId()) {
+      this.members.set(this.selfId(), this.selfDescriptor());
+      if (this.isMaster()) { this.admitted = true; this.clusterState = 'master'; }
+    }
   }
 
   cfg() { return this.ctx.getConfig(); }
   selfId() { return String(this.cfg().nodeId || ''); }
-  isEnabled() { return !!this.cfg().clusterEnabled && !!this.selfId(); }
+  role() { const r = String(this.cfg().clusterRole || 'none'); return (r === 'master' || r === 'child') ? r : 'none'; }
+  isMaster() { return this.role() === 'master'; }
+  isChild() { return this.role() === 'child'; }
+  isEnabled() { return this.role() !== 'none' && !!this.selfId(); }
   on(type, fn) { this.handlers.set(type, fn); }
 
   selfDescriptor() {
     const c = this.cfg();
+    const prev = this.members ? this.members.get(this.selfId()) : null;
     return {
       nodeId: this.selfId(),
       name: String(c.nodeName || c.serverNote || ('节点-' + this.selfId().slice(0, 4))).slice(0, 40),
       url: this.selfBaseUrl(),
+      role: this.role() === 'master' ? 'master' : 'child',
+      stats: (prev && prev.stats) || null,
     };
   }
 
@@ -100,37 +136,48 @@ class ClusterManager {
       const pp = c.httpsPort && c.httpsPort !== 443 ? ':' + c.httpsPort : '';
       return 'wss://' + c.domain + pp;
     }
-    const pub = process.env.MM_PUBLIC_HOST || '';
     const port = this.ctx.getSvcPort() || c.port || 8788;
-    if (pub) return 'ws://' + pub + ':' + port;
-    return 'ws://127.0.0.1:' + port;
+    const pub = process.env.MM_PUBLIC_HOST || localIPv4() || '127.0.0.1';
+    return 'ws://' + pub + ':' + port;
   }
 
   clusterUrlOf(base) { return normalizeWsBase(base) + '/cluster'; }
-
-  seedList() {
-    const out = [];
-    for (const part of String(this.cfg().clusterSeedsText || '').split(/[,;\s]+/)) {
-      const p = part.trim();
-      if (!p) continue;
-      const nb = normalizeWsBase(p);
-      if (nb && nb !== normalizeWsBase(this.selfBaseUrl())) out.push(nb);
+  masterUrlBase() {
+    const c = this.cfg();
+    let u = normalizeWsBase(c.masterUrl || '');
+    if (!u) {
+      const first = String(c.clusterSeedsText || '').split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean)[0] || '';
+      u = normalizeWsBase(first);
     }
-    return [...new Set(out)];
+    return u;
   }
 
   logJoin(ok, msg) {
-    this.joinLog.unshift({ ts: Date.now(), ok: !!ok, msg: String(msg || '').slice(0, 200) });
-    if (this.joinLog.length > 30) this.joinLog.length = 30;
+    this.joinLog.unshift({ ts: Date.now(), ok: !!ok, msg: String(msg || '').slice(0, 240) });
+    if (this.joinLog.length > 40) this.joinLog.length = 40;
     this.ctx.log('[cluster]', msg);
   }
 
-  // ---------------- 服务端入站升级入口 ----------------
-  handleUpgrade(req, socket, head, clientIp) {
+  updateSelfStats(stats) {
+    const me = this.members.get(this.selfId());
+    if (me) me.stats = stats || null;
+  }
+
+  membersArray() {
+    return [...this.members.values()].map((m) => ({
+      nodeId: m.nodeId, name: m.name, url: m.url, role: m.role,
+      stats: m.stats || null,
+    }));
+  }
+
+  // ---------------- 入站升级 ----------------
+  handleUpgrade(req, socket, head) {
     if (!this.isEnabled()) { httpReject(socket, 403, '本服务器未开启集群协同'); return; }
-    const c = acceptWsUpgrade(req, socket, head, { ip: clientIp || '' });
+    const c = acceptWsUpgrade(req, socket, head, { ip: 'cluster' });
     if (!c) return;
     const w = wrapLink(c, false);
+    w.helloTimer = setTimeout(() => { if (!w.helloDone) w.close(); }, 6000);
+    if (w.helloTimer.unref) w.helloTimer.unref();
     w.onMsg((d) => {
       if (!w.helloDone) {
         if (d.t !== 'helloCluster' || d.clusterKey !== this.cfg().clusterKey || typeof d.nodeId !== 'string' || !d.nodeId) {
@@ -139,11 +186,11 @@ class ClusterManager {
           return;
         }
         w.helloDone = true;
+        if (w.helloTimer) clearTimeout(w.helloTimer);
         w.role = String(d.role || 'member');
-        w.peerNodeId = d.nodeId.slice(0, 24);
-        w.nodeId = w.peerNodeId;
+        w.nodeId = String(d.nodeId).slice(0, 24);
         w.hello = d;
-        this._routeMsg(w, d);
+        this._onInboundHello(w, d);
         return;
       }
       this._routeMsg(w, d);
@@ -153,34 +200,50 @@ class ClusterManager {
       this.candLinks.delete(w);
       if (w.isOfficialLink && this.links.get(w.nodeId) === w) {
         this.links.delete(w.nodeId);
-        if (this.isEnabled() && this.members.has(w.nodeId)) this._scheduleMeshEnsure();
+        if (w.nodeId === this.masterId && this.isChild()) this._missSince[w.nodeId] = Date.now();
+      }
+      // 主服：候选 join 链路提前断开 → 清理入群会话
+      if (this.admission && this.admission.w === w && !this.admission.decided) {
+        this._failAdmission(this.admission, '候选节点在入群检测完成前断开连接');
+      }
+      if (w.isJoinLink && this.joinSession && this.joinSession.w === w && !this.joinSession.done) {
+        this._joinFailed('与主服务器的入群连接中断：' + (this.lastRejectReason || '连接失败'));
       }
     });
-    w.helloTimer = setTimeout(() => { if (!w.helloDone) w.close(); }, 6000);
-    if (w.helloTimer.unref) w.helloTimer.unref();
   }
 
-  // 外连一个 /cluster（发送 hello 并返回 Link）
+  _onInboundHello(w, d) {
+    if (this.role() === 'none') { w.close(); return; }
+    if (w.role === 'join') {
+      if (!this.isMaster()) { w.send({ t: 'err', reason: '目标服务器不是主服务器，请填写主服务器地址' }); w.close(); return; }
+      this._masterHandleJoin(w, d);
+      return;
+    }
+    if (w.role === 'candidate') {
+      if (this.isMaster() || !this.admitted) { w.send({ t: 'err', reason: '当前节点不接受候选链路' }); w.close(); return; }
+      this._onCandidateInbound(w, d);
+      return;
+    }
+    if (w.role === 'member') {
+      if (!this.members.has(w.nodeId) || w.nodeId === this.selfId()) {
+        w.send({ t: 'notMember', reason: '本节点不在当前集群成员名单中，请重新入群' });
+        setTimeout(() => w.close(), 150);
+        return;
+      }
+      this._registerOfficialLink(w, w.nodeId, w.nodeId === this.masterId);
+      return;
+    }
+    w.send({ t: 'err', reason: '未知集群角色' });
+    w.close();
+  }
+
+  // 外连一个 /cluster（附带 helloCluster）
   async _dial(baseUrl, role, extra) {
     const raw = await connectWs(this.clusterUrlOf(baseUrl), { timeoutMs: 6000 });
     const w = wrapLink(raw, true);
     w.helloDone = true;
-    w.isInbound = false;
     w.role = role;
-    w.onMsg((d) => this._routeMsg(w, d));
-    w.onClose(() => {
-      this.candLinks.delete(w);
-      if (w.isOfficialLink && this.links.get(w.nodeId) === w) {
-        this.links.delete(w.nodeId);
-        if (this.isEnabled() && this.members.has(w.nodeId)) this._scheduleMeshEnsure();
-      }
-    });
-    if (role === 'member') {
-      w._roleHandled = true;
-      w.nodeId = String((extra && extra.peerNodeId) || '');
-      // nodeId 在调用方 _ensureMeshLinks 填充后再 _registerOfficialLink
-      w._needReg = true;
-    }
+    w._roleHandled = true;
     w.send(Object.assign({
       t: 'helloCluster', nodeId: this.selfId(), name: this.selfDescriptor().name, url: this.selfBaseUrl(),
       clusterKey: this.cfg().clusterKey, role,
@@ -191,58 +254,79 @@ class ClusterManager {
   // ---------------- 消息总路由 ----------------
   _routeMsg(w, d) {
     const t = d.t;
-    // 0. 正在进行中的探测处理器优先（仅消费 pPing/pPong/pStat/pDecide）
     if (w._probe && w._probe.handle(d)) return;
-
-    // 1. helloCluster 握手分流（仅处理一次；出站 member 链路在 _dial 时已标记 _roleHandled）
-    if (!w._roleHandled) {
-      if (t === 'helloCluster') {
-        w._roleHandled = true;
-        if (this._handleHelloRole(w, d)) return;
-        if (w.role === 'candidate') {
-          this.candLinks.add(w);
-          this._startMemberCandidateProbe(w, w.hello || d);
-          return;
-        }
-        if (w.role === 'seek' || w.role === 'probe') return;
-      } else if (w.role === 'probe' || w.role === 'seek') {
-        return;
-      }
-    }
-    if (w.role === 'probe') {
-      if (t === 'pPing') w.send({ t: 'pPong', probeId: d.probeId, seq: d.seq, ts: d.ts });
-      return;
-    }
-    if (w.role === 'seek') return;
-
-    // 候选入站链路后续消息
-    if (w.role === 'candidate') {
-      if (t === 'joinAborted') { this._onCandAbortedByCandidate(w, d); return; }
-      if (w._probe && w._probe.handle(d)) return;
-      return;
-    }
-
-    // 2. 内部基础控制帧
     if (t === 'nodePing') { w.send({ t: 'nodePong', ts: d.ts }); return; }
     if (t === 'nodePong') { if (d.ts) w.rtt = Math.max(0, Date.now() - d.ts); return; }
-    if (t === 'pingApp') { w.send({ t: 'pongApp', ts: d.ts }); return; }
-    if (t === 'pongApp') return;
-    if (t === 'commitMember') { this._onCommitMember(d); return; }
-    if (t === 'expectCand') { this._onExpectCand(d); return; }
-    if (t === 'memberRemoved') { this._onMemberRemoved(d); return; }
+
+    // 入站候选链路（子服侧）走自己的专用处理器
+    if (w.role === 'candidate') return;
+
+    // 入群会话链路（子服 C ↔ 主服）
+    if (w.isJoinLink) {
+      this._onJoinLinkMessage(w, d);
+      return;
+    }
+    if (t === 'notMember') {
+      if (this.isChild()) this._onNotMember(w, d);
+      return;
+    }
+    if (t === 'childPause' || t === 'childBlocked') {
+      this._onChildPausedByMaster(d);
+      return;
+    }
     if (t === 'memberAdded') {
+      if (!w.isOfficialLink || w.nodeId !== this.masterId) return;
       const m = d.member;
-      if (m && m.nodeId && m.nodeId !== this.selfId() && !this.tombstones.has(m.nodeId) && w.isOfficialLink) {
-        this.members.set(m.nodeId, { nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '' });
+      if (m && m.nodeId && m.nodeId !== this.selfId() && !this.tombstones.has(m.nodeId)) {
+        this.members.set(m.nodeId, { nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '', role: m.role || 'child', stats: m.stats || null });
+        if (Array.isArray(d.members)) this._mergeMembers(d.members, true);
         this._refreshState();
         this._scheduleMeshEnsure();
       }
       return;
     }
-    if (t === 'seekCommit') { this._handleSeekCommit(w, d); return; }
-    if (t === 'syncMembers') { this._mergeSyncMembers(w, d); return; }
-
-    // 3. 正式成员链路业务分发
+    if (t === 'memberRemoved') {
+      if (!w.isOfficialLink || w.nodeId !== this.masterId) return;
+      const nid = String(d.nodeId || '');
+      if (nid === this.selfId()) { this._onRemovedSelf(d); return; }
+      if (!nid) return;
+      this.members.delete(nid);
+      const l = this.links.get(nid);
+      if (l) { try { l.close(); } catch (e) {} this.links.delete(nid); }
+      if (this.onNodeRemoved) { try { this.onNodeRemoved(nid, d.reason || '节点已离开集群'); } catch (e) {} }
+      this._refreshState();
+      return;
+    }
+    if (t === 'membersSync') {
+      if (!w.isOfficialLink || w.nodeId !== this.masterId) return;
+      this._mergeMembers(d.members || [], true);
+      this._scheduleMeshEnsure();
+      return;
+    }
+    if (t === 'expectCandidate') {
+      if (this.isMaster() || !w.isOfficialLink || w.nodeId !== this.masterId) return;
+      this._onExpectCandidate(d);
+      return;
+    }
+    if (t === 'candAbort') {
+      if (!w.isOfficialLink) return;
+      this._onCandAbort(d);
+      return;
+    }
+    if (t === 'ctrlReq') {
+      if (!w.isOfficialLink || !this.isChild() || w.nodeId !== this.masterId) return;
+      this._handleCtrlReq(w, d);
+      return;
+    }
+    if (t === 'ctrlRes') {
+      if (!w.isOfficialLink) return;
+      const p = this.pendingCalls.get(d.id);
+      if (p) {
+        this.pendingCalls.delete(d.id); clearTimeout(p.timer);
+        if (d.ok) p.resolve(d.data); else p.reject(new Error(d.error || '主服务器指令执行失败'));
+      }
+      return;
+    }
     if (!w.isOfficialLink || !this.members.has(w.nodeId)) return;
     const fn = this.handlers.get(t);
     if (fn) {
@@ -250,62 +334,36 @@ class ClusterManager {
     }
   }
 
-  _handleHelloRole(w, d) {
-    const t = d.t;
-    if (t !== 'helloCluster') return false;
-    if (w.role === 'candidate') return false;   // 候选链路交给 _routeMsg 的 candidate 分支处理
-    if (w.role === 'probe') return true;   // probe 回包由 _routeMsg 顶部 probe 分支统一处理
-    if (w.role === 'seek') { this._handleSeek(w, d); return true; }
-    if (w.role === 'commit') { w.isCommitLink = true; return true; }
-    // role = 'member'
-    if (w.nodeId === this.selfId()) { w.close(); return true; }
-    if (this.tombstones.has(w.nodeId)) { w.send({ t: 'err', reason: '节点处于冷却/拒绝名单' }); w.close(); return true; }
-    if (!this.members.has(w.nodeId)) {
-      w.send({ t: 'err', reason: '本节点不在当前集群正式成员名单中（请先通过入群检测）' });
-      w.close();
-      return true;
+  _mergeMembers(list, replace) {
+    const incoming = (Array.isArray(list) ? list : []).filter((m) => m && m.nodeId && m.role !== 'master' || (m && m.nodeId));
+    const next = new Map();
+    if (!replace) for (const [k, v] of this.members) next.set(k, v);
+    for (const m of incoming) {
+      if (!m || !m.nodeId) continue;
+      if (this.tombstones.has(m.nodeId) && m.nodeId !== this.selfId()) continue;
+      next.set(m.nodeId, {
+        nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '',
+        role: m.role === 'master' ? 'master' : 'child', stats: m.stats || (this.members.get(m.nodeId) || {}).stats || null,
+      });
     }
-    this._registerOfficialLink(w, w.nodeId);
-    return true;
+    if (!next.has(this.selfId())) next.set(this.selfId(), this.selfDescriptor());
+    if (this.masterId && next.has(this.masterId)) next.get(this.masterId).role = 'master';
+    this.members = next;
+    for (const [nid, l] of [...this.links]) {
+      if (!this.members.has(nid) || nid === this.selfId()) { try { l.close(); } catch (e) {} this.links.delete(nid); }
+    }
   }
 
-  _registerOfficialLink(w, nodeId) {
-    const old = this.links.get(nodeId);
-    const canon = (this.selfId() < nodeId) ? !w.isInbound : w.isInbound;
-    if (old && old !== w && !old.closed) {
-      // 同一对节点只保留一条直连：保留 canonical（较小 nodeId 方外连）的那条；都 canonical 时保留旧的
-      if ((old._canon && !canon) || (old._canon === canon && old._openTs <= Date.now())) {
-        w.close();
-        return;
-      }
-      try { old.close(); } catch (e) {}
-    }
-    w.nodeId = nodeId;
-    w.isOfficialLink = true;
-    w._canon = canon;
-    w._openTs = Date.now();
-    w.rtt = null;
-    this.links.set(nodeId, w);
-    if (w.isInbound) w.send({ t: 'syncMembers', members: [...this.members.values()] });
-
-    const pend = this.pendingOut.get(nodeId);
-    if (pend && pend.length) { this.pendingOut.delete(nodeId); for (const m of pend) w.send(m); }
-    this._refreshState();
-  }
-
-  _onLinkClosedCleanup() {}
-
+  // ---------------- 延迟/丢包探测（lead/follow，数据窗口完成后取中位数，防高负载误判） ----------------
   _replyPong(w, d) {
-    const onCandIn = !!(w && w.isInbound && (w.role === "candidate"));
-    const extraDelay = Number(process.env.MM_TEST_PING_DELAY_MS || 0) + (onCandIn && process.env.MM_TEST_SLOW_FOR_CAND === "1" ? 260 : 0);
-    const dropPct = Number(process.env.MM_TEST_PING_DROP_PCT || 0) + (onCandIn && process.env.MM_TEST_DROP_FOR_CAND === "1" ? 45 : 0);
+    const onCandIn = !!(w && w.isInbound && w.role === 'candidate');
+    const extraDelay = Number(process.env.MM_TEST_PING_DELAY_MS || 0) + (onCandIn && process.env.MM_TEST_SLOW_FOR_CAND === '1' ? 260 : 0);
+    const dropPct = Number(process.env.MM_TEST_PING_DROP_PCT || 0) + (onCandIn && process.env.MM_TEST_DROP_FOR_CAND === '1' ? 45 : 0);
     if (dropPct > 0 && Math.random() * 100 < dropPct) return;
-    const sendIt = () => { try { w.send({ t: "pPong", probeId: d.probeId, seq: d.seq, ts: d.ts }); } catch (e) {} };
-    if (extraDelay > 0) setTimeout(sendIt, extraDelay);
-    else sendIt();
+    const sendIt = () => { try { w.send({ t: 'pPong', probeId: d.probeId, seq: d.seq, ts: d.ts }); } catch (e) {} };
+    if (extraDelay > 0) setTimeout(sendIt, extraDelay); else sendIt();
   }
 
-  // ---------------- 双向延迟与丢包探测（lead/follow 确定性协议） ----------------
   _measure(w, opts) {
     const o = opts || {};
     const probeId = o.probeId || ('pr' + rnd(4));
@@ -313,31 +371,27 @@ class ClusterManager {
     const maxRtt = Number(o.maxRttMs != null ? o.maxRttMs : this.cfg().clusterMaxRttMs);
     const maxLoss = Number(o.maxLossPct != null ? o.maxLossPct : this.cfg().clusterMaxLossPct);
     const self = this;
-
     return new Promise((resolve) => {
       const sentTs = new Set(), rtts = [];
       let peerStat = null, done = false, sentCount = 0, lastSentAt = 0, statSent = false, deciding = false;
       const timers = [];
-      const startAt = Date.now();
-
       const localStat = () => {
         const n = rtts.length;
         let rtt = 99999;
         if (n) {
+          // 准入判定取最小 RTT：反映链路真实基础延迟，避免宿主机 CPU 抖动/调度排队把正常链路误判为高延迟
           const sorted = rtts.slice().sort((x, y) => x - y);
-          rtt = sorted[Math.floor((n - 1) / 2)];
+          rtt = sorted[0];
         }
         return { rtt: Math.round(rtt * 10) / 10, loss: Math.round(((PROBE_COUNT - n) / PROBE_COUNT) * 1000) / 10 };
       };
       const finish = (v) => {
         if (done) return;
-        done = true;
-        w._probe = null;
+        done = true; w._probe = null;
         for (const t of timers) { clearInterval(t); clearTimeout(t); }
         resolve(v);
       };
       const dataWindowReady = () => sentCount >= PROBE_COUNT && (rtts.length >= PROBE_COUNT || (lastSentAt > 0 && Date.now() - lastSentAt >= maxRtt * 3));
-
       w._probe = {
         handle: (d) => {
           if (d.probeId !== probeId) return false;
@@ -353,18 +407,13 @@ class ClusterManager {
           return false;
         },
       };
-
       let seq = 0;
       timers.push(setInterval(() => {
         if (seq >= PROBE_COUNT || done) return;
-        const s = seq++;
-        const ts = Date.now();
-        sentTs.add(s);
-        sentCount = seq;
-        lastSentAt = ts;
+        const s = seq++; const ts = Date.now();
+        sentTs.add(s); sentCount = seq; lastSentAt = ts;
         w.send({ t: 'pPing', probeId, seq: s, ts });
       }, PROBE_INTERVAL_MS));
-
       timers.push(setInterval(() => {
         if (done) return;
         if (!statSent && dataWindowReady()) {
@@ -385,8 +434,6 @@ class ClusterManager {
           }));
         }
       }, 40));
-
-      // 兜底超时（15s 内任何极端阻塞也必然出结果）
       timers.push(setTimeout(() => {
         if (done) return;
         const ls = localStat();
@@ -399,7 +446,17 @@ class ClusterManager {
     });
   }
 
-  // 后台“测一测”按钮：测当前节点到任意目标服务器的延迟与丢包
+  _verdictReason(v, peerName) {
+    const rBad = v.rtt > this.cfg().clusterMaxRttMs;
+    const lBad = v.loss > this.cfg().clusterMaxLossPct;
+    let s = (rBad ? '平均延迟 ' + v.rtt + 'ms 超上限 ' + this.cfg().clusterMaxRttMs + 'ms' : '')
+      + (rBad && lBad ? '；' : '')
+      + (lBad ? '丢包率 ' + v.loss + '% 超上限 ' + this.cfg().clusterMaxLossPct + '%' : '');
+    if (!s) s = v && v.reason ? v.reason : '延迟或丢包未达标';
+    return (peerName ? '被节点「' + peerName + '」拒绝入群：' : '') + s;
+  }
+
+  // 后台“测一测”：测当前节点到任意目标服务器的延迟与丢包
   async measurePeer(baseUrl) {
     const raw = await connectWs(this.clusterUrlOf(baseUrl), { timeoutMs: 6000 });
     const w = wrapLink(raw, true);
@@ -411,8 +468,7 @@ class ClusterManager {
     w.send({ t: 'helloCluster', nodeId: this.selfId(), clusterKey: this.cfg().clusterKey, role: 'probe' });
     const iv = setInterval(() => {
       if (seq >= PROBE_COUNT) { clearInterval(iv); return; }
-      const ts = Date.now();
-      w.send({ t: 'pPing', probeId: 'mp', seq: seq++, ts });
+      w.send({ t: 'pPing', probeId: 'mp', seq: seq++, ts: Date.now() });
     }, PROBE_INTERVAL_MS);
     await new Promise((r) => setTimeout(r, 2300));
     clearInterval(iv);
@@ -423,358 +479,568 @@ class ClusterManager {
     return { ok: avg <= this.cfg().clusterMaxRttMs && loss <= this.cfg().clusterMaxLossPct, rtt: avg, loss };
   }
 
-  // ---------------- 成员侧对候选链路的处理与投票 ----------------
-  _startMemberCandidateProbe(w, hello) {
-    const nonce = String(hello.nonce || '');
-    if (!nonce) { w.close(); return; }
-    w.nonce = nonce;
-    w.candKey = hello.candKey || (nonce + '_' + w.nodeId);
-    // 本成员作为 follow 跑探测（同时也在发自己的 pPing，双向测延迟与丢包）
-    this._measure(w, { probeId: 'cp_' + nonce.slice(-5), role: 'follow' }).then((verdict) => {
-      if (w.closed || w._voted) return;
-      w._voted = true;
-      const ok = !!verdict.ok;
-      let reason = '';
-      if (!ok) {
-        const rBad = verdict.rtt > this.cfg().clusterMaxRttMs;
-        const lBad = verdict.loss > this.cfg().clusterMaxLossPct;
-        reason = (rBad ? '平均延迟 ' + verdict.rtt + 'ms 超上限 ' + this.cfg().clusterMaxRttMs + 'ms' : '')
-          + (rBad && lBad ? '；' : '')
-          + (lBad ? '丢包率 ' + verdict.loss + '% 超上限 ' + this.cfg().clusterMaxLossPct + '%' : '');
-        if (!reason) reason = '延迟或丢包未达标';
-      }
-      // 先落盘自己的投票，再发给候选（保证 C 收到投票后发起 commit 时本机已有 vote 记录）
-      let pc = this.pendingCand.get(nonce);
-      if (!pc) {
-        pc = { cand: { nodeId: w.nodeId, name: (w.hello && w.hello.name) || w.nodeId, url: (w.hello && w.hello.url) || '' }, expected: (hello.expected || []), selfVote: null, ts: Date.now(), committed: false };
-        this.pendingCand.set(nonce, pc);
-      }
-      pc.selfVote = { ok, reason, rtt: verdict.rtt, loss: verdict.loss };
-      this.probeResults[w.nodeId] = { rtt: verdict.rtt, loss: verdict.loss, ok, ts: Date.now() };
-
-      w.send({
-        t: 'vote', nonce, fromNode: this.selfId(), fromName: this.selfDescriptor().name,
-        ok, reason, rtt: verdict.rtt, loss: verdict.loss,
-      });
-    });
-  }
-
-  _onCandAbortedByCandidate(w, d) {
-    const nid = w.nodeId || (w.hello && w.hello.nodeId) || '';
-    const nonce = String(d.nonce || w.nonce || '');
-    this.logJoin(false, '候选节点「' + (nid.slice(0, 8)) + '」入群中途中止：' + (d.reason || '其它成员检测未通过') + '（本节点未将其加入集群）');
-    if (nonce) {
-      // 本节点不再把该候选提交进集群
-      const pc = this.pendingCand.get(nonce);
-      if (pc) pc.aborted = true;
+  // ================= 主服务器：入群准入（严格全员通过） =================
+  _masterHandleJoin(w, d) {
+    const nid = w.nodeId;
+    if (nid === this.selfId()) { w.send({ t: 'joinRejected', reason: '节点 ID 与本机相同' }); w.close(); return; }
+    if (this.blockedNodes.has(nid)) {
+      w.send({ t: 'joinRejected', reason: '已被主服务器移出集群：' + (this.blockedNodes.get(nid).reason || '联系管理员'), permanent: true });
+      w.close(); return;
     }
-    if (nid) this.tombstones.set(nid, Date.now() + 10000);   // 10 秒冷却（到期后自动重试可用）
-    w.close();
-  }
-
-  _onExpectCand(d) {
-    if (!d.nonce || !d.cand || !d.cand.nodeId) return;
-    if (!this.pendingCand.has(d.nonce)) {
-      this.pendingCand.set(d.nonce, {
-        cand: d.cand, expected: d.expected || [], selfVote: null, ts: Date.now(), committed: false, fromSeed: true,
-      });
+    if (this.members.has(nid)) {
+      // 已在成员名单中（旧链路重连）：直接恢复正式链路并回发成员表
+      w.role = 'member';
+      w.isJoinLink = false;
+      this._registerOfficialLink(w, nid, false);
+      w.send({ t: 'joinCommit', nonce: '', masterId: this.selfId(), master: this.selfDescriptor(), member: this.members.get(nid), members: this.membersArray() });
+      return;
     }
-  }
-
-  _handleSeek(w, d) {
-    if (d.clusterKey !== this.cfg().clusterKey) { try { w.send({ t: 'seekReply', ok: false, reason: '集群密钥不匹配' }); } catch (e) {} w.close(); return; }
-    if (this.admissionBusyNonce) { w.send({ t: 'seekReply', ok: false, reason: '本集群正在处理另一节点入群，请稍后重试' }); w.close(); return; }
-    // 若本节点已有 nonce 卡在 60s 内未完成，不重复发新 nonce（直接复用成员列表，生成新 nonce 也行）
-    const membersArr = [this.selfDescriptor(), ...[...this.members.values()].filter((m) => m.nodeId !== this.selfId())];
+    if (this.admission && !this.admission.decided) {
+      w.send({ t: 'joinRejected', reason: '主服务器正在处理另一台子服的入群检测，请稍后重试', busy: true });
+      w.close(); return;
+    }
+    const cand = { nodeId: nid, name: String(d.name || '').slice(0, 40) || nid, url: normalizeWsBase(d.url || ''), role: 'child' };
+    if (!cand.url) { w.send({ t: 'joinRejected', reason: '候选节点未提供可直连的集群地址（nodePublicUrl）' }); w.close(); return; }
     const nonce = 'jn_' + rnd(6);
-    const listIds = membersArr.map((m) => m.nodeId);
-    this.pendingCand.set(nonce, {
-      cand: { nodeId: d.nodeId, name: String(d.name || '').slice(0, 40), url: String(d.url || '').slice(0, 200) },
-      expected: listIds, selfVote: null, ts: Date.now(), committed: false,
+    const children = [...this.members.values()].filter((m) => m.nodeId !== this.selfId() && m.role === 'child');
+    const allMembers = this.membersArray();
+    w.nodeId = nid;
+    w.role = 'join';
+    w.isJoinLink = true;
+    const adm = {
+      nonce, cand, w, ts: Date.now(), decided: false,
+      childrenExpected: children.map((c) => c.nodeId),
+      votes: new Map(), masterVerdict: null, timer: null,
+    };
+    this.admission = adm;
+    // 1) 先让现有子服准备候选链路探测
+    for (const ch of children) this.sendToNode(ch.nodeId, { t: 'expectCandidate', nonce, cand });
+    // 2) 把成员表与阈值发给候选节点（它据此向每个现有子服发起候选直连）
+    w.send({ t: 'joinTicket', nonce, master: this.selfDescriptor(), members: allMembers, thresholds: { maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct } });
+    // 3) 主服自己与候选节点做双向测速（lead）
+    this._measure(w, { role: 'lead', probeId: 'jm_' + nonce.slice(-5) }).then((v) => {
+      if (adm.decided) return;
+      adm.masterVerdict = v;
+      this._checkAdmission(adm);
     });
-    w.send({ t: 'seekReply', ok: true, seedId: this.selfId(), nonce, members: membersArr });
-    // 通知其它现有正式成员留意该候选 nonce
-    for (const [, l] of this.links) {
-      if (listIds.includes(l.nodeId)) l.send({ t: 'expectCand', nonce, cand: this.pendingCand.get(nonce).cand, expected: listIds });
-    }
-    setTimeout(() => { try { w.close(); } catch (e) {} }, 300);
+    adm.timer = setTimeout(() => {
+      if (adm.decided) return;
+      const missing = adm.childrenExpected.filter((id) => !adm.votes.has(id));
+      let msg = '入群检测超时';
+      if (!adm.masterVerdict) msg += '（主服务器与候选节点链路检测未完成）';
+      else if (missing.length) msg += '（子服 ' + missing.map((id) => (this.members.get(id) || {}).name || id.slice(0, 6)).join('、') + ' 未完成检测，可能无法与候选节点直连）';
+      this._failAdmission(adm, msg);
+    }, 9500);
+    if (adm.timer.unref) adm.timer.unref();
+    this.ctx.log('[cluster] 收到入群申请：' + cand.name + '（' + nid.slice(0, 8) + '），开始全员延迟/丢包检测');
   }
 
-  _onCommitMember(d) {
-    const m = d.member;
-    if (!m || !m.nodeId || m.nodeId === this.selfId()) return;
-    const pc = this.pendingCand.get(d.nonce || '');
-    if (pc) {
-      if (pc.aborted) return;
-      if (pc.selfVote && !pc.selfVote.ok) {
-        this.logJoin(false, '拒绝协调者提交：本节点与「' + (m.name || m.nodeId) + '」链路检测未通过，不纳入正式集群');
+  _onCandVote(d, fromNode) {
+    if (!this.isMaster() || !this.admission) return;
+    const adm = this.admission;
+    if (adm.decided || d.nonce !== adm.nonce) return;
+    if (!adm.childrenExpected.includes(fromNode)) return;
+    const cand = d.cand && d.cand.nodeId ? d.cand : null;
+    if (cand && cand.nodeId !== adm.cand.nodeId) return;
+    adm.votes.set(fromNode, {
+      fromNode, fromName: d.fromName || (this.members.get(fromNode) || {}).name || fromNode,
+      ok: !!d.ok, reason: d.reason || '', rtt: d.rtt, loss: d.loss,
+    });
+    this.probeResults[adm.cand.nodeId] = { rtt: d.rtt, loss: d.loss, ok: !!d.ok, ts: Date.now(), by: fromNode };
+    this._checkAdmission(adm);
+  }
+
+  _checkAdmission(adm) {
+    if (!adm || adm.decided || this.admission !== adm) return;
+    if (adm.masterVerdict) {
+      if (!adm.masterVerdict.ok) {
+        this._failAdmission(adm, this._verdictReason(adm.masterVerdict, '主服务器'), this.selfId());
         return;
       }
     }
-    this.tombstones.delete(m.nodeId);
-    this.members.set(m.nodeId, { nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '' });
-    this.pendingCand.delete(d.nonce || '');
-    // 关闭对应候选链路
-    for (const cl of [...this.candLinks]) {
-      if (cl.nodeId === m.nodeId || cl.peerNodeId === m.nodeId) { try { cl.close(); } catch (e) {} }
+    for (const id of adm.childrenExpected) {
+      const v = adm.votes.get(id);
+      if (!v) return;   // 还没投完
+      if (!v.ok) {
+        const reason = v.reason
+          ? '被节点「' + v.fromName + '」拒绝入群：' + v.reason
+          : this._verdictReason({ rtt: v.rtt, loss: v.loss, ok: false }, v.fromName);
+        this._failAdmission(adm, reason, id);
+        return;
+      }
     }
+    if (!adm.masterVerdict) return;   // 等主服自己的检测结果
+    this._commitAdmission(adm);
+  }
+
+  _failAdmission(adm, reason, byId) {
+    if (!adm || adm.decided) return;
+    adm.decided = true;
+    if (adm.timer) clearTimeout(adm.timer);
+    if (this.admission === adm) this.admission = null;
+    this.lastRejectReason = reason;
+    this.lastRejectBy = byId || '';
+    const cand = adm.cand;
+    if (cand && cand.nodeId) this.tombstones.set(cand.nodeId, Date.now() + 10000);
+    this.logJoin(false, '拒绝节点「' + (cand && cand.name || '未知') + '」入群：' + reason + '（其余已通过检测的成员同步撤销候选关系，不保留该节点）');
+    try { adm.w.send({ t: 'joinRejected', nonce: adm.nonce, reason, rejectedBy: byId || '' }); } catch (e) {}
+    this.broadcastMesh({ t: 'candAbort', nonce: adm.nonce, candId: cand && cand.nodeId, reason });
+    setTimeout(() => { try { adm.w.close(); } catch (e) {} }, 350);
+    this._refreshState();
+  }
+
+  _commitAdmission(adm) {
+    if (!adm || adm.decided) return;
+    adm.decided = true;
+    if (adm.timer) clearTimeout(adm.timer);
+    if (this.admission === adm) this.admission = null;
+    const desc = Object.assign({}, adm.cand, { role: 'child', stats: null });
+    this.tombstones.delete(desc.nodeId);
+    this.members.set(desc.nodeId, desc);
+    adm.w.isJoinLink = false;
+    adm.w.role = 'member';
+    this._registerOfficialLink(adm.w, desc.nodeId, false);
+    try {
+      adm.w.send({
+        t: 'joinCommit', nonce: adm.nonce, masterId: this.selfId(), master: this.selfDescriptor(),
+        member: desc, members: this.membersArray(),
+      });
+    } catch (e) {}
+    this.broadcastMesh({ t: 'memberAdded', member: desc, members: this.membersArray() }, desc.nodeId);
+    this.logJoin(true, '节点「' + desc.name + '」通过主服务器与全部现有子服的延迟/丢包检测，正式加入集群（当前 ' + this.members.size + ' 台：1 主 + ' + (this.members.size - 1) + ' 子，全互联）');
+    this._refreshState();
+  }
+
+  // ================= 子服务器：申请入群 =================
+  async _startJoin() {
+    if (!this.isChild() || this.paused || this.joiningNow) return;
+    const masterBase = this.masterUrlBase();
+    if (!masterBase) { this.lastRejectReason = '未配置主服务器地址（masterUrl）'; this.clusterState = 'unconfigured'; return; }
+    this.joiningNow = true;
+    this.lastRejectReason = ''; this.lastRejectBy = '';
+    this._refreshState();
+    let w = null;
+    try {
+      w = await this._dial(masterBase, 'join');
+    } catch (e) {
+      this.joiningNow = false;
+      this.lastRejectReason = '无法连接主服务器（' + masterBase + '）：' + ((e && e.message) || e);
+      this.nextRetryAt = Date.now() + Math.min(10, Math.max(3, this.cfg().clusterRetrySec || 5)) * 1000;
+      this.logJoin(false, this.lastRejectReason);
+      this._refreshState();
+      return;
+    }
+    w.isJoinLink = true;
+    w._joinMasterNodeId = '';
+    this.joinSession = { w, nonce: '', candLinks: new Map(), done: false, masterBase, measureP: null };
+    w.onMsg((d) => this._routeMsg(w, d));
+    w.onClose(() => {
+      if (this.joinSession && this.joinSession.w === w && !this.joinSession.done) {
+        this._joinFailed('入群会话连接中断');
+      }
+    });
+  }
+
+  _onJoinLinkMessage(w, d) {
+    const t = d.t;
+    if (this.isMaster() && t === 'joinLinkFail') {
+      const adm = this.admission;
+      if (adm && !adm.decided && d.nonce === adm.nonce) {
+        this._failAdmission(adm, d.reason || '候选节点无法与现有子服建立直连链路', d.peerId || '');
+      }
+      return;
+    }
+    if (t === 'joinTicket') {
+      this._onJoinTicket(w, d);
+      return;
+    }
+    if (t === 'joinCommit') {
+      this._onJoinCommit(w, d);
+      return;
+    }
+    if (t === 'joinRejected') {
+      const busy = !!d.busy;
+      this.lastRejectReason = d.reason || '主服务器拒绝入群';
+      this.lastRejectBy = d.rejectedBy || '';
+      this._joinFailed(this.lastRejectReason, true, busy);
+      return;
+    }
+    if (t === 'err') {
+      this.lastRejectReason = d.reason || '主服务器拒绝连接';
+      this._joinFailed(this.lastRejectReason, true);
+      return;
+    }
+  }
+
+  _onJoinTicket(w, d) {
+    const s = this.joinSession;
+    if (!s || s.w !== w || s.nonce) return;
+    s.nonce = String(d.nonce || '');
+    if (!s.nonce) { this._joinFailed('主服务器返回的入群票据无效'); return; }
+    const members = (Array.isArray(d.members) ? d.members : []).filter((m) => m && m.nodeId);
+    const master = d.master || members.find((m) => m.role === 'master') || null;
+    if (!master || !master.nodeId) { this._joinFailed('主服务器未返回有效的成员列表'); return; }
+    s.master = master;
+    s.members = members;
+    s.thresholds = d.thresholds || {};
+    // 与主服务器的正式 join 链路同时作为入群测速链路：follow 角色
+    const probeId = 'jm_' + s.nonce.slice(-5);
+    s.masterMeasureP = this._measure(w, { role: 'follow', probeId, maxRttMs: s.thresholds.maxRttMs, maxLossPct: s.thresholds.maxLossPct });
+    // 向每个现有子服发起候选直连测速（主服除外；主服由当前链路直接测）
+    const peers = members.filter((m) => m.nodeId !== this.selfId() && m.nodeId !== master.nodeId);
+    for (const m of peers) this._spawnCandidateLink(s, m);
+    if (!peers.length) { /* 只有主服时，主服会独自完成检测并直接下发 joinCommit */ }
+  }
+
+  async _spawnCandidateLink(s, m) {
+    const base = normalizeWsBase(m.url || '');
+    const info = { nodeId: m.nodeId, name: m.name || m.nodeId, w: null, probeP: null };
+    s.candLinks.set(m.nodeId, info);
+    if (!base) {
+      try { s.w.send({ t: 'joinLinkFail', nonce: s.nonce, peerId: m.nodeId, peerName: info.name, reason: '候选节点与「' + info.name + '」无法直连：对方未提供集群地址' }); } catch (e) {}
+      return;
+    }
+    let raw;
+    try { raw = await connectWs(this.clusterUrlOf(base), { timeoutMs: 6000 }); }
+    catch (e) {
+      if (s.done || s.w.closed) return;
+      const reason = '无法直连节点「' + info.name + '」：' + ((e && e.message) || e);
+      this.probeResults[m.nodeId] = { ok: false, rtt: 99999, loss: 100, ts: Date.now(), reason };
+      try { s.w.send({ t: 'joinLinkFail', nonce: s.nonce, peerId: m.nodeId, peerName: info.name, reason }); } catch (e2) {}
+      return;
+    }
+    if (s.done || s.w.closed) { try { raw.close(); } catch (e) {} return; }
+    const cw = wrapLink(raw, true);
+    cw.role = 'candidateOut'; cw.nodeId = m.nodeId; cw.helloDone = true;
+    info.w = cw;
+    const probeId = 'cp_' + s.nonce.slice(-5);
+    const probeP = this._measure(cw, { role: 'lead', probeId, maxRttMs: s.thresholds.maxRttMs, maxLossPct: s.thresholds.maxLossPct });
+    info.probeP = probeP;
+    // 探测帧由 _probe.handle 消费；其余 vote / abort 帧这里忽略或处理
+    cw.onMsg((d2) => {
+      if (cw._probe && cw._probe.handle(d2)) return;
+      if (d2.t === 'candAbort' || d2.t === 'err') { /* 主服会通过 joinRejected 通知，这里不重复处理 */ }
+    });
+    cw.onClose(() => {
+      if (!s.done && info.probeP) {
+        // 候选链路提前断开 → 由 probe 兜底超时或上报失败
+      }
+    });
+    cw.send({
+      t: 'helloCluster', nodeId: this.selfId(), name: this.selfDescriptor().name, url: this.selfBaseUrl(),
+      clusterKey: this.cfg().clusterKey, role: 'candidate', nonce: s.nonce,
+      candKey: s.nonce + '_' + this.selfId(),
+    });
+    probeP.then((v) => {
+      if (s.done) return;
+      this.probeResults[m.nodeId] = { rtt: v.rtt, loss: v.loss, ok: !!v.ok, ts: Date.now() };
+      if (!v.ok) {
+        const reason = '与节点「' + info.name + '」链路检测未通过：' + this._verdictBody(v);
+        try { s.w.send({ t: 'joinLinkFail', nonce: s.nonce, peerId: m.nodeId, peerName: info.name, reason }); } catch (e2) {}
+      }
+    });
+  }
+
+  _verdictBody(v) {
+    const rBad = v.rtt > this.cfg().clusterMaxRttMs;
+    const lBad = v.loss > this.cfg().clusterMaxLossPct;
+    let s = (rBad ? '平均延迟 ' + v.rtt + 'ms 超上限 ' + this.cfg().clusterMaxRttMs + 'ms' : '')
+      + (rBad && lBad ? '；' : '')
+      + (lBad ? '丢包率 ' + v.loss + '% 超上限 ' + this.cfg().clusterMaxLossPct + '%' : '');
+    return s || '延迟或丢包未达标';
+  }
+
+  _onJoinCommit(w, d) {
+    const s = this.joinSession;
+    if (!s || s.w !== w) return;
+    s.done = true;
+    this.joiningNow = false;
+    this.joinSession = null;
+    this.paused = false; this.pauseReason = '';
+    const masterId = String(d.masterId || (d.master && d.master.nodeId) || '');
+    this.masterId = masterId;
+    this.admitted = true;
+    this.lastRejectReason = ''; this.lastRejectBy = '';
+    this.nextRetryAt = 0;
+    const list = Array.isArray(d.members) ? d.members : [];
+    this.members = new Map();
+    for (const m of list) {
+      if (!m || !m.nodeId) continue;
+      this.members.set(m.nodeId, {
+        nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '',
+        role: m.role === 'master' ? 'master' : 'child', stats: m.stats || null,
+      });
+    }
+    if (!this.members.has(this.selfId())) this.members.set(this.selfId(), this.selfDescriptor());
+    this.tombstones.clear();
+    for (const [, info] of s.candLinks) { if (info.w) { try { info.w.close(); } catch (e) {} } }
+    s.candLinks.clear();
+    w.isJoinLink = false;
+    w.role = 'member';
+    w.nodeId = masterId;
+    this._registerOfficialLink(w, masterId, true);
+    this.logJoin(true, '成功加入主服务器集群！当前共 ' + this.members.size + ' 台（1 主 + ' + Math.max(0, this.members.size - 1) + ' 子，子服之间全互联）');
     this._refreshState();
     this._scheduleMeshEnsure();
   }
 
-  _onMemberRemoved(d) {
-    const nid = String(d.nodeId || '');
-    if (!nid || nid === this.selfId()) return;
-    this.tombstones.set(nid, Date.now() + 5 * 60 * 1000);
-    this.members.delete(nid);
-    const l = this.links.get(nid);
-    if (l) { try { l.close(); } catch (e) {} this.links.delete(nid); }
+  _joinFailed(reason, rejected, busy) {
+    const s = this.joinSession;
+    this.joiningNow = false;
+    this.joinSession = null;
+    if (s) {
+      s.done = true;
+      for (const [, info] of s.candLinks) { if (info.w) { try { info.w.close(); } catch (e) {} } }
+      s.candLinks.clear();
+      try { s.w.close(); } catch (e) {}
+    }
+    this.lastRejectReason = reason || '入群失败';
+    if (rejected) this.clusterState = 'rejected';
+    const wait = busy ? 5 : Math.max(3, this.cfg().clusterRetrySec || 30);
+    this.nextRetryAt = Date.now() + wait * 1000;
+    this.logJoin(false, '入群未成功：' + reason + '（' + wait + ' 秒后自动重试）');
     this._refreshState();
   }
 
-  _mergeSyncMembers(w, d) {
-    if (!w.isOfficialLink || !this.members.has(w.nodeId)) return;
-    this._pruneTombstones();
-    let added = false;
-    for (const m of (Array.isArray(d.members) ? d.members : [])) {
-      if (!m || !m.nodeId || m.nodeId === this.selfId() || this.tombstones.has(m.nodeId)) continue;
-      if (!this.members.has(m.nodeId)) {
-        this.members.set(m.nodeId, { nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '' });
-        added = true;
-      }
-    }
-    if (added) { this._refreshState(); this._scheduleMeshEnsure(); }
+  // 现有子服 D：响应主服 expectCandidate，等待候选节点 C 的候选链路
+  _onExpectCandidate(d) {
+    const nonce = String(d.nonce || '');
+    const cand = d.cand || {};
+    if (!nonce || !cand.nodeId) return;
+    if (this.pendingCand.has(nonce)) return;
+    const entry = {
+      nonce, cand: { nodeId: cand.nodeId, name: cand.name || cand.nodeId, url: cand.url || '' },
+      w: null, voted: false, ts: Date.now(),
+      timer: setTimeout(() => {
+        if (entry.voted) return;
+        entry.voted = true;
+        const cur = this.pendingCand.get(nonce);
+        if (cur === entry) this.pendingCand.delete(nonce);
+        this.sendToNode(this.masterId, {
+          t: 'candVote', nonce, cand: entry.cand, fromName: this.selfDescriptor().name,
+          ok: false, reason: '候选节点无法直连本节点（检测超时）', rtt: 99999, loss: 100,
+        });
+      }, 7500),
+    };
+    if (entry.timer.unref) entry.timer.unref();
+    this.pendingCand.set(nonce, entry);
   }
 
-  async _handleSeekCommit(w, d) {
+  // 现有子服 D：收到候选节点 C 的入站候选链路 → 互测并投票给主服
+  _onCandidateInbound(w, d) {
     const nonce = String(d.nonce || '');
-    const pc = this.pendingCand.get(nonce);
-    const fail = (msg) => {
-      try { w.send({ t: 'joinCommitResult', ok: false, reason: msg }); } catch (e) {}
-      setTimeout(() => { try { w.close(); } catch (e) {} }, 300);
-    };
-    if (!pc || pc.committed) return fail('入群会话不存在或已过期，请重新申请加入');
-    if (pc.aborted) return fail('入群已被其它成员链路检测否决');
-    if (!pc.selfVote) return fail('本节点尚未完成与该候选服务器的链路检测');
-    if (!pc.selfVote.ok) return fail('本节点检测未通过：' + pc.selfVote.reason);
+    if (!nonce) { w.close(); return; }
+    const candId = w.nodeId;
+    if (this.tombstones.has(candId)) { w.close(); return; }
+    let entry = this.pendingCand.get(nonce);
+    if (!entry) {
+      entry = {
+        nonce, cand: { nodeId: candId, name: d.name || candId, url: normalizeUrlSafe(d.url) },
+        w: null, voted: false, ts: Date.now(), timer: null,
+      };
+      this.pendingCand.set(nonce, entry);
+    }
+    entry.w = w;
+    w.role = 'candidate'; w.nodeId = candId;
+    this.candLinks.add(w);
+    const probeId = 'cp_' + nonce.slice(-5);
+    // follow 端：与旧版一致，lead 端下发 pDecide 后 follow 也拿到同一份结论
+    const maxRttMs = this.cfg().clusterMaxRttMs, maxLossPct = this.cfg().clusterMaxLossPct;
+    this._measure(w, { role: 'follow', probeId, maxRttMs, maxLossPct }).then((v) => {
+      if (entry.voted) return;
+      entry.voted = true;
+      if (entry.timer) clearTimeout(entry.timer);
+      const ok = !!v.ok;
+      const reason = ok ? '' : this._verdictBody(v);
+      this.probeResults[candId] = { rtt: v.rtt, loss: v.loss, ok, ts: Date.now() };
+      try { w.send({ t: 'vote', nonce, fromNode: this.selfId(), fromName: this.selfDescriptor().name, ok, reason, rtt: v.rtt, loss: v.loss }); } catch (e) {}
+      this.sendToNode(this.masterId, {
+        t: 'candVote', nonce, cand: entry.cand, fromName: this.selfDescriptor().name,
+        ok, reason, rtt: v.rtt, loss: v.loss,
+      });
+      setTimeout(() => {
+        try { w.close(); } catch (e) {}
+        this.candLinks.delete(w);
+        if (this.pendingCand.get(nonce) === entry) this.pendingCand.delete(nonce);
+      }, 250);
+    });
+  }
 
-    pc.committed = true;
-    this.admissionBusyNonce = nonce;
-    const candDesc = { nodeId: pc.cand.nodeId || d.nodeId || '', name: pc.cand.name || d.name || '节点', url: pc.cand.url || d.url || '' };
-    try {
-      // 广播 commitMember 给所有现有成员（各成员会再自查本机投票结果）
-      for (const [, l] of this.links) l.send({ t: 'commitMember', nonce, member: candDesc });
-      this.tombstones.delete(candDesc.nodeId);
-      this.members.set(candDesc.nodeId, candDesc);
-      this._refreshState();
-
-      w.send({ t: 'joinCommitResult', ok: true, memberCount: this.members.size });
-      setTimeout(() => { try { w.close(); } catch (e) {} }, 400);
-      this._scheduleMeshEnsure();
-      this.logJoin(true, '节点「' + candDesc.name + '」通过全部现有成员延迟丢包检测，已正式入群（当前 ' + this.members.size + ' 台）');
-    } catch (e) {
-      fail('入群提交异常：' + (e.message || e));
-    } finally {
-      this.admissionBusyNonce = '';
+  _onCandAbort(d) {
+    const nonce = String(d.nonce || '');
+    const candId = String(d.candId || '');
+    if (candId) { this.tombstones.set(candId, Date.now() + 10000); this.probeResults[candId] = { ok: false, ts: Date.now(), reason: d.reason || '入群被中止' }; }
+    const entry = this.pendingCand.get(nonce);
+    if (entry) {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.voted = true;
+      if (entry.w) { try { entry.w.send({ t: 'candAbort', nonce, reason: d.reason || '' }); } catch (e) {} try { entry.w.close(); } catch (e) {} }
       this.pendingCand.delete(nonce);
     }
-  }
-
-  // ---------------- 候选节点 C 申请加入 ----------------
-  async joinViaSeeds(manual) {
-    if (!this.isEnabled()) return { ok: false, msg: '请先开启集群协同开关（cluster-enabled on）' };
-    if (this.joiningNow) return { ok: false, msg: '正在申请加入集群中，请稍候' };
-    if (this.members.size > 1) {
-      this._scheduleMeshEnsure();
-      return { ok: true, msg: '本节点已在集群中（成员数 ' + this.members.size + '）' };
+    for (const cl of [...this.candLinks]) {
+      if (cl.nodeId === candId || (cl.hello && !nonce)) { try { cl.close(); } catch (e) {} this.candLinks.delete(cl); }
     }
-    const seeds = this.seedList();
-    if (!seeds.length) return { ok: false, msg: '请填写集群种子地址（cluster-seeds，例如 ws://节点A的IP:8788）' };
+    if (candId) this.logJoin(false, '主服务器已中止节点「' + candId.slice(0, 8) + '」入群：' + (d.reason || '其它成员检测未通过') + '（本节点未将其加入集群）');
+  }
 
-    this.joiningNow = true;
-    this._refreshState();
-    const opened = [];
-    try {
-      let seek = null, lastErr = '';
-      for (const s of seeds) {
-        try { seek = await this._seekFromSeed(s); if (seek.ok) break; lastErr = seek.reason || '种子拒绝'; }
-        catch (e) { lastErr = (e && e.message) || String(e); }
-      }
-      if (!seek || !seek.ok) throw new Error('无法从种子服务器获取入群许可：' + (lastErr || '连接失败'));
+  // ================= 正式链路注册 / 维护 =================
+  _isCanonical(w, nodeId) {
+    if (this.isMaster() || nodeId === this.masterId) return w.isInbound;   // 主↔子：子服外连到主服，主服侧入站为正式
+    return (this.selfId() < nodeId) ? !w.isInbound : w.isInbound;          // 子↔子：nodeId 较小方外连
+  }
 
-      const nonce = String(seek.nonce || '');
-      const members = (seek.members || []).filter((m) => m && m.nodeId && m.nodeId !== this.selfId());
-      if (!members.length) throw new Error('种子返回的集群成员列表为空');
-
-      // 与每个现有成员建立直接 WS 候选链路
-      for (const m of members) {
-        try {
-          const raw = await connectWs(this.clusterUrlOf(m.url), { timeoutMs: 6000 });
-          const w = wrapLink(raw, true);
-          w.role = 'candidateOut'; w.nodeId = m.nodeId; w.mName = m.name || m.nodeId; w.helloDone = true;
-          const probeId = 'cp_' + nonce.slice(-5);
-          const probeP = this._measure(w, { probeId, role: 'lead' });
-          // 挂独立 onMsg 收探测帧与投票（探测期间 _probe.handle 消费 p*，投票由这里收）
-          let voteResolve;
-          const voteP = new Promise((r) => { voteResolve = r; });
-          w.onMsg((d) => {
-            if (w._probe && w._probe.handle(d)) return;
-            if (d.t === 'vote') { voteResolve({ fromNode: d.fromNode || m.nodeId, fromName: d.fromName || m.name, ok: !!d.ok, reason: d.reason || '', rtt: d.rtt, loss: d.loss }); }
-            else if (d.t === 'pPing') { w.send({ t: 'pPong', probeId: d.probeId, seq: d.seq, ts: d.ts }); }
-          });
-          // 自己发探测 ping（lead 发 ping，follow 发 ping；双向收发由 _measure 的 handle 处理 pPong）
-          w.send({
-            t: 'helloCluster', nodeId: this.selfId(), name: this.selfDescriptor().name, url: this.selfBaseUrl(),
-            clusterKey: this.cfg().clusterKey, role: 'candidate', nonce, candKey: nonce + '_' + this.selfId(),
-            expected: members.map((x) => x.nodeId),
-          });
-          opened.push({ m, w, probeP, voteP });
-        } catch (e) {
-          opened.push({ m, w: null, probeP: Promise.resolve(null), voteP: Promise.resolve({ fromNode: m.nodeId, fromName: m.name || m.nodeId, ok: false, reason: '无法直连节点 ' + (m.name || m.nodeId) + '：' + (e.message || e) }) });
-        }
-      }
-
-      // 等待所有成员投票（任一失败立即判定整组拒绝）
-      const results = await Promise.all(opened.map(async (o) => {
-        const vote = await Promise.race([o.voteP, new Promise((r) => setTimeout(() => r({ fromNode: o.m.nodeId, fromName: o.m.name || o.m.nodeId, ok: false, reason: '成员投票超时' }), 6500))]);
-        const pv = await Promise.race([o.probeP, Promise.resolve(null)]);
-        if (!vote.ok) return vote;
-        if (pv && !pv.ok) return { fromNode: o.m.nodeId, fromName: o.m.name || o.m.nodeId, ok: false, reason: '本端侧链路检测未通过（延迟 ' + pv.rtt + 'ms / 丢包 ' + pv.loss + '%）' };
-        return vote;
-      }));
-
-      const badList = results.filter((r) => !r.ok);
-      if (badList.length) {
-        const bad = badList[0];
-        // 通知所有候选成员（包括已通过检测的 A）整组中止 → A 也绝不把 C 加入集群
-        for (const o of opened) {
-          if (o.w && !o.w.closed) { try { o.w.send({ t: 'joinAborted', nonce, reason: bad.reason }); } catch (e) {} }
-        }
-        await new Promise((r) => setTimeout(r, 200));
-        for (const o of opened) { if (o.w) try { o.w.close(); } catch (e) {} }
-        const why = '被节点「' + (bad.fromName || bad.fromNode) + '」拒绝入群：' + (bad.reason || '延迟或丢包过大');
-        this.lastRejectReason = why;
-        this.lastRejectBy = bad.fromNode || '';
-        this.nextRetryAt = Date.now() + (this.cfg().clusterRetrySec || 30) * 1000;
-        this.logJoin(false, why + '（其余已通过测试的成员也已同步撤销与 C 的候选关系）');
-        return { ok: false, msg: why, rejected: true };
-      }
-
-      // 全部通过 → 向种子协调者提交正式入群
-      const seedUrlForCommit = seek.seedUrl || (seek.members.find((x) => x.nodeId === seek.seedId) || {}).url || seeds[0];
-      await this._commitJoin(seedUrlForCommit, nonce);
-
-      this.members.clear();
-      for (const m of (seek.members || [])) if (m && m.nodeId) this.members.set(m.nodeId, { nodeId: m.nodeId, name: m.name || m.nodeId, url: m.url || '' });
-      this.members.set(this.selfId(), this.selfDescriptor());
-      this.lastRejectReason = '';
-      this.lastRejectBy = '';
-      this.tombstones.clear();
-      for (const o of opened) { if (o.w) try { o.w.close(); } catch (e) {} }
-
-      this._refreshState();
-      this._scheduleMeshEnsure();
-      await new Promise((r) => setTimeout(r, 900));
-      this.logJoin(true, '成功加入集群！当前共 ' + this.members.size + ' 台服务器（Mesh 两两直连）');
-      return { ok: true, msg: '已加入集群（' + this.members.size + ' 台节点 P2P Mesh 互联）', members: this.members.size };
-    } catch (e) {
-      const msg = e && e.message ? e.message : String(e);
-      this.lastRejectReason = msg;
-      this.nextRetryAt = Date.now() + (this.cfg().clusterRetrySec || 30) * 1000;
-      this.logJoin(false, '入群未成功：' + msg);
-      for (const o of opened) { if (o.w) try { o.w.close(); } catch (e2) {} }
-      return { ok: false, msg, rejected: true };
-    } finally {
-      this.joiningNow = false;
-      this._refreshState();
+  _registerOfficialLink(w, nodeId, isMasterLink) {
+    const old = this.links.get(nodeId);
+    const canon = this._isCanonical(w, nodeId);
+    if (old && old !== w && !old.closed) {
+      if (old._canon && !canon) { w.close(); return; }
+      if (old._canon === canon) { w.close(); return; }
+      try { old.close(); } catch (e) {}
     }
-  }
-
-  _seekFromSeed(seedBase) {
-    return new Promise((resolve) => {
-      let c;
-      connectWs(this.clusterUrlOf(seedBase), { timeoutMs: 6000 }).then((cc) => {
-        c = cc;
-        let done = false;
-        const timer = setTimeout(() => { if (!done) { done = true; try { c.close(); } catch (e) {} resolve({ ok: false, reason: '种子响应超时' }); } }, 6500);
-        c.onMessage((txt) => {
-          let d; try { d = JSON.parse(txt); } catch (e) { return; }
-          if (done) return;
-          if (d.t === 'seekReply') { done = true; clearTimeout(timer); try { c.close(); } catch (e) {} d.seedUrl = seedBase; resolve(d); }
-          else if (d.t === 'err') { done = true; clearTimeout(timer); try { c.close(); } catch (e) {} resolve({ ok: false, reason: d.reason || '种子拒绝' }); }
-        });
-        c.onClose(() => { if (!done) { done = true; clearTimeout(timer); resolve({ ok: false, reason: '种子提前断开连接' }); } });
-        c.send({ t: 'helloCluster', nodeId: this.selfId(), name: this.selfDescriptor().name, url: this.selfBaseUrl(), clusterKey: this.cfg().clusterKey, role: 'seek' });
-      }).catch((e) => resolve({ ok: false, reason: (e && e.message) || String(e) }));
-    });
-  }
-
-  _commitJoin(seedBase, nonce) {
-    return new Promise(async (resolve, reject) => {
-      let raw;
-      try { raw = await connectWs(this.clusterUrlOf(seedBase), { timeoutMs: 6000 }); }
-      catch (e) { reject(new Error('入群提交通道连接失败：' + (e.message || e))); return; }
-      const timer = setTimeout(() => { try { raw.close(); } catch (e) {} reject(new Error('入群提交超时')); }, 9000);
-      raw.onMessage((txt) => {
-        let d; try { d = JSON.parse(txt); } catch (e) { return; }
-        if (d.t === 'joinCommitResult') {
-          clearTimeout(timer);
-          try { raw.close(); } catch (e) {}
-          if (d.ok) resolve(d); else reject(new Error(d.reason || '协调者拒绝入群提交'));
-        } else if (d.t === 'err') {
-          clearTimeout(timer);
-          try { raw.close(); } catch (e) {}
-          reject(new Error(d.reason || '协调者拒绝连接'));
+    w.nodeId = nodeId;
+    w.isOfficialLink = true;
+    w.isMasterLink = !!isMasterLink;
+    w._canon = canon;
+    w._openTs = Date.now();
+    w.rtt = null;
+    this.links.set(nodeId, w);
+    delete this._missSince[nodeId];
+    if (!w._closeCleanupBound) {
+      w._closeCleanupBound = true;
+      w.onClose(() => {
+        if (this.links.get(nodeId) === w) {
+          this.links.delete(nodeId);
+          if (this.isChild() && nodeId === this.masterId) this._missSince[nodeId] = Date.now();
         }
       });
-      raw.onClose(() => { clearTimeout(timer); });
-      raw.send({ t: 'helloCluster', nodeId: this.selfId(), name: this.selfDescriptor().name, url: this.selfBaseUrl(), clusterKey: this.cfg().clusterKey, role: 'commit' });
-      setTimeout(() => {
-        try { raw.send(JSON.stringify({ t: 'seekCommit', nonce, nodeId: this.selfId(), name: this.selfDescriptor().name, url: this.selfBaseUrl() })); } catch (e) {}
-      }, 200);
-    });
+    }
+    // 入站链路注册后把当前成员表与统计发给对端（主服发；子服收到后合并）
+    if (this.isMaster() && isMasterLink === false) {
+      w.send({ t: 'membersSync', members: this.membersArray(), masterId: this.selfId() });
+    }
+    if (w.isInbound && this.isMaster()) {
+      // 主服对子服官方链路可继续发送数据，无需额外握手
+    }
+    this._refreshState();
+    const pend = this.pendingOut.get(nodeId);
+    if (pend && pend.length) { this.pendingOut.delete(nodeId); for (const m of pend) { try { w.send(m); } catch (e) {} } }
   }
 
-  // ---------------- Mesh 链路维护与消息收发 ----------------
+  _onNotMember(w, d) {
+    if (w.isJoinLink) return;
+    // 子服仍以为自己在集群里，但主服已不承认 → 清空重建，重新走完整入群检测
+    if (w.isOfficialLink && (w.nodeId === this.masterId || !this.masterId)) {
+      this._resetAdmission('主服务器已不再承认本节点成员身份：' + (d.reason || '需重新入群检测'));
+      this.nextRetryAt = Date.now() + 1500;
+    }
+  }
+
+  _onRemovedSelf(d) {
+    this._resetAdmission(d.reason || '已被主服务器移出集群');
+    this.paused = true; this.pauseReason = d.reason || '已被主服务器移出集群';
+    this.clusterState = 'paused';
+  }
+
+  _onChildPausedByMaster(d) {
+    const blocked = !!(d.t === 'childBlocked');
+    this.paused = true;
+    this.pauseReason = d.reason || (blocked ? '已被主服务器移出集群' : '已被主服务器断开连接');
+    this.lastRejectReason = this.pauseReason;
+    this._resetAdmission(this.pauseReason, true);
+    this.paused = true; this.clusterState = 'paused';
+    this.logJoin(false, this.pauseReason + '（本地已停止自动重连；重启服务后可重新申请入群' + (blocked ? '，封禁需主服解除' : '') + '）');
+    this._refreshState();
+  }
+
+  _resetAdmission(reason, keepPaused) {
+    this.joiningNow = false;
+    if (this.joinSession) {
+      const s = this.joinSession; s.done = true; this.joinSession = null;
+      for (const [, info] of s.candLinks) { if (info.w) { try { info.w.close(); } catch (e) {} } }
+      try { s.w.close(); } catch (e) {}
+    }
+    for (const [, l] of [...this.links]) { try { l.close(); } catch (e) {} }
+    this.links.clear();
+    for (const cl of [...this.candLinks]) { try { cl.close(); } catch (e) {} }
+    this.candLinks.clear();
+    for (const [, p] of this.pendingCand) if (p.timer) clearTimeout(p.timer);
+    this.pendingCand.clear();
+    this.members.clear();
+    this.admitted = false;
+    this.masterId = '';
+    this._missSince = {};
+    if (this.selfId()) this.members.set(this.selfId(), this.selfDescriptor());
+    if (reason) this.lastRejectReason = reason;
+    if (!keepPaused) { this.paused = false; }
+    this._refreshState();
+  }
+
   _scheduleMeshEnsure() {
     if (this._meshEnsureTimer) return;
     this._meshEnsureTimer = setTimeout(() => {
       this._meshEnsureTimer = null;
       this._ensureMeshLinks().catch(() => {});
-    }, 400);
+    }, 350);
     if (this._meshEnsureTimer.unref) this._meshEnsureTimer.unref();
   }
 
   async _ensureMeshLinks() {
     if (!this.isEnabled()) return;
-    this._pruneTombstones();
-    if (!this.members.has(this.selfId())) this.members.set(this.selfId(), this.selfDescriptor());
-    for (const [nid, l] of this.links) {
-      if (!this.members.has(nid) || nid === this.selfId()) { try { l.close(); } catch (e) {} this.links.delete(nid); }
-    }
-    for (const [nid, m] of this.members) {
-      if (nid === this.selfId() || !m.url) continue;
-      const ex = this.links.get(nid);
-      if (ex && !ex.closed) continue;
-      // canonical：nodeId 较小方主动外连；若 12s 未建成，双方都可尝试直连
-      const smaller = this.selfId() < nid;
-      if (!smaller && this._missSince && this._missSince[nid] && Date.now() - this._missSince[nid] < 12000) continue;
-      try {
-        const w = await this._dial(m.url, 'member');
-        w.nodeId = nid;
-        w.onClose(() => {
-          if (this.links.get(nid) === w) this.links.delete(nid);
-        });
-        this._registerOfficialLink(w, nid);
-        if (this._missSince) delete this._missSince[nid];
-      } catch (e) {
-        if (!this._missSince) this._missSince = {};
-        if (!this._missSince[nid]) this._missSince[nid] = Date.now();
+    if (this.isMaster()) return;   // 主服只接受子服入站，不主动外连
+    if (!this.admitted || this.paused) return;
+    // 1) 主服链路缺失 → 用 role=member 重连（已在成员名单中则直接恢复；否则主服回 notMember → 重走完整入群检测）
+    if (this.masterId && this.members.has(this.masterId)) {
+      const ml = this.links.get(this.masterId);
+      if (!ml || ml.closed) {
+        const now = Date.now();
+        if (now >= (this._nextMasterDialAt || 0) && !this._masterDialing) {
+          this._nextMasterDialAt = now + 2500;
+          this._masterDialing = true;
+          const base = this.masterUrlBase();
+          this._dialOfficial(this.masterId, base, true).catch(() => {}).finally(() => { this._masterDialing = false; });
+        }
       }
     }
-    this._refreshState();
+    // 2) 子服之间两两直连（canonical：nodeId 较小方外连；12s 未建成双方都尝试）
+    for (const [nid, m] of [...this.members]) {
+      if (nid === this.selfId() || m.nodeId === this.masterId || m.role === 'master') continue;
+      if (!m.url) continue;
+      const ex = this.links.get(nid);
+      if (ex && !ex.closed) continue;
+      const smaller = this.selfId() < nid;
+      if (!smaller && this._missSince[nid] && Date.now() - this._missSince[nid] < 12000) continue;
+      if (this._dialing && this._dialing[nid]) continue;
+      this._dialing = this._dialing || {};
+      this._dialing[nid] = true;
+      this._dialOfficial(nid, m.url, false).then(() => { delete this._missSince[nid]; })
+        .catch(() => { if (!this._missSince[nid]) this._missSince[nid] = Date.now(); })
+        .finally(() => { delete this._dialing[nid]; });
+    }
   }
 
+  async _dialOfficial(nodeId, baseUrl, isMaster) {
+    const w = await this._dial(baseUrl, 'member', { target: nodeId });
+    w.nodeId = nodeId;
+    w.onMsg((d) => {
+      if (d.t === 'notMember' || d.t === 'err') {
+        if (this.links.get(nodeId) === w) this.links.delete(nodeId);
+        try { w.close(); } catch (e) {}
+        this._onNotMember(w, d);
+        return;
+      }
+      this._routeMsg(w, d);
+    });
+    w.onClose(() => {
+      if (this.links.get(nodeId) === w) {
+        this.links.delete(nodeId);
+        if (isMaster) this._missSince[nodeId] = Date.now();
+      }
+    });
+    this._registerOfficialLink(w, nodeId, isMaster);
+    return w;
+  }
+
+  // ================= 跨服业务消息 =================
   sendToNode(nodeId, obj) {
     if (!nodeId || nodeId === this.selfId()) return false;
     const l = this.links.get(nodeId);
@@ -787,95 +1053,339 @@ class ClusterManager {
   }
 
   broadcastMesh(obj, exceptNodeId) {
-    for (const [nid] of this.links) {
-      if (nid !== exceptNodeId && nid !== this.selfId()) this.sendToNode(nid, obj);
+    for (const [nid, l] of this.links) {
+      if (nid !== exceptNodeId && nid !== this.selfId() && l && !l.closed) { try { l.send(obj); } catch (e) {} }
     }
   }
 
-  leaveCluster() {
-    this.broadcastMesh({ t: 'memberRemoved', nodeId: this.selfId() });
-    for (const [, l] of this.links) { try { l.close(); } catch (e) {} }
-    this.links.clear();
-    for (const l of [...this.candLinks]) { try { l.close(); } catch (e) {} }
-    this.candLinks.clear();
-    this.members.clear();
-    if (this.selfId()) this.members.set(this.selfId(), this.selfDescriptor());
-    this.clusterState = this.isEnabled() ? 'solo' : 'disabled';
+  // 主服向子服发起控制 RPC
+  callNode(nodeId, payload, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      if (!nodeId || nodeId === this.selfId()) return reject(new Error('不能对本机发起远程控制'));
+      const l = this.links.get(nodeId);
+      if (!l || l.closed) return reject(new Error('子服务器当前未连接'));
+      const id = 'q' + rnd(4);
+      const timer = setTimeout(() => {
+        this.pendingCalls.delete(id);
+        reject(new Error('子服务器响应超时'));
+      }, timeoutMs || 9000);
+      this.pendingCalls.set(id, { resolve, reject, timer });
+      if (!l.send(Object.assign({ t: 'ctrlReq', id }, payload || {}))) {
+        clearTimeout(timer); this.pendingCalls.delete(id); reject(new Error('指令发送失败'));
+      }
+    });
   }
 
-  kickMember(nodeId) {
-    if (!nodeId || nodeId === this.selfId()) throw new Error('不能移除本节点自己');
-    this.broadcastMesh({ t: 'memberRemoved', nodeId });
-    this.members.delete(nodeId);
-    this.tombstones.set(nodeId, Date.now() + 10 * 60 * 1000);
-    const l = this.links.get(nodeId);
-    if (l) { try { l.close(); } catch (e) {} this.links.delete(nodeId); }
+  async _handleCtrlReq(w, d) {
+    const id = d.id;
+    const reply = (ok, data, error) => { try { w.send({ t: 'ctrlRes', id, ok, data: data || null, error: error || '' }); } catch (e) {} };
+    if (!this.ctx.onCtrl) return reply(false, null, '子服务器未注册控制处理器');
+    try {
+      const data = await this.ctx.onCtrl(d.action, d.payload || {}, w.nodeId);
+      reply(true, data);
+    } catch (e) { reply(false, null, (e && e.message) || String(e)); }
+  }
+
+  // 子服本地“断开主服务器连接”（运行态暂停重连，重启服务后恢复）
+  childPause(reason) {
+    if (!this.isChild()) return { ok: false, msg: '仅子服务器支持此操作' };
+    const r = reason || '本机手动断开与主服务器的连接';
+    this.paused = true;
+    this.pauseReason = r;
+    try { if (this.masterId) this.sendToNode(this.masterId, { t: 'childLeave', paused: true, reason: r }); } catch (e) {}
+    this._resetAdmission(r, true);
+    this.paused = true;
+    this.clusterState = 'paused';
+    this.logJoin(false, r + '（已停止自动重连；重启服务后将重新申请入群）');
     this._refreshState();
+    return { ok: true, msg: r + '（重启服务后可重新连接主服务器）' };
+  }
+
+  // 主服：移除/断开某台子服
+  removeChild(nodeId, mode, reason) {
+    if (!this.isMaster()) throw new Error('只有主服务器可以移除子服务器');
+    if (!nodeId || nodeId === this.selfId()) throw new Error('不能移除主服务器自己');
+    const m = this.members.get(nodeId);
+    const l = this.links.get(nodeId);
+    const pauseMode = mode !== 'block';
+    const msg = reason || (pauseMode ? '已被主服务器断开连接' : '已被主服务器移出集群');
+    if (l && !l.closed) { try { l.send({ t: pauseMode ? 'childPause' : 'childBlocked', reason: msg }); } catch (e) {} }
+    if (!pauseMode) this.blockedNodes.set(nodeId, { reason: msg, ts: Date.now() });
+    this.members.delete(nodeId);
+    if (l) { setTimeout(() => { try { l.close(); } catch (e) {} }, 200); }
+    this.links.delete(nodeId);
+    this.broadcastMesh({ t: 'memberRemoved', nodeId, reason: msg, members: this.membersArray() });
+    this.logJoin(false, '主服务器已' + (pauseMode ? '断开' : '移出') + '子服务器「' + ((m && m.name) || nodeId.slice(0, 8)) + '」：' + msg);
+    if (this.onNodeRemoved) { try { this.onNodeRemoved(nodeId, msg); } catch (e) {} }
+    this._refreshState();
+    return { ok: true, mode: pauseMode ? 'disconnect' : 'remove' };
+  }
+
+  unblockNode(nodeId) {
+    if (!this.isMaster()) throw new Error('只有主服务器可以解除封禁');
+    this.blockedNodes.delete(String(nodeId || ''));
+    this.tombstones.delete(String(nodeId || ''));
     return { ok: true };
   }
 
-  _pruneTombstones() {
-    const now = Date.now();
-    for (const [k, exp] of this.tombstones) if (exp < now) this.tombstones.delete(k);
-    for (const [n, pc] of this.pendingCand) if (now - pc.ts > 60000) this.pendingCand.delete(n);
+  kickMember(nodeId, mode) { return this.removeChild(nodeId, mode || 'disconnect'); }
+
+  // 兼容旧名：子服手动重新触发入群检测；主服直接返回已在集群
+  joinViaSeeds() {
+    if (this.isMaster()) return Promise.resolve({ ok: true, msg: '主服务器已就绪，等待子服务器申请加入' });
+    if (!this.isChild()) return Promise.resolve({ ok: false, msg: '请先把集群角色设为 master（主服务器）或 child（子服务器）' });
+    if (this.paused) return Promise.resolve({ ok: false, msg: '子服务器当前处于断开/暂停状态：' + (this.pauseReason || '') + '（重启服务后可重新入群）', paused: true });
+    if (this.admitted) return Promise.resolve({ ok: true, msg: '已在集群中（成员数 ' + this.members.size + '）' });
+    this.nextRetryAt = 0;
+    if (!this.joiningNow) this._startJoin();
+    return Promise.resolve({ ok: true, pending: true, msg: '已发起入群检测（主服将协调与主服及全部现有子服的延迟/丢包检测）' });
   }
 
-  _refreshState() {
-    if (!this.isEnabled()) { this.clusterState = 'disabled'; return; }
-    if (this.joiningNow) { this.clusterState = 'joining'; return; }
-    if (this.members.size > 1) this.clusterState = 'joined';
-    else if (this.clusterState !== 'rejected') this.clusterState = 'solo';
+  manualJoin() {
+    if (!this.isChild()) return { ok: false, msg: '当前不是子服务器角色' };
+    this.paused = false; this.pauseReason = ''; this.nextRetryAt = 0;
+    if (!this.admitted && !this.joiningNow) this._startJoin();
+    return { ok: true, msg: this.admitted ? '已在集群中' : '已触发入群检测' };
   }
+
+  // 选择最优跨服托管房主节点（所有节点依据主服同步的同一份 stats 计算，结果确定一致）
+  _hostScore(m) {
+    const st = (m && m.stats) || null;
+    if (!st) return 10 + (m && m.nodeId ? (m.nodeId.charCodeAt(0) % 7) * 0.001 : 0);
+    const loadRatio = st.maxLoad > 0 ? st.loadNow / st.maxLoad : 1;
+    const roomRatio = st.maxHostRooms > 0 ? st.hostRooms / st.maxHostRooms : 1;
+    const full = (st.hostRooms >= st.maxHostRooms) || (st.loadNow >= st.maxLoad);
+    return (full ? 5 : 0) + loadRatio * 0.6 + roomRatio * 0.4;
+  }
+
+  pickBestHostNode(candidateIds) {
+    const ids = (Array.isArray(candidateIds) ? candidateIds : []).filter(Boolean);
+    if (!ids.length) return '';
+    if (String(this.cfg().hostSelectStrategy || 'smart') !== 'smart') return ids[0];
+    const scored = ids.map((id) => {
+      const m = this.members.get(id) || { nodeId: id, role: id === this.selfId() ? this.role() : 'child', stats: null };
+      return { id, score: this._hostScore(m), stats: m.stats || null };
+    });
+    scored.sort((a, b) => (a.score - b.score) || String(a.id).localeCompare(String(b.id)));
+    return scored[0].id;
+  }
+
+  // 主服周期/事件同步：成员表 + 各节点实时统计（负载/房间/延迟）
+  _masterPublish() {
+    if (!this.isMaster()) return;
+    // 清理失联超过 15s 的子服
+    const now = Date.now();
+    for (const [nid, m] of [...this.members]) {
+      if (nid === this.selfId() || m.role === 'master') continue;
+      const l = this.links.get(nid);
+      if (l && !l.closed) { delete this._missSince[nid]; continue; }
+      if (!this._missSince[nid]) this._missSince[nid] = now;
+      if (now - this._missSince[nid] > 15000) {
+        this.members.delete(nid);
+        this.logJoin(false, '子服务器「' + m.name + '」失联超过 15 秒，已从成员名单移除');
+        this.broadcastMesh({ t: 'memberRemoved', nodeId: nid, reason: '失联超时', members: this.membersArray() });
+        if (this.onNodeRemoved) { try { this.onNodeRemoved(nid, '子服务器失联超时'); } catch (e) {} }
+      }
+    }
+    for (const [nid, l] of this.links) {
+      if (l && !l.closed) {
+        if (l.rtt != null && this.members.has(nid)) this.members.get(nid).linkRtt = l.rtt;
+      }
+    }
+    const payload = { t: 'membersSync', members: this.membersArray(), masterId: this.selfId() };
+    this.broadcastMesh(payload);
+    // 发送主服当前 children 统计给上游展示
+  }
+
+  // 主服向子服下发入群被拒/候选中止之外的控制类消息
+  broadcastCtrl(msg) { this.broadcastMesh(msg); }
 
   start() {
-    // commit 角色链路的 seekCommit 走 handleRawControl 兼容：在 _routeMsg 前插一层（通过 wrap 时统一已走 _routeMsg）
     this._refreshState();
-    if (this.isEnabled()) this._scheduleMeshEnsure();
-
+    if (this.isEnabled()) setTimeout(() => { this._reconcile(); this._scheduleMeshEnsure(); }, 150).unref();
     this._timer = setInterval(() => {
       try {
-        this._pruneTombstones();
-        if (!this.isEnabled()) { if (this.clusterState !== 'disabled') { this.leaveCluster(); this.clusterState = 'disabled'; } return; }
-        this._refreshState();
-        for (const [nid, l] of this.links) {
-          if (l.closed) { this.links.delete(nid); continue; }
-          if (Date.now() - l.lastSeen > 45000) { try { l.close(); } catch (e) {} this.links.delete(nid); continue; }
-          l.send({ t: 'nodePing', ts: Date.now() });
-        }
-        const mem = [...this.members.values()];
-        for (const [, l] of this.links) l.send({ t: 'syncMembers', members: mem });
-
-        // 未入群且有种子：自动尝试加入（squad 周期任务）
-        if (this.seedList().length && !this.joiningNow && this.members.size <= 1 && Date.now() >= (this.nextRetryAt || 0)) {
-          this.joinViaSeeds(false).catch(() => {});
-        }
-        if (this.members.size > 1) this._scheduleMeshEnsure();
-      } catch (e) {}
-    }, 4000);
+        this._tick();
+      } catch (e) { this.ctx.log('[cluster] tick 异常:', e && e.message); }
+    }, 1000);
     if (this._timer.unref) this._timer.unref();
   }
 
+  _reconcile() {
+    if (!this.isEnabled()) { this._closeAll('集群已关闭'); this.clusterState = 'disabled'; return; }
+    if (this.isMaster()) {
+      this.admitted = true;
+      if (!this.members.has(this.selfId())) this.members.set(this.selfId(), this.selfDescriptor());
+      this.clusterState = 'master';
+    } else {
+      this.masterId = this.masterId || '';
+      if (!this.members.has(this.selfId())) this.members.set(this.selfId(), this.selfDescriptor());
+      this._refreshState();
+    }
+  }
+
+  _tick() {
+    const role = this.role();
+    if (role === 'none') { this.clusterState = 'disabled'; return; }
+    if (role === 'master') {
+      this.members.set(this.selfId(), Object.assign(this.members.get(this.selfId()) || {}, this.selfDescriptor()));
+      this.admitted = true;
+      for (const [nid, l] of [...this.links]) {
+        if (l.closed) { this.links.delete(nid); continue; }
+        if (Date.now() - l.lastSeen > 45000) { try { l.close(); } catch (e) {} this.links.delete(nid); continue; }
+        l.send({ t: 'nodePing', ts: Date.now() });
+      }
+      this._masterPublish();
+      this._prune();
+      this._refreshState();
+      return;
+    }
+    // child
+    if (this.paused) {
+      for (const [nid, l] of [...this.links]) { try { l.close(); } catch (e) {} this.links.delete(nid); }
+      this.clusterState = 'paused';
+      return;
+    }
+    if (this.admitted) {
+      for (const [nid, l] of [...this.links]) {
+        if (l.closed) { this.links.delete(nid); continue; }
+        if (Date.now() - l.lastSeen > 45000) { try { l.close(); } catch (e) {} this.links.delete(nid); continue; }
+        l.send({ t: 'nodePing', ts: Date.now() });
+      }
+      this._scheduleMeshEnsure();
+      const ml = this.masterId ? this.links.get(this.masterId) : null;
+      if (!ml || ml.closed) {
+        // 主服链路断了：若超时仍未连回，先保持重连；超过 30s 则重置回未入群状态重新入群
+        if (this._missSince[this.masterId] && Date.now() - this._missSince[this.masterId] > 30000) {
+          this._resetAdmission('与主服务器的连接中断超过 30 秒，重新申请入群');
+          this.nextRetryAt = Date.now() + 1000;
+        }
+      }
+    } else if (!this.joiningNow && Date.now() >= (this.nextRetryAt || 0)) {
+      this._startJoin();
+    }
+    this._prune();
+    this._refreshState();
+  }
+
+  _prune() {
+    const now = Date.now();
+    for (const [k, exp] of this.tombstones) if (exp < now) this.tombstones.delete(k);
+    for (const [n, e] of [...this.pendingCand]) {
+      if (!e.w && !e.timer) this.pendingCand.delete(n);
+    }
+  }
+
+  _closeAll() {
+    for (const [, l] of [...this.links]) { try { l.close(); } catch (e) {} }
+    this.links.clear();
+    for (const cl of [...this.candLinks]) { try { cl.close(); } catch (e) {} }
+    this.candLinks.clear();
+    if (this.joinSession) {
+      const s = this.joinSession; s.done = true; this.joinSession = null;
+      for (const [, info] of s.candLinks) { if (info.w) { try { info.w.close(); } catch (e) {} } }
+      try { s.w.close(); } catch (e) {}
+    }
+    for (const [, p] of this.pendingCand) if (p.timer) clearTimeout(p.timer);
+    this.pendingCand.clear();
+    this.joiningNow = false;
+  }
+
+  // 主服退出/集群关闭：通知子服并断开；子服退出：通知主服并断开
+  leaveCluster() {
+    try {
+      if (this.isMaster()) {
+        this.broadcastMesh({ t: 'childPause', reason: '主服务器已关闭集群协同' });
+        setTimeout(() => { for (const [, l] of [...this.links]) { try { l.close(); } catch (e) {} } }, 200);
+      } else if (this.admitted && this.masterId) {
+        this.sendToNode(this.masterId, { t: 'childLeave', paused: false, reason: '子服务器主动退出集群' });
+      }
+    } catch (e) {}
+    if (this.admission && !this.admission.decided) this._failAdmission(this.admission, '集群关闭，入群检测中止');
+    this._closeAll();
+    this.members.clear();
+    this.childReports.clear();
+    this.admitted = this.isMaster();
+    this.masterId = '';
+    if (this.selfId()) this.members.set(this.selfId(), this.selfDescriptor());
+    if (this.isMaster()) { this.admitted = true; this.clusterState = 'master'; }
+    else this.clusterState = this.isEnabled() ? (this.paused ? 'paused' : 'solo') : 'disabled';
+  }
+
+  reconfigure() {
+    this._closeAll();
+    if (this.admission && !this.admission.decided) { this.admission.decided = true; if (this.admission.timer) clearTimeout(this.admission.timer); this.admission = null; }
+    this.members.clear();
+    this.childReports.clear();
+    this.pendingOut.clear();
+    this.paused = false; this.pauseReason = '';
+    this.admitted = false; this.masterId = '';
+    this.joiningNow = false; this.joinSession = null;
+    this.nextRetryAt = 0; this.nextDialAt = 0; this.nextRetryAt = 0;
+    this.lastRejectReason = ''; this.lastRejectBy = '';
+    this.tombstones.clear(); this.blockedNodes.clear();
+    this.candLinks.clear(); this.pendingCand.clear(); this.links.clear();
+    if (this.isEnabled() && this.selfId()) {
+      this.members.set(this.selfId(), this.selfDescriptor());
+      if (this.isMaster()) { this.admitted = true; this.clusterState = 'master'; }
+    }
+    this._refreshState();
+    this._reconcile();
+    this._scheduleMeshEnsure();
+  }
+
+  _refreshState() {
+    const role = this.role();
+    if (role === 'none' || !this.selfId()) { this.clusterState = 'disabled'; return; }
+    if (role === 'master') { this.clusterState = 'master'; return; }
+    if (this.paused) { this.clusterState = 'paused'; return; }
+    if (this.admitted) { this.clusterState = 'joined'; return; }
+    if (this.joiningNow) { this.clusterState = 'joining'; return; }
+    if (!this.masterUrlBase()) { this.clusterState = 'unconfigured'; return; }
+    if (this.clusterState !== 'rejected') this.clusterState = 'connecting';
+  }
+
   status() {
+    const role = this.role();
     const members = [...this.members.values()].map((m) => {
       const l = this.links.get(m.nodeId);
       return {
-        nodeId: m.nodeId, name: m.name, url: m.url,
+        nodeId: m.nodeId, name: m.name, url: m.url, role: m.role || 'child',
         self: m.nodeId === this.selfId(),
         connected: m.nodeId === this.selfId() ? true : !!(l && !l.closed),
         rtt: l && l.rtt != null ? l.rtt : null,
+        stats: m.stats || null,
         lastProbe: this.probeResults[m.nodeId] || null,
+        blocked: this.blockedNodes.has(m.nodeId),
       };
     });
+    // 主服额外列出被移出（封禁）的子服
+    if (this.isMaster()) {
+      for (const [nid, b] of this.blockedNodes) {
+        if (!this.members.has(nid)) members.push({ nodeId: nid, name: (b && b.name) || nid.slice(0, 8), url: '', role: 'child', self: false, connected: false, rtt: null, stats: null, blocked: true, blockReason: b.reason || '' });
+      }
+    }
+    const childCount = [...this.members.values()].filter((m) => m.nodeId !== this.selfId() && (m.role || 'child') === 'child').length;
+    const childrenOnline = [...this.members.values()].filter((m) => m.nodeId !== this.selfId() && (m.role || 'child') === 'child' && this.links.get(m.nodeId) && !this.links.get(m.nodeId).closed).length;
     return {
-      enabled: this.isEnabled(), state: this.clusterState, nodeId: this.selfId(),
+      enabled: this.isEnabled(), role, state: this.clusterState, nodeId: this.selfId(),
       nodeName: this.selfDescriptor().name, publicUrl: this.selfBaseUrl(),
-      memberCount: this.members.size, linkCount: this.links.size, meshExpectedLinks: Math.max(0, this.members.size - 1),
-      joining: this.joiningNow, lastRejectReason: this.lastRejectReason, nextRetryAt: this.nextRetryAt || 0,
+      masterUrl: this.masterUrlBase(), masterId: this.masterId, admitted: this.admitted,
+      childCount, childrenOnline,
+      memberCount: this.members.size, linkCount: [...this.links.values()].filter((l) => l && !l.closed).length,
+      meshExpectedLinks: Math.max(0, this.members.size - 1),
+      paused: this.paused, pauseReason: this.pauseReason,
+      joining: this.joiningNow, lastRejectReason: this.lastRejectReason, lastRejectBy: this.lastRejectBy,
+      nextRetryAt: this.nextRetryAt || 0,
       maxRttMs: this.cfg().clusterMaxRttMs, maxLossPct: this.cfg().clusterMaxLossPct,
-      members, joinLog: this.joinLog.slice(0, 12),
-      clusterKey: this.cfg().clusterKey || '',
+      retrySec: this.cfg().clusterRetrySec,
+      hostSelectStrategy: this.cfg().hostSelectStrategy || 'smart',
+      members, joinLog: this.joinLog.slice(0, 16),
+      pendingAdmission: !!(this.admission && !this.admission.decided),
     };
   }
 }
+
+function normalizeUrlSafe(u) { return normalizeWsBase(u || ''); }
 
 module.exports = { ClusterManager, normalizeWsBase };

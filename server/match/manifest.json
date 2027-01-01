@@ -1,20 +1,21 @@
 {
-  "version": "2.2.0",
+  "version": "2.3.0",
   "files": {
-    "match-server.js": "9e11d8925c514dad05080b9a65bb29a8a83b7058933632cf06b371af806bc420",
-    "common.js": "b2a05559c706d1df8059223fd762d54c6771607ad9906e0a8239e99c07b32e1b",
-    "cli.js": "15e281b6cb7c26999acd6a5d24521e4f722e3f4767d3e93c97e757edc343556b",
-    "admin.html": "7dc6119692d74761b777bc0b921c2e9e8cb5efc0ad2051605a810f46aa794348",
+    "match-server.js": "bcb3ba99456639fe0c822aa399c59190b396d128519c7dd8f9bce685ddb353bd",
+    "common.js": "f9550b762b6eed853a58060440cea899617c9bf283d5d3b6b9e44070eb656882",
+    "cli.js": "8c0755e649946662ee782cde7ba2771c64d85378dccb141e2ba9aca157a771fd",
+    "admin.html": "b8c8a1be00eafa48209b459c039aab0001d5d932664eb5f7827619a670eaa105",
+    "child-admin.html": "6e13480ee1ca343c2000a57a27411ffdc12917b5ed02fbdcc147957b5f9c4a28",
     "updater.sh": "c48247b66319dbbe13039bcec9938b827fc3233f50ee23e6d3b66fa3d8d232d6",
     "uninstall.sh": "4299ee5ffba8169672a575c382e9a53b300e8e45cfa21aad31841873388b9a9a",
     "domain.sh": "8e3e2a0da680b290b2a965c5ebbcc2ff664b84ca9c31d96a0c78f3b2208e2480",
     "host-setup.sh": "277dbb7d3f8e8ac40d4be3a28e939437772edd3e9911944c92c43346da4adad9",
     "wsutil.js": "8fe7a78fed699e49d391e0dff2f345e354aeb709dab1debbebf211b319351fbc",
     "wsclient.js": "fd4ebaca2bb6d1901e8d37d9c8f3994541d2135bc8bd2af09981fdcd3ab7f77e",
-    "acl.js": "c02a67472bdb6f3d323a200264db16563d61f603bd876368dd3461b269e463e0",
+    "acl.js": "73269f90e67eaa9925eff819283079ced91f43ced937d341320db51ae35300ab",
     "ddns.js": "3f3886bfba9a597f6825eb848d1ac2240de1cd5c2e045cdf9c2ec2245a17f5d9",
-    "cluster.js": "145ba0e385c8a5a5b612d34c76f59c2ace3e1e902620dcb2e17915633fc874f4",
-    "host-runner.js": "b9c31be302ee725c24c6ff8a39392e786e07e7e29540db9d7a822df8d2c931a4",
-    "game-bundle.tar.gz": "2fc6ecd95cfd88500a428d4ed93b3f0632c52c4234f703d71d073c01913b68ab"
+    "cluster.js": "7f72964431b30ec7042963bc99bfe098af7acca33aad5d2df52348e3c7cf56d8",
+    "host-runner.js": "4a1bb49f18398ed2c71c16e92efab6aa35450eafdcf8d94c80659f18ce463b11",
+    "game-bundle.tar.gz": "d337bb73b773e6732d4b7cdafa23f42d0a5976582014e9fce7f3807f77473b1d"
   }
 }

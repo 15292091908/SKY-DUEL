@@ -5,13 +5,13 @@ import {
   STATE, planes, aaguns, myPlane, myAAGun, myPeerId, myTeam, mySlot, roster, gamemode, netSize, world, isRefHost,
   me, meAAGun, meIsAAGun,
   setMyPlane, setMe, setMyAAGun, setMeAAGun, setBot, setMyTeam, setMySlot, setMeIsAAGun,
-} from './state.js?v=1627';
-import { AAGUN_HP, SPAWN_Z } from './config.js?v=1627';
-import { modeField } from './mode.js?v=1627';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
-import { scene } from './core.js?v=1627';
-import { buildPlane, makeFighter } from './plane.js?v=1627';
-import { buildAAGun, makeAAGun } from './aagun.js?v=1627';
-import { clearWrecks, wreckNear } from './wreck.js?v=1627';   // v3.57：统一残骸（清理 / 重生避让）
+} from './state.js?v=1628';
+import { AAGUN_HP, SPAWN_Z } from './config.js?v=1628';
+import { modeField } from './mode.js?v=1628';   // 「游戏内」模式模块（出生点/阵营载具由模式描述符决定）
+import { scene } from './core.js?v=1628';
+import { buildPlane, makeFighter } from './plane.js?v=1628';
+import { buildAAGun, makeAAGun } from './aagun.js?v=1628';
+import { clearWrecks, wreckNear } from './wreck.js?v=1628';   // v3.57：统一残骸（清理 / 重生避让）
 
 export function spawnPos(team, slot, teamSize) {
   const x = (slot - (teamSize - 1) / 2) * 140;
@@ -301,6 +301,17 @@ export function buildAllUnits() {
     if (p.team < 0) continue;   // 尚未分配阵营的占位，跳过
     const isFoe = p.team !== myTeam;
     const color = isFoe ? 0xff5340 : 0x3fa7ff;
+    // 服务器裁判房主 + 托管 AI 补位：由模式模块在房主本机生成受 AI 控制的单位（玩家端则按普通远端单位渲染）
+    if (isRefHost && p.ai) {
+      const _spawnAi = modeField('spawnAiUnit', null);
+      if (_spawnAi) {
+        try {
+          const u = _spawnAi({ scene, buildAir: _buildAir, buildGround: _buildGround, makeAir: _makeAir, makeGround: _makeGround, color, groundHp: modeField('groundHp', 100) }, { id: p.peerId, team: p.team, slot: p.slot, name: p.name || '' });
+          if (u) { u.ai = true; u.aiName = p.name || ''; }
+          continue;
+        } catch (e) { console.warn('[units] 托管 AI 补位创建失败：', e); }
+      }
+    }
     if (_groundBoth || modeField('groundTeam', null) === p.team) {
       const unit = makeAAGunUnit(p.peerId, p.team, p.slot, color);
       unit.aagun.group.position.copy(aagunSpawnPos(p.slot, aaSpawns, p.team));

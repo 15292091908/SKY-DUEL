@@ -1,28 +1,28 @@
 // js/sdp.js — 联机连接层（v3.4.1 从 main.js 抽出）
 // 手动 SDP 交换（邀请码/应答码逐个连接）+ 信令房间码（并行，失败回退手动）+ 延迟门槛（80ms 踢出）+ beginMatch 开局。
-import { modeField, modeMeta } from './mode.js?v=1627';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
-import { backToMenu } from './reset.js?v=1627';           // 软重置（返回菜单不刷新）
+import { modeField, modeMeta } from './mode.js?v=1628';   // 「游戏内」模式模块（阵营预分策略 / 模式名提示）
+import { backToMenu } from './reset.js?v=1628';           // 软重置（返回菜单不刷新）
 import {
   STATE, roster, nets, mode, gamemode, iAmHost, myPeerId, myTeam, netSize, pingProbe,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostNameHint,
   hostNameHint, myName, mapLobbyTimerId, pickTimer, setPickTimer, setPickPhase, setMyPickSide, setPickDealPending, setKillCount,
-  isRefHost } from './state.js?v=1627';
-import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1627';
-import { Net, cleanName } from './net.js?v=1627';
+  isRefHost } from './state.js?v=1628';
+import { PING_SAMPLES, PING_KICK_MS, PING_RETRY_ROUNDS, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1628';
+import { Net, cleanName } from './net.js?v=1628';
 import {
   signalProbe, signalShutdown, signalCreate, makeRoomCode, signalHostPoll, signalHostOffer,
   signalBeaconRefresh, signalJoin, signalJoinPoll, signalJoinAnswer, signalJoinDone, signalLeave,
-} from './signal.js?v=1627';
-import { disconnectAllNet, onNetTeardown, netSessionSeq } from './netclose.js?v=1627';
-import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast, endMatchIfFoesGone } from './netev.js?v=1627';
-import { hideAllPanels, showMenuBox, startMapLobby, showMpSub } from './lobby.js?v=1627';
-import { checkRoundEnd, resetKillLedger } from './combat.js?v=1627';
-import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1627';
-import { audio } from './core.js?v=1627';
-import { clearMenuProps } from './scene3d.js?v=1627';
-import { buildAllUnits } from './units.js?v=1627';
+} from './signal.js?v=1628';
+import { disconnectAllNet, onNetTeardown, netSessionSeq } from './netclose.js?v=1628';
+import { netSendEventTo, removePeerLocal, broadcastRoster, wireNet, netBroadcast, endMatchIfFoesGone } from './netev.js?v=1628';
+import { hideAllPanels, showMenuBox, startMapLobby, showMpSub } from './lobby.js?v=1628';
+import { checkRoundEnd, resetKillLedger } from './combat.js?v=1628';
+import { $, menuToast, clearKillFeed, hud, menu, banner, updateScore, setReticleVisible } from './hud.js?v=1628';
+import { audio } from './core.js?v=1628';
+import { clearMenuProps } from './scene3d.js?v=1628';
+import { buildAllUnits } from './units.js?v=1628';
 // main.js（循环依赖：仅运行时函数调用）
-import { nextRound, lockPointer } from './match.js?v=1627';
+import { nextRound, lockPointer } from './match.js?v=1628';
 
 /* ================= 联机：手动 SDP 交换（mesh 多人） ================= */
 // 主机：选规模 → 逐个为每个好友生成邀请码并连接
@@ -236,7 +236,9 @@ function kickPeer(id, ms, reason) {
 }
 
 export function updateHostStatus() {
-  const need = isRefHost ? netSize : netSize - 1;
+  // 托管房主带 AI 补位时，等待的人类玩家数 = 总规模 - AI 数量；普通房主为 netSize - 1
+  const aiN = isRefHost ? roster.filter((p) => p && p.ai).length : 0;
+  const need = isRefHost ? Math.max(0, netSize - aiN) : netSize - 1;
   const connected = helloJoiners();
   const ready = readyJoiners();
   if (ready >= need) {

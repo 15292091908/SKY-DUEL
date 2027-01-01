@@ -1,22 +1,18 @@
-# 苍穹对决 · 自建服务器（纯匹配 / 托管一体双模式）
+# 苍穹对决 · 自建服务器（v2.3.0 · 双模式 + 主从集群）
 
-本目录是《苍穹对决》玩家自部署服务器的完整代码与部署脚本。**零 `npm install` 依赖**（Node.js ≥ 18，内置手写 RFC 6455 WebSocket 与 tar.gz 解包），支持 **Ubuntu 20.04 / 22.04 / 24.04、Debian 11 / 12 / 13**（x86_64 / arm64），由 `systemd` 守护并支持自动更新。
+本目录是《苍穹对决》玩家自部署服务器的完整代码与部署脚本。**零 `npm install` 依赖**（Node.js ≥ 18，内置手写 RFC 6455 WebSocket、tar.gz 解包），支持 **Ubuntu 20.04 / 22.04 / 24.04、Debian 11 / 12 / 13**（x86_64 / arm64），由 `systemd` 守护并支持自动更新。
 
 ## 1. 两种服务器模式（客户端自动识别）
 
 | 对比项 | 纯匹配模式（`match`，默认） | 托管一体模式（`host`） |
 |---|---|---|
 | 职责 | 只排队、凑人、随机指定房主、转发握手包 | 匹配 + **服务器自己担任房主** |
-| 选图 / 分队 / 结算 | 被抽中的玩家房主客户端 | 服务器（自动选图、均衡分队、原版房主物理与伤害仲裁） |
+| 选图 / 分队 / 结算 | 被抽中的玩家房主客户端 | 服务器（无头 Chrome 跑原版裁判房主，自动选图、均衡分队、原版物理/伤害仲裁） |
 | 对局数据传输 | 玩家间 WebRTC P2P 直连（`iceServers: []`，无 STUN/TURN） | 玩家通过 WebSocket 连服务器；跨服时经本地服透明桥接 |
-| 匹配完成后 | 全员自动断开匹配服 WebSocket | 客户端断开匹配阶段 WS，转到服务器游戏通道 `/play` |
+| 房主连接失败兜底 | **自动更换下一位房主重试**（`p2p-failover`/`p2p-max-tries`），全部失败才整组优先重聚重排 | 房主服失联（跨服/隧道 4100 或直连异常断开）客户端**自动回匹配页重新匹配** |
 | 死斗击杀目标 | 被指定的房主在匹配面板确认 | 玩家在匹配面板设定（房间统一生效，默认 20） |
 | NAT 要求 | 需玩家间能直接打洞 | 无需打洞（能连上服务器 WS 即可玩） |
 | 额外运行环境 | 只需 Node.js ≥ 18 | Node.js + Chrome/Chromium（可一键自动安装） |
-
-**服务器内核如何保证与客户端规则完全一致**：托管模式下服务器启动本机无头 Chromium 运行游戏原版房主页面（`?dedicated=1`），开启「纯裁判房主」标记——裁判房主**不占玩家名额、本地假人不复活不进战场不广播**，物理、碰撞、命中仲裁、比分与五局三胜全部执行游戏同一份代码；只关闭像素渲染以省资源。客户端与房主页之间通过 `WsNet`（与 WebRTC `Net` 同接口的 WebSocket 实现）走原有 `wireNet` / `hello` / `team` 协议。服务器内置预热房间池（默认保持 1 个预热页并后台补充），开新房时热池秒分配。玩家全部退出后空房自动回收，释放载荷配额；切回纯匹配且无活动房间时自动关闭 Chrome 释放内存。
-
-客户端填同一个服务器链接，会通过 `/healthz` 与 `welcome` 里的 `serverMode` **自动识别**服务器模式，在探测状态中显示「纯匹配服（玩家直连）」或「托管一体服（服务器当房主）」。
 
 切换模式（热生效，不断开已在跑的对局）：
 
@@ -26,157 +22,122 @@ sudo skyduel-match set server-mode match   # 纯匹配
 sudo skyduel-match host-setup              # 手动安装 / 修复 Chrome 与游戏包环境
 ```
 
-## 2. 一键安装（Ubuntu / Debian）
+## 2. 主从集群架构（1 主服务器 + N 子服务器）
+
+- **拓扑**：1 台主服务器（`clusterRole=master`，同时也可参与撮合/托管）+ N 台子服务器（`clusterRole=child`）。主↔子直连；**子服务器之间也两两直接互连**（全互联 Mesh，不经第三台转发）。
+- **玩家只需记住主服务器地址**：客户端填主服 → 主服 `GET /servers` 下发节点名单（主服 + 在线子服）→ 客户端对每个候选节点测速 → **丢包最低者优先，丢包相同再选延迟最低**（一个延迟低但丢包高、另一个延迟高但零丢包时选丢包低的）→ 连到选中的节点排队/对局。主服/子服的角色、模式（match/host）、载荷都在名单中实时更新。
+- **子服务器可以没有域名**：子服对外只需一个主服与其它子服能直连的集群地址（`nodePublicUrl`，如 `ws://子服公网IP:8788`，留空自动取本机 IP）。玩家浏览器若是 HTTPS 页面，会自动改走主服域名下的 `/edge/<子服节点ID>/probe|match|play` 反向代理，主服再经集群网络转发给子服，并附带 HMAC 签名的真实玩家 IP（黑名单、限流、统计仍按真实 IP 生效）。
+- **子服务器由主服务器统一控制**：子服的配置（模式/载荷/房间数/备注/自动更新/告警）、黑白名单、DDNS、检查更新、重启、关闭、断开、移出全部由主服后台「控制子服务器」面板通过集群 RPC 下发；子服本地后台只剩 **查看流量、断开与主服连接、重启、关闭** 四个功能，本地配置 API 被服务端拒绝（403）。
+- **严格全员准入（A/B/C 规则）**：新子服 C 申请入群时，主服协调 C 与「主服自己 + 所有现有子服」逐一直连并双向测延迟/丢包；**任一现有成员不通过（或无法直连/超时），主服整体拒绝 C**，并通知所有已通过成员中止候选关系——主服与其它成员都不保留 C。C 的入群结果与原因在两侧后台/命令行可见，按 `cluster-retry` 自动重试。
+- **控制与统计同步**：子服每 1.5 秒向主服上报模式/载荷/房间/流量；主服汇总后同步给全部节点，供 `/servers` 名单、跨服托管选房与后台展示使用。
+
+集群组网示例（主服 `1.1.1.1`，子服 `2.2.2.2` / `3.3.3.3` 可无域名）：
 
 ```bash
-# 默认安装纯匹配模式（免域名，不装 Caddy，不动已有 nginx/Caddy/网站）
+# 主服：后台选「master 主服务器」保存，或命令行：
+sudo skyduel-match set cluster-role master
+sudo skyduel-match set node-name "主服务器"
+sudo skyduel-match set node-public-url "wss://match.example.com"   # 或 ws://主服公网IP:8788
+sudo skyduel-match cluster invite          # 打印含密钥的子服加入命令
+
+# 子服（已有服务器切换为子服）：
+sudo skyduel-match cluster join ws://1.1.1.1:8788 <集群密钥> --name 杭州服
+# 或全新安装子服务器（可同时指定 --mode host 装成托管一体子服）：
+curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --role child --master ws://1.1.1.1:8788 --cluster-key <集群密钥> --node-name 杭州服 --mode host
+```
+
+云安全组需互放各服务器的**服务端口**（默认 TCP 8788）；主服对玩家建议绑定域名（HTTPS/WSS）。
+
+## 3. 一键安装（Ubuntu / Debian）
+
+```bash
+# 默认安装纯匹配单机（免域名）
 curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash
 
-# 直接安装为托管一体模式（自动解包游戏包 + 安装 Chrome）
+# 托管一体模式（自动解包游戏包 + 安装 Chrome）
 curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --mode host
 
-# jsDelivr 镜像源（GitHub Raw 拉取慢时）
+# 主服务器（可选；不绑域名先装，再进后台/CLI 绑定）
+curl -fsSL https://raw.githubusercontent.com/15292091908/SKY-DUEL/main/server/match/install.sh | sudo bash -s -- --role master --mode host
+
+# jsDelivr 镜像源
 curl -fsSL https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match/install.sh | sudo bash -s -- --source https://cdn.jsdelivr.net/gh/15292091908/SKY-DUEL@main/server/match
 ```
 
-可选参数：`--port 8788`（服务端口）、`--admin-port 8789`（后台端口）、`--mode match|host`、`--domain 域名 [--https-port 端口]`（可选装完即绑域名）、`--source URL`。
+可选参数：`--port 8788`、`--admin-port 8789`、`--mode match|host`、`--role master|child`、`--master ws://主服IP:8788`、`--cluster-key 密钥`、`--node-name 名称`、`--domain 域名 [--https-port 端口]`、`--source URL`。
 
-**两个端口与占用处理**：
-- `port`（默认 8788）：提供 `/match`（撮合 WS）、`/play`（托管对局 WS）、`/cluster` 与 `/cluster-pipe`（集群，密钥鉴权）、`/healthz`。
-- `adminPort`（默认 8789）：只提供 `/admin` 管理后台（不在服务端口暴露）。
-- 安装时端口被占：交互终端提示换端口并给空闲建议值；非交互环境自动切到空闲端口。运行中改端口被占：保持原端口不变并提示切换（CLI 额外给出建议空闲端口）。
+**端口与端点**：
+- `port`（默认 8788）：`/servers`（服务器名单）、`/probe`（测速 WS）、`/match`（匹配 WS）、`/play`（托管对局 WS）、`/edge/<id>/{probe,match,play}`（主服边缘转发）、`/cluster`（集群互联）、`/cluster-pipe`（跨服游戏管道）、`/metrics`（Prometheus 指标）、`/healthz`。
+- `adminPort`（默认 8789）：只提供 `/admin` 管理后台与 `/admin/api/*`（不在服务端口暴露）。
+- 端口被占用：安装时交互提示换端口/非交互自动切换；运行中修改被占保持原端口并提示，CLI 给空闲建议值。
 
-## 3. 域名绑定与后台 / CLI
-
-域名绑定（部署后在后台「域名与端口」或命令行执行）：
+## 4. 域名绑定、后台与命令行
 
 ```bash
 sudo skyduel-match domain check match.example.com        # 只测试可用性
-sudo skyduel-match domain match.example.com              # 测试 + 正式绑定（默认 443）
+sudo skyduel-match domain match.example.com              # 测试 + 绑定（默认 443，自动装/配 Caddy）
 sudo skyduel-match domain match.example.com --https-port 8443
 sudo skyduel-match domain off                            # 解绑并恢复绑定前 Caddy 配置
 ```
 
-自动完成：格式校验 → DNS 解析与本机公网 IP 比对 → HTTPS 端口与 80 端口占用检查（附空闲建议）→ 安装/配置 Caddy（`/admin` 反代后台端口，其余反代服务端口，原配置先备份）→ 真实请求 `https://域名/healthz` 严格校验证书链。绑定后玩家在匹配模式填 `域名`（或 `域名:端口`）即可。
-
-**注意 HTTPS 混合内容规则**：线上 `https://game.4365754.xyz` 网页中，玩家只能填域名（自动转 `wss://`）或 `https://...`，明文 `http://`/`ws://` 仅本地或局域网调试可用。
-
-后台地址：`http://服务器IP:8789/admin`（默认 `admin` / `admin`，请尽快改密码）。命令行全局工具 `sudo skyduel-match ...` **与后台网页等价**，读写同一个 `/etc/skyduel-match/config.json`（0600 权限，0.3 秒热加载）：
+后台 `http://服务器IP:8789/admin`（默认 `admin` / `admin`，请改密码）。主服后台有「多服务器集群」控制面板；子服登录后只显示子服流量、连接状态与断连/重启/关闭。CLI `sudo skyduel-match ...` 与后台读写同一份 `/etc/skyduel-match/config.json`（0600、0.3 秒热加载）：
 
 ```bash
 sudo skyduel-match status / config / help
-sudo skyduel-match set <键名> <值>          # 全部后台可改配置均可用 set 修改
-sudo skyduel-match set-admin 新用户名
-sudo skyduel-match set-password [新密码]     # 不带参数隐藏输入；忘记密码直接重置
-sudo skyduel-match update [--force]
-sudo skyduel-match restart / logs / uninstall
+sudo skyduel-match set <键名> <值>
+sudo skyduel-match acl ... / ddns ... / cluster ...
+sudo skyduel-match audit [条数]          # 操作审计
+sudo skyduel-match set-admin / set-password
+sudo skyduel-match update [--force] / restart / logs / uninstall
 ```
 
-敏感字段（`ddnsCred`、`clusterKey`）在 `config` 与后台返回中打码；向配置接口传回 `********` 会被自动忽略，不会覆盖真实密钥。
+**子服务器限制**：`clusterRole=child` 的机器上，本地后台与 CLI 只保留查看流量/状态、断开主服连接、重启、关闭（CLI：`status/config/restart/logs/uninstall`；网页：断连/重启/关闭与流量图），其余配置/黑白名单/DDNS 等控制全部由主服务器下发。
 
-## 4. 四大治理能力
+## 5. 治理能力
 
-### 4.1 限流排队（超过最大载荷排队）
+### 5.1 限流排队
+`set max-load 60`（最大同时承载玩家配额）、`set max-host-rooms 4`（托管房间上限）。超限进入 FIFO 限流队列并实时推送位置，有人取消/释放自动放行；第三方 IP 与消息令牌桶限流同样生效。
 
-```bash
-sudo skyduel-match set max-load 60          # 服务器最大载荷（同时承载玩家配额：排队+成组+对局中）
-sudo skyduel-match set max-host-rooms 4     # 托管模式最大同时房间数
-```
+### 5.2 DDNS
+支持 Cloudflare（API Token）、DNSPod（`ID,Token`）、阿里云（AK,SK HMAC 签名）与自定义 Webhook（`{ip}`/`{domain}` 占位）。定时检测公网 IP，变化才更新；`ddns run` 手动立即执行。
 
-超过上限时，新玩家进入 **FIFO 限流等待队列**（不拒绝），客户端实时显示「服务器已达最大载荷，限流排队中 · 第 X/Y 位」（或「托管房间已满，排队等待空房」）。有人取消/退出/对局结束释放配额时自动按先来后到放行；在限流队列里也可随时取消。单连接消息速率令牌桶（`msg-rate`）与单 IP 最大并发连接数（`max-conns-per-ip`）同时生效。
+### 5.3 黑白名单（IP / 地区 / ASN，支持限时）
+`off / blacklist / whitelist` 三种模式，优先级 `block > allow > 模式`。规则支持 IPv4/IPv6 CIDR、国家/地区码（含 `LOCAL` 内网）、ASN。**限时规则**：CLI `acl add 1.2.3.4 block "临时封禁" --for 2h`（支持 `s/m/h/d`），后台添加规则可选永久 / 1 小时 / 1 天 / 7 天，到期自动失效并清理。被拒玩家收到 `denied` 与 close code `4003`，客户端不自动重连。
 
-### 4.2 DDNS 动态域名解析
+### 5.4 跨服撮合、托管选房、约战口令与 AI 补位
+- 队列按 `玩法|人数|歼灭死斗|服务模式|约战口令` 合并，纯匹配只配纯匹配、托管只配托管；原子预约锁防止一人进两局。
+- **纯匹配跨服**：通过 Mesh 直连转发 SDP 做防伪造校验，玩家建立真实 WebRTC P2P 后 `done` 跨服同步并断开各自本地匹配服。
+- **托管跨服**：跨服托管按各候选归属服的实时载荷/房间占用**自动选最优房主服**（`host-select-strategy smart`，也可设 `queue` 沿用原协调者）；玩家连自己归属服的 `/play`，由归属服经集群直连管道桥到房主服；房主服宕机时归属服以 4100 `hostLost` 关闭玩家连接，客户端自动回匹配队列并重选在线节点。
+- **约战口令**：匹配面板可填 2~12 位口令或点「复制邀请链接」发给好友（链接含主服地址/玩法/人数/规则/口令，好友打开填名字自动进入）。同口令玩家在 `party-wait` 秒内优先凑齐并整组进同一批次，不被野排拆散。
+- **托管 AI 补位**（`host-ai-fill on`，默认关）：托管一体 + **空战对决 · 歼灭** 队列差 1~2 人（`host-ai-fill-max`，默认 2）且等待超过 `host-ai-fill-delay`（默认 20 秒）时，服务器在裁判房主本地生成 `AI-1`/`AI-2` 补位开局（名单/HUD 明确标注 AI，机炮对战；其它玩法与死斗暂不支持 AI 补位，仍需真人满员）。
+- **纯匹配房主故障切换**：当前房主 `p2p-failover` 秒（默认 9）内未能让全组建立 P2P，或玩家上报 P2P 失败，服务器自动换下一位房主重试（最多 `p2p-max-tries`，默认 3 位）；全失败整组重新匹配并优先重聚。客户端匹配页提供「连接诊断」面板，记录选服/连接/换房主事件与原因，多次失败建议改用托管一体服。
 
-内置 **Cloudflare**（API Token）、**DNSPod**（`ID,Token`）、**阿里云**（`AccessKeyId,AccessKeySecret` 签名）与 **自定义 Webhook / DDNS-GO**（URL 支持 `{ip}`、`{domain}` 占位符）。定时检测公网 IP（多源回退），变化时才更新 A/AAAA 记录。
+### 5.5 监控告警与操作审计
+- **指标导出**：`GET /metrics`（服务端口与后台端口均可）输出 Prometheus 文本：在线/排队/载荷/房间/流量/匹配/重排/换房主/ACL 拦截/集群成员/CPU/内存/告警计数等；`set metrics off` 可关闭。
+- **告警 Webhook**：`set alert on`、`set alert-webhook https://...`，支持阈值 `alert-cpu-pct`、`alert-mem-pct`、`alert-queue-len`、`alert-load-pct` 与冷却 `alert-cooldown-sec`；触发时 POST JSON `{app,event,node,metric,value,threshold,msg,ts}` 到 Webhook。
+- **操作审计**：后台/CLI/主服下发子服的关键操作（改配置、ACL、DDNS、子服控制、账号等）写入 `audit.jsonl`（敏感值打码），后台展示最近 25 条，`skyduel-match audit [N]` 可查最近记录。
 
-```bash
-sudo skyduel-match set ddns-provider cloudflare
-sudo skyduel-match set ddns-domain match.example.com
-sudo skyduel-match set ddns-cred "你的Cloudflare_Token"
-sudo skyduel-match set ddns-interval 5      # 每 5 分钟检查一次
-sudo skyduel-match set ddns on              # 开启自动更新
-sudo skyduel-match ddns run                 # 立即手动检测并更新一次
-sudo skyduel-match ddns status              # 查看当前公网 IP 与最近结果
-```
+## 6. 自动更新
 
-### 4.3 黑白名单（IP、地区、ASN）
+- 默认每天服务器本地时间 `00:00` 更新，前 5 分钟停新接入，已在排队/成组/对局的本轮跑完。
+- 版本号或任一文件 sha256 变化即更新（一天多版也会更新）；`game-bundle.tar.gz` 同步解包；失败自动回滚。
+- 旧版升级：`selfHealFiles` 按 manifest sha256 自动补齐缺失文件（含 `child-admin.html`、`cluster.js`、`host-runner.js` 与 `game-bundle.tar.gz`）。
 
-三种模式：`off`（关闭不拦截）、`blacklist`（黑名单：默认放行，拒绝 `block` 规则）、`whitelist`（白名单：默认拒绝，仅放行 `allow` 规则）。**统一优先级规则：`block`（拒绝）优先于 `allow`（放行）**——黑名单模式用来封禁指定网段/地区/ASN；白名单模式用来只放行指定对象，并可用 `block` 额外排除个别 IP。请按此优先级配置，不要依赖 `allow` 覆盖 `block`。
-
-规则维度：IP/CIDR（如 `1.2.3.4`、`10.0.0.0/8`、IPv6 `2001:db8::/32`）、国家/地区码（如 `CN`、`US`，及内网标识 `LOCAL`）、ASN（如 `AS4134`）。地区与 ASN 通过 GeoIP 接口查询（默认 `https://ipwho.is/{ip}`，可用 `set geoip-url` 更换），缓存 24 小时；查询失败策略由 `acl-fail-open`（默认开）决定。
-
-```bash
-sudo skyduel-match acl mode blacklist
-sudo skyduel-match acl add 1.2.3.0/24 block "恶意网段"
-sudo skyduel-match acl add US block "屏蔽美国来源"
-sudo skyduel-match acl add AS9999 block "屏蔽某运营商"
-sudo skyduel-match acl list
-sudo skyduel-match acl test 8.8.8.8
-sudo skyduel-match acl del <规则ID或值>
-
-# 白名单示例
-sudo skyduel-match acl mode whitelist
-sudo skyduel-match acl add CN allow "仅放行中国来源"
-sudo skyduel-match acl add 203.0.113.5 block "但额外拉黑这台 IP"
-```
-
-被拦玩家在 WS 接入时收到 `{t:'denied', reason}` 提示与 close code `4003`（客户端显示具体原因、不自动重连），后台「最近拦截记录」留档。后台管理端口与 `/admin` 不受玩家入口 ACL 影响，配错也能进后台改回。
-
-### 4.4 多服务器协同（集群 Mesh 与跨服联机）
-
-场景：你在黑龙江、杭州等地各有一台服务器，玩家填各自本地服务器地址连接（就近低延迟），服务器之间互相同步队列与转发，实现跨服联机。
-
-**规则实现**：
-1. **两两直连 P2P Mesh**：节点间通过 `/cluster` 直连 WS（`ws://IP:端口` 或 `wss://域名` 均可，由 `cluster-key` 密钥鉴权）。2 台时直连；**≥3 台时采用 P2P 互联架构（Mesh 全互联）**，每对节点间都有直接链路，控制与数据只走两两直连，不经中心节点转发。
-2. **准入延迟/丢包门禁**：配对连接前双向互发探测包，实测链路延迟与丢包率。任一方向延迟超过 `cluster-max-rtt`（默认 120ms）或丢包超过 `cluster-max-loss`（默认 10%）**拒绝连接**。探测统计按数据窗口完成（收齐或超过单包真实发出后阈值时间）并先排空 IO 再算中位数，抗事件循环毛刺误判。
-3. **完全图准入（A/B/C 铁律）**：A、B 已成集群，新加 C 时 **C 必须与每个现有成员（A 和 B）都测过延迟丢包才入群**。若 A 通过、B 不过，**C 整组被拒绝入群**，已通过测试的 A 也会同步收到中止通知、绝不收录 C；并用短期冷却墓碑防止成员同步把 C 复活。C 记录被拒节点与原因（后台可见），按 `cluster-retry`（默认 30s）自动重试。
-4. **跨服联机方式**：
-   - 队列按 `玩法|人数|歼灭死斗|服务器模式` 合并（**纯匹配只配纯匹配、托管只配托管，绝不串模式**）。采用原子「预约锁」避免同一玩家被两局同时拉走。
-   - **纯匹配跨服**：凑齐后由协调者随机指定房主，跨服通过 Mesh 直连转发 SDP（`from` 由服务端填写防伪造），P2P 直连后房主发 `done` 跨服广播，全员断开各自本地匹配服，之后完全 P2P 联机。
-   - **托管跨服**：房主房开在协调/房主服上，其它服务器上的玩家仍只填本地服地址——本地服 `/play` 自动通过服务器直连管道（`/cluster-pipe`）透明桥接到房主服，完成跨服开局。
-
-**集群组网命令示例**（假设 A=`1.1.1.1` 黑龙江，B=`2.2.2.2` 杭州，密钥统一为在 A 后台「显示并复制密钥」拿到的值）：
-
-```bash
-# 在 A 上（开启集群，填对外地址）
-sudo skyduel-match set node-name "黑龙江服"
-sudo skyduel-match set node-public-url "ws://1.1.1.1:8788"
-sudo skyduel-match set cluster on
-sudo skyduel-match cluster key              # 查看 A 的密钥，复制到 B、C
-
-# 在 B 上（设置相同密钥 + 种子指向 A）
-sudo skyduel-match set cluster-key "粘贴A的密钥"
-sudo skyduel-match set node-name "杭州服"
-sudo skyduel-match set node-public-url "ws://2.2.2.2:8788"
-sudo skyduel-match cluster join ws://1.1.1.1:8788
-
-# 在 C 上同理（C 将同时与 A、B 检测，全部通过才加入 3 节点 Mesh）
-```
-
-云安全组需互放各服务器的**服务端口**（默认 TCP 8788）以及玩家连接所需端口。
-
-## 5. 自动更新与一天多版
-
-- 默认每天服务器本地时间 `updateTime`（初始 `00:00`）更新，前 5 分钟（`maintenanceEnabled`）停新接入，已在排队/成组/对局的本轮跑完。systemd timer 每 5 分钟触发，按 `config.json` 判断时间窗口与 `lastAutoDate` 防同日重复。
-- 比对**版本号或任一文件 sha256 变化**都触发更新（一天发多版/忘改版本号都能更新；游戏静态包 `game-bundle.tar.gz` 同步更新并解包到 `/opt/skyduel-match/game`，含失败回滚）。手动立即更新用 `sudo skyduel-match update`。
-- 安全：目录锁、manifest sha256 全量校验、全部 `.js` 执行 `node --check`、备份最近 5 份、重启后按 `config.json` 当前 `port` 健康检查失败自动回滚。`config.json` 永不覆盖。
-- 旧版自动升级兼容：服务端启动后 `selfHealFiles` 会按 manifest sha256 自动补齐缺失的新模块 `.js`、`host-setup.sh`、`game-bundle.tar.gz` 与 CLI 软链并解包游戏包。
-
-## 6. 文件说明
+## 7. 文件说明
 
 | 文件 | 作用 |
 |---|---|
-| `match-server.js` | 撮合/托管调度核心、限流队列、跨服组路由、ACL 接入拦截、双 HTTP/WS 监听、热加载与后台 API |
-| `common.js` | 全部配置默认值/校验/元数据、scrypt 密码、原子配置读写（服务与 CLI 共用） |
-| `cli.js` | `skyduel-match` 命令行（`set` / `acl` / `ddns` / `cluster` / `domain` / `host-setup` 等） |
-| `admin.html` | 后台单页（流量与连接折线图、双模式与载荷、黑白名单、DDNS、集群、域名端口、账密） |
-| `acl.js` | IP/CIDR（IPv4+IPv6）、国家/地区、ASN 规则匹配与 GeoIP 缓存 |
-| `ddns.js` | Cloudflare / DNSPod / 阿里云 / Webhook DDNS 更新器 |
-| `cluster.js` | 集群两两直连 Mesh、双向延迟/丢包测量、完全图准入投票、跨服消息总线 |
-| `host-runner.js` | 托管一体运行器：无头 Chrome 池、预热房间页管理、回环桥接与玩家帧管道 |
-| `wsutil.js` / `wsclient.js` | 零依赖 RFC6455 服务端封装与客户端实现（支持 ws/wss） |
-| `domain.sh` | 域名可用性测试、Caddy 配置/恢复与 HTTPS 证书链实测 |
-| `host-setup.sh` | 托管模式环境安装（安装 Chrome + 解包游戏静态包） |
-| `game-bundle.tar.gz` | 托管房主页面所需的完整游戏静态包（由 `gen-manifest.js` 生成） |
-| `install.sh` / `updater.sh` / `uninstall.sh` | 安装 / 更新（含自动回滚）/ 卸载 |
-| `manifest.json` / `gen-manifest.js` | 发布清单与各文件 sha256（仓库发版流程自动生成） |
+| `match-server.js` | 撮合/托管调度、限流、ACL、DDNS、主从集群业务、名单/测速/边缘转发、指标告警、审计、双 HTTP/WS 监听与后台 API |
+| `cluster.js` | 主从集群管理：入群全员检测/投票、主↔子与子↔子全互联、控制 RPC、成员/统计同步 |
+| `common.js` | 配置默认值/校验/元数据（含 `clusterRole`/`masterUrl`/约战/容错/告警等）、scrypt 密码、原子读写 |
+| `cli.js` | `skyduel-match` 命令行（含 `cluster invite/join/status`、`audit`、`acl --for`；子服只读/运维限制） |
+| `admin.html` | 主服后台：流量图、双模式、黑白名单、DDNS、主从集群与子服控制面板、告警/容错、审计 |
+| `child-admin.html` | 子服本地后台：仅流量图、连接状态、断开/重启/关闭 |
+| `acl.js` | IP/CIDR（v4/v6）、国家/地区、ASN 规则与限时规则、GeoIP 缓存 |
+| `ddns.js` | Cloudflare / DNSPod / 阿里云 / Webhook DDNS |
+| `host-runner.js` | 托管房主运行器：无头 Chrome 池、预热、回环桥、玩家/隧道管道、AI 补位槽位配置 |
+| `wsutil.js` / `wsclient.js` | 零依赖 RFC6455 服务端封装与客户端（ws/wss） |
+| `domain.sh` / `host-setup.sh` | 域名测试绑定/恢复；托管环境安装 |
+| `game-bundle.tar.gz` | 托管房主页面游戏静态包（`gen-manifest.js` 确定性生成） |
+| `install.sh` / `updater.sh` / `uninstall.sh` | 安装 / 更新回滚 / 卸载 |
+| `manifest.json` / `gen-manifest.js` | 发布清单与 sha256 |

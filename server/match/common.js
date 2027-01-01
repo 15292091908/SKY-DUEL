@@ -48,16 +48,39 @@ const DEFAULT_CONFIG = {
   ddnsIntervalMin: 5,          // 检测间隔（分钟）
   ddnsLastIp: '',              // 上次已更新的公网 IP（内部字段）
 
-  // —— 多服务器协同（集群） ——
-  clusterEnabled: false,       // 集群协同开关
+  // —— 多服务器协同（主服务器 + 子服务器架构） ——
+  clusterEnabled: false,       // 兼容字段：clusterRole !== 'none' 时为 true
+  clusterRole: 'none',         // none 未启用 | master 主服务器 | child 子服务器（受主服务器控制）
+  masterUrl: '',               // 子服务器填写的主服务器地址（如 ws://主服IP:8788 或 wss://主服域名）
   nodeId: '',                  // 本节点唯一 ID（首次启动自动生成持久化）
   nodeName: '',                // 节点名称/地域标识（如 黑龙江-哈尔滨）
   nodePublicUrl: '',           // 本节点对外可被其它服务器直连的地址（如 ws://公网IP:8788 或 wss://域名）
   clusterKey: '',              // 集群共享密钥（首次启动自动生成，同集群所有节点必须一致）
-  clusterSeedsText: '',        // 种子节点地址，逗号分隔（如 ws://1.2.3.4:8788）
+  clusterSeedsText: '',        // 旧版种子字段（兼容迁移；新部署子服请用 masterUrl）
   clusterMaxRttMs: 120,        // 准入链路双向平均延迟上限（ms），超过拒绝入群
   clusterMaxLossPct: 10,       // 准入链路双向丢包率上限（%），超过拒绝入群
   clusterRetrySec: 30,         // 入群被拒后自动重试间隔（秒）
+
+  // —— 跨服托管择优与约战组队 ——
+  hostSelectStrategy: 'smart', // smart 跨服托管自动选载荷最低的房主服 | queue 沿用原协调者
+  partyWaitSec: 10,            // 约战口令同组等待凑齐时间（秒，0=不等待立即补位）
+  hostAiFill: false,           // 托管房人数不足时允许 AI 补位（默认关闭）
+  hostAiFillDelaySec: 20,      // 托管房等待多少秒后仍未凑齐才触发 AI 补位
+  hostAiFillMax: 2,            // 每局最多 AI 补位数量
+
+  // —— 纯匹配 P2P 房主故障切换（兜底） ——
+  p2pFailoverSec: 9,           // 单次房主连接等待秒数，超时自动更换房主重试
+  p2pMaxHostTries: 3,          // 最多尝试的房主数量（含首位），全部失败后整组优先重排
+
+  // —— 监控告警 / 指标导出 ——
+  metricsEnabled: true,        // 是否开放 /metrics（Prometheus 文本格式）
+  alertEnabled: false,         // 超阈值告警开关
+  alertWebhook: '',            // 告警 Webhook（POST JSON，可填企业微信/飞书/自建地址）
+  alertCooldownSec: 300,       // 同一指标重复告警冷却（秒）
+  alertCpuPct: 90,             // CPU 使用率告警阈值（%）
+  alertMemPct: 90,             // 内存使用率告警阈值（%）
+  alertQueueLen: 30,           // 排队人数告警阈值（人）
+  alertLoadPct: 95,            // 载荷利用率告警阈值（%）
 };
 
 // 配置项元数据（网页表单与 CLI 共用说明、范围与别名）
@@ -88,14 +111,33 @@ const CONFIG_META = {
   ddnsWebhookUrl:      { label: 'DDNS Webhook 地址', type: 'text', minLen: 0, maxLen: 300, aliases: ['ddns-webhook'] },
   ddnsIntervalMin:     { label: 'DDNS 检测间隔（分钟）', type: 'int', min: 1, max: 1440, aliases: ['ddns-interval'] },
 
-  clusterEnabled:      { label: '多服务器集群开关', type: 'bool', aliases: ['cluster', 'cluster-enabled'] },
+  clusterEnabled:      { label: '多服务器集群开关（兼容旧版；建议直接用集群角色）', type: 'bool', aliases: ['cluster', 'cluster-enabled'] },
+  clusterRole:         { label: '集群角色（none 单机 / master 主服务器 / child 子服务器）', type: 'enum', values: ['none', 'master', 'child'], aliases: ['cluster-role', 'role'] },
+  masterUrl:           { label: '子服务器连接的主服务器地址（如 ws://主服IP:8788）', type: 'text', minLen: 0, maxLen: 200, aliases: ['master-url', 'master'] },
   nodeName:            { label: '本节点名称/地域标识', type: 'text', minLen: 0, maxLen: 40, aliases: ['node-name', 'nodename'] },
   nodePublicUrl:       { label: '本节点对外集群地址（ws://IP:端口 或 wss://域名）', type: 'text', minLen: 0, maxLen: 200, aliases: ['node-url', 'public-url', 'node-public-url'] },
   clusterKey:          { label: '集群共享密钥', type: 'secret', minLen: 6, maxLen: 64, aliases: ['cluster-key', 'clusterkey'] },
-  clusterSeedsText:    { label: '集群种子地址（逗号分隔）', type: 'text', minLen: 0, maxLen: 600, aliases: ['cluster-seeds', 'seeds', 'cluster-seeds-text'] },
+  clusterSeedsText:    { label: '旧版集群种子地址（兼容字段）', type: 'text', minLen: 0, maxLen: 600, aliases: ['cluster-seeds', 'seeds', 'cluster-seeds-text'] },
   clusterMaxRttMs:     { label: '集群准入最大延迟（ms）', type: 'int', min: 10, max: 2000, aliases: ['cluster-max-rtt', 'cluster-rtt'] },
   clusterMaxLossPct:   { label: '集群准入最大丢包率（%）', type: 'int', min: 0, max: 100, aliases: ['cluster-max-loss', 'cluster-loss'] },
   clusterRetrySec:     { label: '入群被拒自动重试间隔（秒）', type: 'int', min: 5, max: 3600, aliases: ['cluster-retry'] },
+
+  hostSelectStrategy:  { label: '跨服托管选房策略（smart 自动选最优 / queue 原协调者）', type: 'enum', values: ['smart', 'queue'], aliases: ['host-select', 'host-select-strategy'] },
+  partyWaitSec:        { label: '约战口令同组等待时间（秒）', type: 'int', min: 0, max: 120, aliases: ['party-wait'] },
+  hostAiFill:          { label: '托管房允许 AI 补位', type: 'bool', aliases: ['host-ai-fill'] },
+  hostAiFillDelaySec:  { label: '托管房 AI 补位等待秒数', type: 'int', min: 5, max: 300, aliases: ['host-ai-delay'] },
+  hostAiFillMax:       { label: '单局最多 AI 补位数量', type: 'int', min: 1, max: 4, aliases: ['host-ai-max'] },
+  p2pFailoverSec:      { label: '纯匹配单次房主连接等待（秒）', type: 'int', min: 4, max: 60, aliases: ['p2p-failover', 'failover-sec'] },
+  p2pMaxHostTries:     { label: '纯匹配最多尝试房主数', type: 'int', min: 1, max: 5, aliases: ['p2p-max-tries'] },
+
+  metricsEnabled:      { label: '开放 Prometheus /metrics 指标', type: 'bool', aliases: ['metrics'] },
+  alertEnabled:        { label: '超阈值告警开关', type: 'bool', aliases: ['alert'] },
+  alertWebhook:        { label: '告警 Webhook 地址（POST JSON）', type: 'text', minLen: 0, maxLen: 300, aliases: ['alert-url', 'webhook'] },
+  alertCooldownSec:    { label: '告警冷却时间（秒）', type: 'int', min: 10, max: 86400, aliases: ['alert-cooldown'] },
+  alertCpuPct:         { label: 'CPU 告警阈值（%）', type: 'int', min: 1, max: 100, aliases: ['alert-cpu'] },
+  alertMemPct:         { label: '内存告警阈值（%）', type: 'int', min: 1, max: 100, aliases: ['alert-mem'] },
+  alertQueueLen:       { label: '排队人数告警阈值（人）', type: 'int', min: 1, max: 100000, aliases: ['alert-queue'] },
+  alertLoadPct:        { label: '载荷利用率告警阈值（%）', type: 'int', min: 1, max: 100, aliases: ['alert-load'] },
 };
 
 function clampInt(v, min, max, def) {
@@ -133,6 +175,7 @@ function normAclRules(arr) {
       note: cleanText(r.note || '', 40),
       enabled: r.enabled !== false,
       createdAt: Number(r.createdAt) || Date.now(),
+      expireAt: Math.max(0, Number(r.expireAt) || 0),
     });
   }
   return out;
@@ -148,7 +191,7 @@ function normalizeConfig(raw, base) {
   const p2 = port === adminPort ? (port === 8788 ? 8789 : 8788) : port;
   const a2 = (adminPort === port || adminPort === p2) ? (p2 === 8788 ? 8789 : 8788) : adminPort;
 
-  return {
+  const out = {
     port: p2,
     adminPort: a2,
     domain: validDomain(domRaw) ? domRaw : '',
@@ -185,15 +228,74 @@ function normalizeConfig(raw, base) {
     ddnsLastIp: String(src.ddnsLastIp != null ? src.ddnsLastIp : b.ddnsLastIp || '').slice(0, 50),
 
     clusterEnabled: toBool(src.clusterEnabled != null ? src.clusterEnabled : b.clusterEnabled, b.clusterEnabled),
+    clusterRole: 'none',
+    masterUrl: normalizeWsText(src.masterUrl != null ? src.masterUrl : b.masterUrl),
     nodeId: /^[a-f0-9]{8,24}$/.test(nodeIdRaw) ? nodeIdRaw : '',
     nodeName: cleanText(src.nodeName != null ? src.nodeName : b.nodeName, 40),
-    nodePublicUrl: cleanText(src.nodePublicUrl != null ? src.nodePublicUrl : b.nodePublicUrl, 200, false),
+    nodePublicUrl: normalizeWsText(src.nodePublicUrl != null ? src.nodePublicUrl : b.nodePublicUrl),
     clusterKey: String(src.clusterKey != null ? src.clusterKey : b.clusterKey || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64),
     clusterSeedsText: cleanText(src.clusterSeedsText != null ? src.clusterSeedsText : b.clusterSeedsText, 600, false),
     clusterMaxRttMs: clampInt(src.clusterMaxRttMs != null ? src.clusterMaxRttMs : b.clusterMaxRttMs, 10, 2000, b.clusterMaxRttMs),
     clusterMaxLossPct: clampInt(src.clusterMaxLossPct != null ? src.clusterMaxLossPct : b.clusterMaxLossPct, 0, 100, b.clusterMaxLossPct),
     clusterRetrySec: clampInt(src.clusterRetrySec != null ? src.clusterRetrySec : b.clusterRetrySec, 5, 3600, b.clusterRetrySec),
+
+    hostSelectStrategy: normEnum(src.hostSelectStrategy != null ? src.hostSelectStrategy : b.hostSelectStrategy, ['smart', 'queue'], b.hostSelectStrategy || 'smart'),
+    partyWaitSec: clampInt(src.partyWaitSec != null ? src.partyWaitSec : b.partyWaitSec, 0, 120, b.partyWaitSec != null ? b.partyWaitSec : 10),
+    hostAiFill: toBool(src.hostAiFill != null ? src.hostAiFill : b.hostAiFill, false),
+    hostAiFillDelaySec: clampInt(src.hostAiFillDelaySec != null ? src.hostAiFillDelaySec : b.hostAiFillDelaySec, 5, 300, b.hostAiFillDelaySec != null ? b.hostAiFillDelaySec : 20),
+    hostAiFillMax: clampInt(src.hostAiFillMax != null ? src.hostAiFillMax : b.hostAiFillMax, 1, 4, b.hostAiFillMax != null ? b.hostAiFillMax : 2),
+    p2pFailoverSec: clampInt(src.p2pFailoverSec != null ? src.p2pFailoverSec : b.p2pFailoverSec, 4, 60, b.p2pFailoverSec != null ? b.p2pFailoverSec : 9),
+    p2pMaxHostTries: clampInt(src.p2pMaxHostTries != null ? src.p2pMaxHostTries : b.p2pMaxHostTries, 1, 5, b.p2pMaxHostTries != null ? b.p2pMaxHostTries : 3),
+
+    metricsEnabled: toBool(src.metricsEnabled != null ? src.metricsEnabled : b.metricsEnabled, b.metricsEnabled !== false),
+    alertEnabled: toBool(src.alertEnabled != null ? src.alertEnabled : b.alertEnabled, false),
+    alertWebhook: cleanText(src.alertWebhook != null ? src.alertWebhook : b.alertWebhook, 300, false),
+    alertCooldownSec: clampInt(src.alertCooldownSec != null ? src.alertCooldownSec : b.alertCooldownSec, 10, 86400, b.alertCooldownSec != null ? b.alertCooldownSec : 300),
+    alertCpuPct: clampInt(src.alertCpuPct != null ? src.alertCpuPct : b.alertCpuPct, 1, 100, b.alertCpuPct != null ? b.alertCpuPct : 90),
+    alertMemPct: clampInt(src.alertMemPct != null ? src.alertMemPct : b.alertMemPct, 1, 100, b.alertMemPct != null ? b.alertMemPct : 90),
+    alertQueueLen: clampInt(src.alertQueueLen != null ? src.alertQueueLen : b.alertQueueLen, 1, 100000, b.alertQueueLen != null ? b.alertQueueLen : 30),
+    alertLoadPct: clampInt(src.alertLoadPct != null ? src.alertLoadPct : b.alertLoadPct, 1, 100, b.alertLoadPct != null ? b.alertLoadPct : 95),
   };
+  return resolveClusterRole(src, b, out);
+}
+
+function normalizeWsText(v) {
+  let s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  s = s.replace(/[\u0000-\u001f]/g, '').replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+  if (!/^wss?:\/\//i.test(s)) s = 'ws://' + s;
+  s = s.replace(/\/+$/, '').replace(/\/cluster$/i, '');
+  return s.slice(0, 200);
+}
+
+// 集群角色与兼容开关整理（raw 里显式指定优先；旧版仅有 clusterEnabled/clusterSeedsText 时自动迁移）
+function resolveClusterRole(src, b, out) {
+  const hasRole = src.clusterRole != null && src.clusterRole !== '';
+  const hasEn = src.clusterEnabled !== undefined;
+  const hasMaster = src.masterUrl != null && String(src.masterUrl).trim() !== '';
+  const hasSeeds = src.clusterSeedsText != null && String(src.clusterSeedsText).trim() !== '';
+  let role = hasRole ? (['none', 'master', 'child'].includes(String(src.clusterRole).toLowerCase()) ? String(src.clusterRole).toLowerCase() : 'none') : null;
+  if (!role) {
+    if (hasEn) {
+      const en = toBool(src.clusterEnabled, false);
+      if (!en) role = 'none';
+      else if (out.masterUrl || out.clusterSeedsText) role = 'child';
+      else role = 'master';
+    } else if (b.clusterRole && b.clusterRole !== 'none' && !hasMaster && !hasSeeds) {
+      role = b.clusterRole;
+    } else if (b.clusterEnabled || out.clusterSeedsText) {
+      // 旧配置迁移：clusterEnabled=true + 有种子 → 子服，否则主服
+      role = (out.masterUrl || out.clusterSeedsText) ? 'child' : 'master';
+    } else {
+      role = 'none';
+    }
+  }
+  if (role === 'child' && !out.masterUrl && out.clusterSeedsText) {
+    out.masterUrl = normalizeWsText(String(out.clusterSeedsText).split(/[,;\s]+/).filter(Boolean)[0] || '');
+  }
+  out.clusterRole = role;
+  out.clusterEnabled = role !== 'none';
+  return out;
 }
 
 function validDomain(v) {

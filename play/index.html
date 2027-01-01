@@ -505,6 +505,16 @@
   #mpPage #mapLobbyStatus{font-size:14px;margin-top:12px}
   #mpPage.mpInLobby .mpTabs,#mpPage.mpInLobby .mpGmBar{display:none}
   #mpPage .mmLocked{opacity:.45;pointer-events:none;filter:grayscale(.35)}
+  .mmServerList{margin-top:8px;padding:9px 11px;border-radius:12px;background:rgba(37,99,235,.05);border:1px solid rgba(37,99,235,.12);font-size:12px;line-height:1.55}
+  .mmSrvHint{color:#64748b;margin-bottom:5px}
+  .mmSrvRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:4px 6px;border-radius:8px}
+  .mmSrvRow.sel{background:rgba(37,99,235,.12);color:#1d4ed8;font-weight:600}
+  .mmSrvName{min-width:86px;font-weight:600}
+  .mmSrvTag{font-size:11px;color:#64748b;background:rgba(255,255,255,.75);border-radius:999px;padding:1px 7px}
+  .mmSrvStat{color:#0f172a}
+  .mmSrvRow.sel .mmSrvStat{color:#1d4ed8}
+  .mmSrvLoad{color:#64748b;font-size:11px}
+  .mmDiagBox{margin-top:8px;padding:9px 11px;border-radius:10px;background:#0f172a;color:#dbeafe;font-size:11.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word;font-family:Consolas,monospace;max-height:170px;overflow:auto}
   #mpPage #hostPanel:not(:has(#hostSignalRow.hidden)) #hostNeedSizeTip{display:none!important}
   #mpPage #hostPanel:has(#hostSignalRow.hidden) #hostNeedSizeTip{display:block!important}
 
@@ -785,14 +795,22 @@ window.addEventListener('unhandledrejection', function(e) {
         <div class="mpCols cMm">
           <div class="mpCard">
             <div class="mpCardTitle">匹配服务器</div>
-            <div class="mpLabel first">服务器链接</div>
+            <div class="mpLabel first">主服务器链接（只需填主服，自动选最优节点）</div>
             <div class="nameRow" style="margin-top:4px">
-              <input id="mmUrl" type="text" placeholder="域名或链接，如 match.example.com" style="flex:1;min-width:0;font-size:14px;padding:10px 13px;border-radius:12px;border:1.5px solid rgba(37,99,235,.18);background:rgba(248,250,255,.95)">
+              <input id="mmUrl" list="mmUrlList" type="text" placeholder="主服域名或链接，如 match.example.com" autocomplete="off" style="flex:1;min-width:0;font-size:14px;padding:10px 13px;border-radius:12px;border:1.5px solid rgba(37,99,235,.18);background:rgba(248,250,255,.95)">
+              <datalist id="mmUrlList"></datalist>
               <button class="small" id="mmProbeBtn" type="button" style="flex-shrink:0">检测连接</button>
+              <button class="small" id="mmFavBtn" type="button" style="flex-shrink:0">☆ 收藏</button>
             </div>
             <div class="status" id="mmProbeStatus">未检测</div>
+            <div id="mmServerList" class="mmServerList hidden"></div>
             <div class="mpLabel" style="margin-top:20px">你的名字</div>
             <input id="mmName" maxlength="12" placeholder="你的名字" style="width:100%;box-sizing:border-box;font-size:14px;padding:10px 13px;border-radius:12px;border:1.5px solid rgba(37,99,235,.18);background:rgba(248,250,255,.95)">
+            <div class="mpLabel" style="margin-top:16px">约战口令（选填，好友填相同口令优先同批同局）</div>
+            <div class="nameRow" style="margin-top:4px">
+              <input id="mmParty" maxlength="12" type="text" placeholder="2~12 位字母数字，如 abc123" style="flex:1;min-width:0;font-size:14px;padding:10px 13px;border-radius:12px;border:1.5px solid rgba(37,99,235,.18);background:rgba(248,250,255,.95)">
+              <button class="small" id="mmInviteBtn" type="button" style="flex-shrink:0">复制邀请链接</button>
+            </div>
           </div>
 
           <div class="mpCard">
@@ -828,6 +846,8 @@ window.addEventListener('unhandledrejection', function(e) {
             </div>
 
             <div class="status mmStatusBig" id="mmStatus" style="font-size:14px;min-height:24px"></div>
+            <button class="small hidden" id="mmDiagBtn" type="button" style="margin-top:6px">连接诊断</button>
+            <pre id="mmDiagBox" class="mmDiagBox hidden"></pre>
             <div class="mpCtaRow" style="margin-top:10px">
               <button class="small" id="mmStartBtn" type="button">开始匹配</button>
               <button class="small hidden" id="mmCancelBtn" type="button">取消匹配</button>
@@ -909,6 +929,6 @@ window.addEventListener('unhandledrejection', function(e) {
     </div>
   </div>
 </div>
-<script type="module" src="../js/main.js?v=1627"></script>
+<script type="module" src="../js/main.js?v=1628"></script>
 </body>
 </html>

@@ -21,18 +21,18 @@ import {
   mapLobbyTimerId, pickTimer, myTeam,
   setMode, setIAmHost, setMyTeam, setMySlot, setNetSize, setRoster, setMyName, setHostPeerId,
   setMapLobbyTimerId, setPickTimer, setGamemode, setPickPhase, setMyPickSide, setPickDealPending, setLobbyPickedMap,
-} from './state.js?v=1627';
-import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1627';
-import { loadMode, modeField } from './mode.js?v=1627';
-import { $ } from './hud.js?v=1627';
-import { audio } from './core.js?v=1627';
-import { hideAllPanels, showMenuBox, showMpSub } from './lobby.js?v=1627';
-import { resetState } from './match.js?v=1627';
-import { Net, WsNet, cleanName } from './net.js?v=1627';
-import { wireNet, resetNetState } from './netev.js?v=1627';
-import { resetSdpState } from './sdp.js?v=1627';
-import { backToMenu } from './reset.js?v=1627';
-import { onNetTeardown } from './netclose.js?v=1627';
+} from './state.js?v=1628';
+import { GAME_VERSION, DM_KILL_TARGET, DM_KILL_TARGET_MIN, DM_KILL_TARGET_MAX } from './config.js?v=1628';
+import { loadMode, modeField } from './mode.js?v=1628';
+import { $ } from './hud.js?v=1628';
+import { audio } from './core.js?v=1628';
+import { hideAllPanels, showMenuBox, showMpSub } from './lobby.js?v=1628';
+import { resetState } from './match.js?v=1628';
+import { Net, WsNet, cleanName } from './net.js?v=1628';
+import { wireNet, resetNetState } from './netev.js?v=1628';
+import { resetSdpState } from './sdp.js?v=1628';
+import { backToMenu } from './reset.js?v=1628';
+import { onNetTeardown } from './netclose.js?v=1628';
 
 const PROTO = 1;
 const HTTP_PROBE_MS = 4000;
@@ -42,6 +42,12 @@ const PEER_CONNECT_LIMIT_MS = 25000;   // 个体 / 小组连接超时（服务�
 
 const M = {
   urlRaw: '', httpBase: '', wsUrl: '', serverOk: false, serverInfo: null,
+  // 主服务器地址（玩家只填这一个）：httpBase/wsBase 指向主服；最终撮合连接的是测速选出的最优节点
+  masterRaw: '', masterHttpBase: '', masterWsBase: '', srvList: [], selResults: [], candList: [], candIdx: 0, connectingNode: false,
+  selected: { nodeId: '', name: '', role: '', mode: '', base: '', epMode: '' },
+  selSeq: 0, epoch: 0, attempt: 0, maxAttempts: 0, failoverSec: 9, prevHost: '', party: '',
+  hostedActive: false, recoveringHostLoss: false, favs: [],
+  diag: { events: [], failovers: 0, reason: '', show: false },
   ws: null, wsOpen: false, wantQueue: false, manualClose: false,
   phase: 'off',          // off 未参与 | panel 面板空闲 | queue 排队中 | rules 已成组等房主规则 | connecting 建 P2P 中 | reconnect 维护或断线自动重试中
   sel: { gm: 'dogfight', size: 2, mt: 'elim' },
@@ -57,8 +63,26 @@ const M = {
   serverMode: 'match',   // 当前连接的服务器类型：match 纯匹配服 | host 托管一体服
   limitInfo: null,        // 限流排队信息 { pos, total }
   dedicatedNet: null,     // 托管模式到服务器房主的 WsNet
-  timers: { monitor: null, ping: null, retry: null },
+  timers: { monitor: null, ping: null, retry: null, connect: null },
 };
+
+function pushDiag(ev) {
+  const t = Math.floor((performance.now() / 1000) * 10) / 10;
+  M.diag.events.push(t + 's ' + ev);
+  if (M.diag.events.length > 30) M.diag.events.shift();
+  renderDiag();
+}
+function renderDiag(showNow) {
+  const btn = $('mmDiagBtn'), box = $('mmDiagBox');
+  if (!btn || !box) return;
+  if (M.diag.events.length || M.diag.failovers) btn.classList.remove('hidden');
+  if (showNow != null) M.diag.show = !!showNow;
+  if (!M.diag.show) { box.classList.add('hidden'); return; }
+  const failTxt = M.diag.failovers ? ('已自动更换房主 ' + M.diag.failovers + ' 次；') : '';
+  const advice = M.diag.failovers ? '\n建议：若反复连不上房主，说明 P2P 直连受阻，可让服主开启「托管一体模式」由服务器担任房主。' : '';
+  box.textContent = '连接诊断：' + failTxt + (M.diag.reason ? ('最近原因：' + M.diag.reason + '；') : '') + '\n' + M.diag.events.slice(-12).join('\n') + advice;
+  box.classList.remove('hidden');
+}
 
 function activeMatchPhase() {
   return M.phase === 'queue' || M.phase === 'rules' || M.phase === 'connecting' || M.phase === 'reconnect';
@@ -101,12 +125,13 @@ function updateButtons() {
     const box = $(id);
     if (box) box.style.pointerEvents = busy ? 'none' : '';
   }
+  for (const id of ['mmParty', 'mmInviteBtn', 'mmFavBtn']) { const el = $(id); if (el) el.disabled = busy; }
 }
 
 // ---------------- URL 归一化 ----------------
 function normalizeUrl(raw) {
   let s = String(raw || '').trim();
-  if (!s) throw new Error('请填写匹配服务器链接或域名');
+  if (!s) throw new Error('请填写主服务器链接或域名');
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) s = 'https://' + s;
   let u;
   try { u = new URL(s); } catch (e) { throw new Error('链接格式无效，请检查是否多打了字符'); }
@@ -116,7 +141,8 @@ function normalizeUrl(raw) {
   if (location.protocol === 'https:' && !secure && !/^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(u.hostname)) {
     throw new Error('当前是 https 网页，浏览器会拦截 ws/http 明文地址，请使用 https:// 或域名地址');
   }
-  return { httpBase: (secure ? 'https://' : 'http://') + u.host, wsUrl: (secure ? 'wss://' : 'ws://') + u.host + '/match' };
+  const wsBase = (secure ? 'wss://' : 'ws://') + u.host;
+  return { httpBase: (secure ? 'https://' : 'http://') + u.host, wsBase, wsUrl: wsBase + '/match' };
 }
 
 // ---------------- 当前玩法同步（直接取大厅已选玩法，不让玩家重复选）与人数/规则记忆 ----------------
@@ -147,6 +173,263 @@ function bindChoices() {
   }
 }
 
+// ---------------- 集群节点测速与服务器选择（丢包优先、延迟其次） ----------------
+function escHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function pageAllowsWs(base) {
+  try {
+    const u = new URL(base);
+    if (u.protocol !== 'ws:' && u.protocol !== 'wss:') return false;
+    if (location.protocol === 'https:' && u.protocol === 'ws:' && !/^(localhost|127\.|0\.0\.0\.0|\[::1\])$/i.test(u.hostname)) return false;
+    return true;
+  } catch (e) { return false; }
+}
+function buildServerEndpoints(s) {
+  const eps = [];
+  const isMasterEntry = !!(s.self || s.role === 'master' || (M.masterNodeId && s.nodeId === M.masterNodeId));
+  if (isMasterEntry) {
+    if (M.masterWsBase) eps.push({ base: M.masterWsBase, epMode: 'direct' });
+    return eps;
+  }
+  const direct = String(s.url || '').replace(/\/+$/, '');
+  if (direct && pageAllowsWs(direct)) eps.push({ base: direct, epMode: 'direct' });
+  if (s.role === 'child' && s.nodeId && M.masterWsBase) eps.push({ base: M.masterWsBase + '/edge/' + encodeURIComponent(s.nodeId), epMode: 'edge' });
+  return eps;
+}
+// 单个节点 /probe 测速：发出 6 个探测包，短截止 420ms 内未回包记为丢包（浏览器 WS 无法读网卡丢包，用超时/重传丢失率作为口径），中位 RTT
+function probeEndpoint(base) {
+  return new Promise((resolve) => {
+    const N = 6, INTERVAL = 70, DEADLINE = 420;
+    const st = new Array(N).fill('pending'), sentTs = new Array(N).fill(0), rtts = [];
+    let ws = null, sent = 0, done = false;
+    const finish = () => {
+      if (done) return; done = true; clearTimeout(totalTimer);
+      try { if (ws) { ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null; ws.close(); } } catch (e) {}
+      let ok = 0; for (const x of st) if (x === 'ok') ok++;
+      const loss = Math.round(((N - ok) / N) * 1000) / 10;
+      let rtt = 9999;
+      if (rtts.length) { const a = rtts.slice().sort((x, y) => x - y); rtt = Math.round(a[Math.floor((a.length - 1) / 2)] * 10) / 10; }
+      resolve({ loss, rtt, ok: ok > 0 });
+    };
+    const totalTimer = setTimeout(finish, 4000);
+    const maybe = () => { if (done || sent < N) return; for (const x of st) if (x === 'pending') return; finish(); };
+    try { ws = new WebSocket(base + '/probe'); } catch (e) { finish(); return; }
+    ws.onopen = () => {
+      for (let i = 0; i < N; i++) {
+        setTimeout(() => {
+          if (done) return;
+          sentTs[i] = performance.now(); sent++;
+          try { ws.send(JSON.stringify({ t: 'ping', seq: i, ts: Date.now() })); }
+          catch (e) { st[i] = 'lost'; maybe(); return; }
+          setTimeout(() => { if (!done && st[i] === 'pending') { st[i] = 'lost'; maybe(); } }, DEADLINE);
+        }, i * INTERVAL);
+      }
+    };
+    ws.onmessage = (ev) => {
+      if (done) return;
+      let d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (!d || d.t !== 'pong' || typeof d.seq !== 'number') return;
+      const s = d.seq;
+      if (s < 0 || s >= N || st[s] !== 'pending') return;
+      st[s] = 'ok'; rtts.push(Math.max(0, performance.now() - sentTs[s])); maybe();
+    };
+    ws.onerror = () => { if (sent === 0) finish(); };
+    ws.onclose = () => { if (!done) { for (let i = 0; i < N; i++) if (st[i] === 'pending') st[i] = 'lost'; finish(); } };
+  });
+}
+function paintServerList(stage) {
+  const box = $('mmServerList'); if (!box) return;
+  if (!M.srvList || M.srvList.length <= 1) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const res = M.selResults || [];
+  const rows = M.srvList.map((s) => {
+    const r = res.find((x) => x.server === s) || null;
+    const st = s.stats || {};
+    const mode = (st.serverMode === 'host') ? '托管' : '纯匹配';
+    const load = (st.loadNow != null ? st.loadNow : 0) + '/' + (st.maxLoad != null ? st.maxLoad : '-');
+    const isSel = !!(M.selected && s.nodeId && s.nodeId === M.selected.nodeId);
+    let metric = '等待测速';
+    if (r) {
+      if (r.loss >= 100) metric = '不可达';
+      else metric = '丢包 ' + (r.loss || 0) + '% · 延迟 ' + (r.rtt >= 9999 ? '-' : r.rtt + 'ms') + (r.epMode === 'edge' ? ' · 主服转发' : ' · 直连');
+    }
+    return '<div class="mmSrvRow' + (isSel ? ' sel' : '') + '"><span class="mmSrvName">' + (isSel ? '★ ' : '') + escHtml(s.name || s.nodeId) + '</span>'
+      + '<span class="mmSrvTag">' + (s.role === 'master' ? '主服' : (s.role === 'child' ? '子服' : '节点')) + ' · ' + mode + '</span>'
+      + '<span class="mmSrvStat">' + escHtml(metric) + '</span><span class="mmSrvLoad">载荷 ' + escHtml(load) + '</span></div>';
+  }).join('');
+  const hint = stage === 'probing' ? '正在测速：优先选择丢包最低的服务器，丢包相同再比延迟…'
+    : (stage === 'done' ? '已按「丢包优先、延迟其次」自动选择最优节点（★ 为当前选用）' : '集群节点名单（开始匹配时自动测速择优）');
+  box.innerHTML = '<div class="mmSrvHint">' + hint + '</div>' + rows;
+  box.classList.remove('hidden');
+}
+async function fetchServerList() {
+  let srv = [], masterId = '';
+  try {
+    const r = await fetch(M.masterHttpBase + '/servers', { cache: 'no-store' });
+    if (r.ok) {
+      const d = await r.json();
+      if (d && d.ok && Array.isArray(d.servers) && d.servers.length) { srv = d.servers; masterId = (d.master && d.master.nodeId) || ''; }
+    }
+  } catch (e) {}
+  if (!srv.length) srv = [{ nodeId: M.masterNodeId || 'master', name: '主服务器', role: 'standalone', url: M.masterWsBase, stats: { serverMode: M.serverMode }, self: true, online: true }];
+  srv.forEach((s, i) => { s._idx = i; if (!s.nodeId) s.nodeId = 'node' + i; });
+  M.srvList = srv;
+  if (masterId) M.masterNodeId = masterId;
+  return srv;
+}
+async function measureAndRankServers() {
+  const srv = M.srvList && M.srvList.length ? M.srvList : await fetchServerList();
+  if (srv.length <= 1) {
+    const s = srv[0];
+    M.selResults = [{ server: s, base: M.masterWsBase, epMode: 'direct', loss: 0, rtt: 0, order: 0 }];
+    paintServerList('idle');
+    return [{ server: s, base: M.masterWsBase, epMode: 'direct', loss: 0, rtt: 0, order: 0 }];
+  }
+  M.selResults = []; paintServerList('probing');
+  const jobs = [];
+  srv.forEach((s, si) => {
+    const eps = buildServerEndpoints(s);
+    eps.forEach((ep, ei) => { jobs.push({ s, ep, order: si * 10 + ei }); });
+  });
+  await Promise.all(jobs.map(async (j) => { const r = await probeEndpoint(j.ep.base); j.loss = r.loss; j.rtt = r.rtt; }));
+  const bestBySrv = new Map();
+  for (const j of jobs) {
+    const cur = bestBySrv.get(j.s);
+    if (!cur || j.loss < cur.loss || (j.loss === cur.loss && j.rtt < cur.rtt) || (j.loss === cur.loss && j.rtt === cur.rtt && j.order < cur.order)) {
+      bestBySrv.set(j.s, { server: j.s, base: j.ep.base, epMode: j.ep.epMode, loss: j.loss, rtt: j.rtt, order: j.order });
+    }
+  }
+  const all = [...bestBySrv.values()];
+  M.selResults = all.map((x) => Object.assign({}, x));
+  all.sort((a, b) => (a.loss - b.loss) || (a.rtt - b.rtt) || (a.order - b.order));   // 丢包低者优先；丢包相同比延迟；再相同按名单/直连优先
+  return all;
+}
+function closeMatchSocketOnly() {
+  clearTimer('retry'); clearTimer('ping');
+  const ws = M.ws; M.ws = null; M.wsOpen = false;
+  if (ws) { try { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; } catch (e) {} try { ws.close(1000, 'switch-node'); } catch (e) {} }
+}
+function onSelectExhausted() {
+  M.connectingNode = false; clearTimer('connect');
+  if (M.phase === 'reconnect') { scheduleReconnect('所有集群节点暂时无法连接，5 秒后自动重试…'); return; }
+  M.wantQueue = false; M.phase = 'panel';
+  clearTimer('monitor');
+  setStatus('无法连接任何匹配服务器：请检查主服务器是否在线，或稍后重试');
+  renderDiag(true);
+  updateButtons();
+}
+function onCandidateConnectFail(reason) {
+  if (!M.connectingNode) return;
+  M.connectingNode = false; clearTimer('connect');
+  pushDiag('节点 ' + (M.selected.name || '') + ' 连接失败：' + reason);
+  const ws = M.ws; M.ws = null; M.wsOpen = false;
+  if (ws) { try { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; } catch (e) {} try { ws.close(); } catch (e) {} }
+  const mySel = M.selSeq;
+  if (M.candIdx + 1 < M.candList.length) {
+    setStatus((M.selected.name || '节点') + ' 暂时不可用，正在切换下一个节点…');
+    connectCandidate(M.candIdx + 1, mySel);
+  } else onSelectExhausted();
+}
+function connectCandidate(i, mySel) {
+  if (mySel != null && mySel !== M.selSeq) return;
+  if (!M.wantQueue || M.phase === 'off' || M.phase === 'panel') return;
+  if (i >= M.candList.length) { onSelectExhausted(); return; }
+  const c = M.candList[i]; M.candIdx = i;
+  M.selected = {
+    nodeId: (c.server && c.server.nodeId) || '', name: (c.server && c.server.name) || '匹配服务器',
+    role: (c.server && c.server.role) || '', mode: c.serverMode, base: c.base, epMode: c.epMode,
+  };
+  M.matchBase = c.base; M.wsUrl = c.base + '/match';
+  M.serverMode = c.serverMode === 'host' ? 'host' : 'match';
+  updateModeUi();
+  M.selResults = (M.selResults || []).map((x) => Object.assign({}, x, { chosen: !!(x.server && c.server && x.server.nodeId === c.server.nodeId) }));
+  paintServerList('done');
+  M.connectingNode = true;
+  clearTimer('connect'); clearTimer('retry');
+  closeMatchSocketOnly();
+  pushDiag('选择节点「' + M.selected.name + '」（' + (c.epMode === 'edge' ? '主服转发' : '直连') + '，丢包 ' + (c.loss | 0) + '%，延迟 ' + (c.rtt >= 9999 ? '-' : c.rtt + 'ms') + '）');
+  M.timers.connect = setTimeout(() => { if (M.connectingNode && !M.wsOpen && M.wantQueue) onCandidateConnectFail('连接超时'); }, 4500);
+  openMatchSocket();
+  setStatus('已选「' + M.selected.name + '」（丢包 ' + (c.loss | 0) + '% · 延迟 ' + (c.rtt >= 9999 ? '-' : c.rtt + 'ms') + '）· 正在连接…');
+  updateButtons();
+}
+async function beginServerSelection() {
+  const mySel = ++M.selSeq;
+  if (!M.masterWsBase) { M.phase = 'panel'; M.wantQueue = false; setStatus('未配置主服务器地址'); updateButtons(); return; }
+  M.connectingNode = false; closeMatchSocketOnly();
+  if (M.srvList && M.srvList.length > 1) { setStatus('正在测速选择丢包/延迟最低的服务器…'); paintServerList('probing'); }
+  else setStatus('正在连接主服务器…');
+  updateButtons();
+  let ranked = [];
+  try {
+    await fetchServerList();
+    if (mySel !== M.selSeq || !M.wantQueue || M.phase === 'off' || M.phase === 'panel') return;
+    ranked = await measureAndRankServers();
+  } catch (e) {
+    ranked = [{ server: { nodeId: M.masterNodeId || 'master', name: '主服务器', role: 'standalone' }, base: M.masterWsBase, epMode: 'direct', loss: 0, rtt: 0, order: 0 }];
+  }
+  if (mySel !== M.selSeq || !M.wantQueue || M.phase === 'off' || M.phase === 'panel') return;
+  if (!ranked || !ranked.length) { onSelectExhausted(); return; }
+  M.candList = ranked.map((r) => Object.assign({}, r, { serverMode: ((r.server && r.server.stats && r.server.stats.serverMode) || M.serverMode || 'match') }));
+  M.candList.sort((a, b) => ((a.loss >= 100 ? 1 : 0) - (b.loss >= 100 ? 1 : 0)) || (a.loss - b.loss) || (a.rtt - b.rtt) || (a.order - b.order));
+  if (M.srvList && M.srvList.length > 1) {
+    const best = M.candList[0];
+    setStatus('测速完成：将连接「' + ((best.server && best.server.name) || '节点') + '」（丢包 ' + (best.loss | 0) + '% · 延迟 ' + (best.rtt >= 9999 ? '-' : best.rtt + 'ms') + '）');
+  }
+  connectCandidate(0, mySel);
+}
+
+// ---------------- 收藏与约战口令 ----------------
+function favKey(u) { return String(u || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^wss?:\/\//, '').replace(/\/+$/, ''); }
+function paintFavDatalist() {
+  const dl = $('mmUrlList');
+  if (dl) dl.innerHTML = (M.favs || []).map((u) => '<option value="' + escHtml(u) + '"></option>').join('');
+  const b = $('mmFavBtn');
+  if (b) { const cur = (($('mmUrl') && $('mmUrl').value) || '').trim(); const has = !!cur && (M.favs || []).some((u) => favKey(u) === favKey(cur)); b.textContent = has ? '★ 已收藏' : '☆ 收藏'; }
+}
+function loadFavs() {
+  try { const a = JSON.parse(localStorage.getItem('sd_mm_favs') || '[]'); M.favs = Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 12) : []; } catch (e) { M.favs = []; }
+  paintFavDatalist();
+}
+function toggleFav() {
+  const el = $('mmUrl'); const cur = el ? el.value.trim() : '';
+  if (!cur) { setStatus('请先填写主服务器地址再收藏'); return; }
+  const k = favKey(cur); const i = M.favs.findIndex((u) => favKey(u) === k);
+  if (i >= 0) { M.favs.splice(i, 1); setStatus('已取消收藏该服务器入口'); }
+  else { M.favs.unshift(cur); if (M.favs.length > 12) M.favs.length = 12; setStatus('已收藏该主服务器入口（下次可在输入框下拉选择）'); }
+  try { localStorage.setItem('sd_mm_favs', JSON.stringify(M.favs)); } catch (e) {}
+  paintFavDatalist();
+}
+function readPartyInput() {
+  const el = $('mmParty');
+  let v = String(el ? el.value : (M.party || '')).trim().replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+  if (el && el.value !== v) el.value = v;
+  return v.length >= 2 ? v : '';
+}
+function buildInviteLink() {
+  if (!M.serverOk || !M.urlRaw) return '';
+  const gm = gamemode || M.sel.gm || 'dogfight';
+  const u = new URL(location.href);
+  u.search = ''; u.hash = '';
+  u.searchParams.set('mm', '1');
+  u.searchParams.set('srv', M.urlRaw);
+  u.searchParams.set('gm', gm);
+  u.searchParams.set('size', String(M.sel.size));
+  u.searchParams.set('mt', M.sel.mt);
+  u.searchParams.set('kt', String(M.lastKt || DM_KILL_TARGET));
+  const party = readPartyInput();
+  if (party) u.searchParams.set('party', party);
+  u.searchParams.set('auto', '1');
+  return u.href;
+}
+async function copyToClipboard(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) {
+    try {
+      const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+    } catch (e2) { return false; }
+  }
+}
+
 // ---------------- 探测 ----------------
 async function probeServer(silent) {
   if (activeMatchPhase()) return false;
@@ -157,25 +440,33 @@ async function probeServer(silent) {
     renderProbeStatus('✕ ' + e.message, false);
     return false;
   }
-  M.urlRaw = raw.trim(); M.httpBase = norm.httpBase; M.wsUrl = norm.wsUrl;
+  M.urlRaw = raw.trim(); M.masterRaw = M.urlRaw;
+  M.httpBase = norm.httpBase; M.masterHttpBase = norm.httpBase; M.masterWsBase = norm.wsBase; M.wsUrl = norm.wsUrl;
   M.serverOk = false; updateConfigLock();
-  renderProbeStatus('正在检测服务器…', null);
+  renderProbeStatus('正在检测主服务器…', null);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), HTTP_PROBE_MS);
   try {
-    const r = await fetch(M.httpBase + '/healthz', { signal: ctl.signal, cache: 'no-store' });
+    const r = await fetch(M.masterHttpBase + '/healthz', { signal: ctl.signal, cache: 'no-store' });
     if (!r.ok) throw new Error('服务器返回 HTTP ' + r.status);
     const d = await r.json();
     if (!d || d.ok !== true || d.app !== 'skyduel-match') throw new Error('该地址不是苍穹对决匹配服务器');
     if ((d.proto | 0) !== PROTO) throw new Error('协议版本不一致（服务器 proto=' + d.proto + '），请确认双方游戏版本一致');
     M.serverOk = true; M.serverInfo = d;
     M.serverMode = d.serverMode === 'host' ? 'host' : 'match';
+    M.selected = { nodeId: '', name: '', role: '', mode: '', base: '', epMode: '' };
+    M.selResults = [];
+    await fetchServerList();
     updateConfigLock();
     updateModeUi();
+    paintServerList('idle');
+    paintFavDatalist();
     const qCount = d.queued != null ? d.queued : 0;
+    const n = M.srvList.length;
     const modeTag = M.serverMode === 'host' ? '托管一体服（服务器当房主）' : '纯匹配服（玩家直连）';
-    renderProbeStatus('✓ ' + modeTag + ' · 在线 ' + (d.online | 0) + ' 人 · 排队 ' + qCount + ' 人' +
-      (M.serverMode === 'match' ? ' · 上限载荷 ' + (d.maxLoad || '') : '') +
+    const head = n > 1 ? ('主服务器（集群 ' + n + ' 台 · 自动选择丢包/延迟最低节点）') : (d.clusterRole === 'master' ? '主服务器 · 子服务器均离线' : modeTag);
+    renderProbeStatus('✓ ' + head + ' · 在线 ' + (d.online | 0) + ' 人 · 排队 ' + qCount + ' 人' +
+      (n <= 1 && M.serverMode === 'match' ? ' · 上限载荷 ' + (d.maxLoad || '') : '') +
       (d.note ? ' · ' + d.note : '') + (d.draining ? ' · 维护中' : ''), true);
     try { localStorage.setItem('sd_mm_url', M.urlRaw); } catch (e) {}
     return true;
@@ -201,7 +492,8 @@ function wsSend(obj) {
 function clearTimer(k) { if (M.timers[k]) { clearInterval(M.timers[k]); clearTimeout(M.timers[k]); M.timers[k] = null; } }
 
 function closeMatchSocket() {
-  clearTimer('retry'); clearTimer('ping');
+  clearTimer('retry'); clearTimer('ping'); clearTimer('connect');
+  M.connectingNode = false;
   const ws = M.ws;
   M.ws = null; M.wsOpen = false;
   if (ws) {
@@ -215,6 +507,7 @@ function openMatchSocket() {
   if (M.ws && (M.ws.readyState === 0 || M.ws.readyState === 1)) return;
   let ws;
   try { ws = new WebSocket(M.wsUrl); } catch (e) {
+    if (M.connectingNode) { onCandidateConnectFail('地址无效'); return; }
     scheduleReconnect();
     return;
   }
@@ -230,8 +523,10 @@ function openMatchSocket() {
     if (!d || typeof d !== 'object') return;
     if (d.t === 'welcome') {
       M.wsOpen = true;
+      M.connectingNode = false; clearTimer('connect');
       if (d.serverMode) { M.serverMode = d.serverMode === 'host' ? 'host' : 'match'; updateModeUi(); }
       clearTimer('retry');
+      pushDiag('已连接「' + (M.selected.name || d.note || '匹配服务器') + '」· 服务端 v' + (d.ver || '?') + ' · ' + (M.serverMode === 'host' ? '托管一体' : '纯匹配'));
       if (!M.timers.ping) {
         M.timers.ping = setInterval(() => wsSend({ t: 'ping', ts: Date.now() }), PING_INTERVAL_MS);
       }
@@ -245,15 +540,24 @@ function openMatchSocket() {
     M.ws = null; M.wsOpen = false;
     // 黑白名单拒绝（服务端 close code 4003）：不自动重连，直接展示拒绝原因
     if (ev && (ev.code === 4003 || ev.code === 4001)) {
-      M.wantQueue = false; M.phase = 'off';
+      M.wantQueue = false; M.phase = 'off'; M.connectingNode = false; clearTimer('connect');
       clearTimer('monitor'); clearTimer('retry');
-      setStatus('服务器拒绝接入：' + ((ev.reason && ev.reason !== 'close') ? ev.reason : '不在白名单或已被列入黑名单'));
+      const why = (ev.reason && ev.reason !== 'close') ? ev.reason : '不在白名单或已被列入黑名单';
+      M.diag.reason = why; pushDiag('服务器拒绝接入：' + why); renderDiag(true);
+      setStatus('服务器拒绝接入：' + why);
       updateButtons();
       return;
     }
+    if (M.connectingNode) { onCandidateConnectFail('连接失败（code ' + ((ev && ev.code) || 1006) + '）'); return; }
     onSocketUnexpectedClose();
   };
   ws.onerror = () => { /* 浏览器随后会触发 onclose，统一在 onclose 处理 */ };
+}
+
+function reconnectMatchSocket() {
+  if (!activeMatchPhase()) return;
+  if (M.srvList && M.srvList.length > 1) { beginServerSelection(); return; }
+  openMatchSocket(null);
 }
 
 function scheduleReconnect(reasonText) {
@@ -264,7 +568,7 @@ function scheduleReconnect(reasonText) {
   updateButtons();
   M.timers.retry = setTimeout(() => {
     if (!activeMatchPhase()) return;
-    openMatchSocket(null);
+    reconnectMatchSocket();
   }, RECONNECT_MS);
 }
 
@@ -289,7 +593,8 @@ function onServerMessage(d) {
     case 'denied':
       M.wantQueue = false; M.phase = 'off';
       clearTimer('monitor');
-      setStatus('服务器拒绝接入：' + (d.reason || d.msg || '黑白名单限制'));
+      M.diag.reason = d.reason || d.msg || '黑白名单限制'; pushDiag('拒绝接入：' + M.diag.reason); renderDiag(true);
+      setStatus('服务器拒绝接入：' + M.diag.reason);
       updateButtons();
       break;
     case 'limitQueued': {
@@ -346,10 +651,14 @@ function onServerMessage(d) {
       }
       break;
     case 'matched':
+      M.diag.reason = ''; pushDiag('已凑齐 ' + (Array.isArray(d.members) ? d.members.length : M.sel.size) + ' 人 · 房主 ' + (d.hostId || '?')); 
       handleMatched(d);
       break;
     case 'start':
       handleStart(d);
+      break;
+    case 'hostSwitch':
+      handleHostSwitch(d);
       break;
     case 'sdp':
       handleSdp(d);
@@ -376,7 +685,7 @@ function sendQueueNow() {
   }
   const ok = wsSend({
     t: 'queue', gm: M.sel.gm, size: M.sel.size, mt: M.sel.mt, name: M.name, kt: ktVal,
-    prefer: M.prefer || undefined,
+    prefer: M.prefer || undefined, party: M.party || undefined,
   });
   if (ok) {
     // 若服务器处于维护中，它会紧接着回 maintenance 覆盖为维护重试状态；这里先乐观置 queue
@@ -446,16 +755,11 @@ async function handleHostStart(d) {
   roster.length = 0;
 
   let playUrl = '';
-  try {
-    const u = new URL(M.wsUrl);
-    u.pathname = '/play';
-    u.search = '?room=' + encodeURIComponent(d.roomId || '') + '&key=' + encodeURIComponent(d.key || '');
-    playUrl = u.href;
-  } catch (e) {
-    handleRequeue('服务器地址无效', '');
-    return;
-  }
+  const base = String(M.matchBase || M.wsUrl || '').replace(/\/match\/?$/, '');
+  if (!base) { handleRequeue('服务器地址无效', ''); return; }
+  playUrl = base + '/play?room=' + encodeURIComponent(d.roomId || '') + '&key=' + encodeURIComponent(d.key || '');
 
+  M.hostedActive = false;
   const n = new WsNet(playUrl);
   M.dedicatedNet = n;
   wireNet(n, myPeerId);
@@ -463,7 +767,8 @@ async function handleHostStart(d) {
   n.onOpen = () => {
     try { if (baseOpen) baseOpen(); } catch (e) {}
     if (mySeq !== M.startSeq || M.dedicatedNet !== n) return;
-    // 通道已建立且 hello 已发出：匹配阶段结束，断开匹配服 WS
+    // 通道已建立且 hello 已发出：匹配阶段结束，断开匹配服 WS；进入托管对局（若房主服失联则自动重排）
+    M.hostedActive = true;
     closeMatchSocket();
     clearTimer('ping');
     M.wsOpen = false; M.wantQueue = false;
@@ -472,9 +777,36 @@ async function handleHostStart(d) {
   n.onClose = () => {
     try { if (baseClose) baseClose(); } catch (e) {}
     if (M.dedicatedNet === n) M.dedicatedNet = null;
+    maybeAutoRequeueAfterHostLoss(n);
   };
   n.connect();
   startMonitor();
+}
+
+// 托管模式下房主服务器失联（跨服/边缘 4100，或直连 1006 异常断开）：自动清理对局并回到匹配页重新选服排队
+function maybeAutoRequeueAfterHostLoss(n) {
+  if (!M.hostedActive || M.recoveringHostLoss) return;
+  const code = (n && n.closeCode) || 0;
+  const why = (n && n.closeReason) || '';
+  const lost = code === 4100 || code === 1006;
+  if (!lost) return;
+  M.hostedActive = false; M.recoveringHostLoss = true;
+  const sel = { gm: M.sel.gm, size: M.sel.size, mt: M.sel.mt };
+  const party = M.party || '';
+  const lastKt = M.lastKt;
+  pushDiag('房主服务器失联（' + (code === 4100 ? (why || 'hostLost') : '连接异常断开 1006') + '），自动重新匹配');
+  try { resetMatchSessionOnly(); } catch (e) {}
+  M.sel = sel; M.party = party; M.lastKt = lastKt;
+  M.startSeq++; M.selSeq++;
+  M.wantQueue = true; M.phase = 'queue'; M.queuedAt = Date.now(); M.prefer = '';
+  M.startGm = sel.gm;
+  reopenMatchPanel();
+  if (M.name) setMyName(M.name);
+  paintSizeAndMt(); updateModeUi(); updateButtons();
+  setStatus('房主服务器异常，已自动为您重新匹配（沿用原玩法与条件）…');
+  startMonitor();
+  M.recoveringHostLoss = false;
+  beginServerSelection().catch(() => {});
 }
 
 function sizeLabel(n) { return n >= 10 ? '5v5' : (n >= 6 ? '3v3' : '1v1'); }
@@ -489,16 +821,19 @@ function startMatchFlow() {
   if (!M.serverOk) { setStatus('请先点击「检测连接」'); return; }
 
   M.sel.gm = gamemode || M.sel.gm; M.startGm = M.sel.gm; syncCurGmUI();
-  M.wantQueue = true; M.queuedAt = 0; M.prefer = '';
+  M.party = readPartyInput();
+  if (M.party) { try { localStorage.setItem('sd_mm_party', M.party); } catch (e) {} }
+  M.wantQueue = true; M.queuedAt = Date.now(); M.prefer = '';
   M.queueNeed = M.sel.size; M.queueCount = 1;
   M.phase = 'queue';
+  M.rulesSubmitted = false;
   $('mmRulesBox') && $('mmRulesBox').classList.add('hidden');
-  setStatus('正在连接匹配服务器…');
+  setStatus('正在测速选择最优服务器…');
   updateButtons();
   startMonitor();
-
-  openMatchSocket(null);   // 连上并在 welcome 后由 onSocketResumed 统一发一次 queue，绝不重复发送
-  if (M.wsOpen) sendQueueNow();
+  M.diag.failovers = 0; M.diag.reason = ''; M.diag.show = false; renderDiag(false);
+  pushDiag('开始匹配：' + M.sel.gm + ' · ' + sizeLabel(M.sel.size) + ' · ' + (M.sel.mt === 'dm' ? '死斗' : '歼灭') + (M.party ? (' · 约战口令 ' + M.party) : ''));
+  beginServerSelection().catch(() => {});
 }
 
 // ---------------- 撮合完成 / 规则确认 ----------------
@@ -581,16 +916,71 @@ onNetTeardown(() => {
   M.wantQueue = false;
   M.phase = 'off';
   M.startSeq++;
+  M.selSeq++;
+  M.connectingNode = false; clearTimer('connect');
+  M.hostedActive = false; M.recoveringHostLoss = false;
   for (const k in M.pendingHostConns) { try { M.pendingHostConns[k].close(); } catch (e) {} delete M.pendingHostConns[k]; }
   if (M.joinerNet) { try { M.joinerNet.close(); } catch (e) {} M.joinerNet = null; }
   if (M.dedicatedNet) { try { M.dedicatedNet.close(); } catch (e) {} M.dedicatedNet = null; }
-  clearTimer('monitor'); clearTimer('retry');
+  clearTimer('monitor'); clearTimer('retry'); clearTimer('connect');
   if (!keepWsOnReset) {
     M.manualClose = true;
     clearTimer('ping');
     closeMatchSocket();
   }
 });
+
+function armP2PFailureWatch(net, mySeq) {
+  const pc = net && net.pc; if (!pc) return;
+  let fired = false;
+  const bad = (why) => {
+    if (fired || mySeq !== M.startSeq || M.phase !== 'connecting' || !M.wantQueue || net.connected) return;
+    fired = true;
+    pushDiag('P2P 连接异常（' + why + '），上报服务器请求更换房主');
+    wsSend({ t: 'p2pFail', epoch: M.epoch, reason: why });
+  };
+  try {
+    pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed') bad('ICE failed'); });
+    pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'failed') bad('connection failed'); });
+  } catch (e) {}
+  const waitMs = Math.max(3500, (M.failoverSec || 9) * 1000 - 1800);
+  setTimeout(() => { if (!net.connected && !net.closed && mySeq === M.startSeq && M.phase === 'connecting') bad('P2P 连接超时'); }, waitMs);
+}
+
+function setupP2PAttempt(d, mySeq) {
+  resetState();
+  setMyName(M.name);
+  setMode('net');
+  const isHost = (M.you === M.hostId);
+  setIAmHost(isHost);
+  setNetSize(d.size | 0 || M.sel.size);
+  STATE.matchType = M.startMt;
+  STATE.killTarget = M.startKt;
+  setPickPhase(false); setMyPickSide(-1); setPickDealPending(false);
+  let myT = -1;
+  if (modeField('hostPrePick', 'random') === 'none') { setMyTeam(-1); setMySlot(0); myT = -1; }
+  else { myT = Math.random() < 0.5 ? 0 : 1; setMyTeam(myT); setMySlot(0); }
+  setRoster([{ peerId: myPeerId, team: myT, slot: 0, name: myName }]);
+  setHostPeerId(isHost ? myPeerId : null);
+  if (isHost) {
+    setStatus('你是本局房主，正在为其他 ' + (M.members.length - 1) + ' 名玩家建立连接…' + (M.attempt > 1 ? ('（第 ' + M.attempt + ' 位房主）') : ''));
+    const others = M.members.filter((m) => m.id !== M.you);
+    for (const m of others) {
+      const net = new Net();
+      const peerKey = 'foe_' + (M.foeSeq++);
+      wireNet(net, peerKey);
+      M.pendingHostConns[m.id] = net;
+      net.createOffer(M.name, M.startGm).then((offer) => {
+        if (mySeq !== M.startSeq || M.phase !== 'connecting') { try { net.close(); } catch (e) {} return; }
+        armP2PFailureWatch(net, mySeq);
+        wsSend({ t: 'sdp', to: m.id, data: offer, epoch: M.epoch });
+      }).catch(() => { /* 由服务端换房主/超时重排兜底 */ });
+    }
+  } else {
+    setStatus('正在与房主建立 P2P 连接…' + (M.attempt > 1 ? ('（第 ' + M.attempt + ' 位房主）') : ''));
+  }
+  updateButtons();
+}
 
 async function handleStart(d) {
   if (!M.wantQueue) return;
@@ -603,8 +993,9 @@ async function handleStart(d) {
   M.startMt = d.mt === 'dm' ? 'dm' : 'elim';
   M.startKt = clampKt(d.kt);
   M.sel.gm = M.startGm; M.sel.size = d.size | 0 || M.sel.size; M.sel.mt = M.startMt;
+  M.epoch = d.epoch | 0 || 1; M.attempt = d.attempt | 0 || 1; M.maxAttempts = d.maxAttempts | 0 || 1;
+  M.failoverSec = d.failoverSec ? (d.failoverSec | 0) : 9; M.prevHost = '';
 
-  // 清理上一轮可能残留的连接/定时器（cleanupPeerConnectionsSoft 内部会递增 startSeq，故必须在它之后再取序号！）
   cleanupPeerConnectionsSoft();
   const mySeq = ++M.startSeq;
   for (const k in M.pendingHostConns) delete M.pendingHostConns[k];
@@ -616,10 +1007,10 @@ async function handleStart(d) {
 
   M.phase = 'connecting';
   M.startAt = Date.now();
-  // 客户端主动超时比服务端整体超时早 5 秒触发，且随服务端配置联动
-  M.peerLimitMs = Math.max(10, (d.ctSec ? (d.ctSec | 0) : 35) - 5) * 1000;
+  M.peerLimitMs = Math.max(30000, ((M.failoverSec || 9) * (M.maxAttempts || 1) + 6) * 1000);
   $('mmRulesBox') && $('mmRulesBox').classList.add('hidden');
-  setStatus('正在建立 P2P 连接…');
+  setStatus('正在建立 P2P 连接…' + (M.attempt > 1 ? ('（第 ' + M.attempt + ' 位房主）') : ''));
+  pushDiag('开始建立 P2P 连接：共 ' + (M.members.length || M.sel.size) + ' 人，房主 ' + M.hostId + '（第 ' + M.attempt + '/' + M.maxAttempts + ' 位）');
   updateButtons();
 
   try {
@@ -630,41 +1021,40 @@ async function handleStart(d) {
     return;
   }
   if (mySeq !== M.startSeq || M.phase !== 'connecting') return;   // 加载期间被取消 / requeue
+  setupP2PAttempt(d, mySeq);
+}
 
-  resetState();                         // mapFinalized=false、默认地图=当前玩法默认图
-  setMyName(M.name);
-  setMode('net');
+// 纯匹配兜底：服务器判定当前房主连接超时 / 被玩家上报失败 → 自动换下一位房主，全员无感重新建连
+function handleHostSwitch(d) {
+  if (!M.wantQueue) return;
+  if (d.groupId && M.groupId && String(d.groupId) !== M.groupId) return;
+  M.epoch = d.epoch | 0 || (M.epoch + 1);
+  M.attempt = d.attempt | 0 || (M.attempt + 1);
+  M.maxAttempts = d.maxAttempts | 0 || M.maxAttempts;
+  M.failoverSec = d.failoverSec ? (d.failoverSec | 0) : M.failoverSec;
+  M.prevHost = String(d.prevHost || M.hostId || '');
+  M.hostId = String(d.hostId || M.hostId);
+  if (Array.isArray(d.members) && d.members.length) M.members = d.members;
+  if (d.gm) { M.startGm = String(d.gm); M.sel.gm = M.startGm; }
+  if (d.mt) M.startMt = d.mt === 'dm' ? 'dm' : 'elim';
+  if (d.kt != null) M.startKt = clampKt(d.kt);
+  M.diag.failovers++; M.diag.reason = d.reason || '房主连接失败';
+  pushDiag('服务器自动更换房主：' + (M.prevHost || '?') + ' → ' + M.hostId + '（第 ' + M.attempt + '/' + M.maxAttempts + ' 次尝试，原因：' + M.diag.reason + '）');
+  cleanupPeerConnectionsSoft();
+  const mySeq = ++M.startSeq;
+  for (const k in M.pendingHostConns) delete M.pendingHostConns[k];
+  M.joinerNet = null; M.joinerAnswered = false;
+  if (mapLobbyTimerId) { clearTimeout(mapLobbyTimerId); setMapLobbyTimerId(null); }
+  if (pickTimer) { clearTimeout(pickTimer); setPickTimer(null); }
+  resetSdpState(); resetNetState();
+  roster.length = 0;
+  M.phase = 'connecting';
+  M.startAt = Date.now();
+  $('mmRulesBox') && $('mmRulesBox').classList.add('hidden');
   const isHost = (M.you === M.hostId);
-  setIAmHost(isHost);
-  setNetSize(d.size | 0 || M.sel.size);
-  STATE.matchType = M.startMt;
-  STATE.killTarget = M.startKt;
-  setPickPhase(false); setMyPickSide(-1); setPickDealPending(false);
-
-  // 与 sdp.js 创建房间时完全一致的房主预分阵营逻辑
-  let myT = -1;
-  if (modeField('hostPrePick', 'random') === 'none') { setMyTeam(-1); setMySlot(0); myT = -1; }
-  else { myT = Math.random() < 0.5 ? 0 : 1; setMyTeam(myT); setMySlot(0); }
-  setRoster([{ peerId: myPeerId, team: myT, slot: 0, name: myName }]);
-  setHostPeerId(isHost ? myPeerId : null);
-
-  if (isHost) {
-    setStatus('你是本局房主，正在为其他 ' + (M.members.length - 1) + ' 名玩家建立连接…');
-    const others = M.members.filter((m) => m.id !== M.you);
-    for (const m of others) {
-      const net = new Net();
-      const peerKey = 'foe_' + (M.foeSeq++);
-      wireNet(net, peerKey);
-      M.pendingHostConns[m.id] = net;
-      // 并发创建 offer（各自独立 PeerConnection），生成好一个立刻发给对应成员
-      net.createOffer(M.name, M.startGm).then((offer) => {
-        if (mySeq !== M.startSeq || M.phase !== 'connecting') { try { net.close(); } catch (e) {} return; }
-        wsSend({ t: 'sdp', to: m.id, data: offer });
-      }).catch(() => { /* 由统一超时兜底重排 */ });
-    }
-  } else {
-    setStatus('正在与房主建立 P2P 连接…');
-  }
+  setStatus((isHost ? '原房主连接异常，你已被自动切换为新房主，正在重新建立连接…' : '原房主连接异常，已自动更换房主，正在重新建立连接…') + '（第 ' + M.attempt + '/' + M.maxAttempts + ' 次）');
+  renderDiag(true);
+  setupP2PAttempt(d, mySeq);
 }
 
 async function handleSdp(d) {
@@ -672,15 +1062,16 @@ async function handleSdp(d) {
   const from = String(d.from || '');
   const data = d.data;
   if (!from || typeof data !== 'string') return;
+  if (d.epoch != null && (d.epoch | 0) !== (M.epoch | 0)) return;   // 旧房主尝试的迟到信令丢弃
   const mySeq = M.startSeq;
 
   if (iAmHost) {
     const net = M.pendingHostConns[from];
     if (!net) return;
-    try { await net.acceptAnswer(data); } catch (e) { /* 单条失效由超时整组兜底 */ }
+    try { await net.acceptAnswer(data); } catch (e) { /* 单条失效由换房主兜底 */ }
     return;
   }
-  // 加入方：只接受房主发来的第一份 offer
+  // 加入方：只接受当前房主发来的第一份 offer
   if (from !== M.hostId || M.joinerAnswered) return;
   M.joinerAnswered = true;
   const net = new Net();
@@ -689,7 +1080,8 @@ async function handleSdp(d) {
   try {
     const ans = await net.join(data, M.name, M.startGm);
     if (mySeq !== M.startSeq || M.phase !== 'connecting') { try { net.close(); } catch (e) {} return; }
-    wsSend({ t: 'sdp', to: M.hostId, data: ans });
+    armP2PFailureWatch(net, mySeq);
+    wsSend({ t: 'sdp', to: M.hostId, data: ans, epoch: M.epoch });
     setStatus('应答已回传，正在与房主握手…');
   } catch (e) {
     wsSend({ t: 'abort' });
@@ -699,6 +1091,9 @@ async function handleSdp(d) {
 // 整组回队列：彻底清理半连接后重发 queue（带 prefer 优先重聚）
 function handleRequeue(reason, preferToken) {
   if (!activeMatchPhase()) return;
+  const why = reason || '整组重新匹配';
+  M.diag.reason = why;
+  pushDiag('整组回队列：' + why);
   resetMatchSessionOnly();               // 内部会触发 onNetTeardown 把 phase/wantQueue 归零
   M.wantQueue = true;                    // 复位之后再恢复本轮匹配意愿
   M.phase = 'queue';
@@ -708,7 +1103,8 @@ function handleRequeue(reason, preferToken) {
   startMonitor();
 
   M.queuedAt = Date.now();
-  setStatus(reason || '重新排队中');
+  setStatus(why + '，已优先为您重新排队…');
+  renderDiag(!!M.diag.failovers);
   if (M.wsOpen) {
     sendQueueNow();
   } else {
@@ -728,7 +1124,7 @@ function finishMatchAndDisconnect() {
   M.startSeq++;                         // 作废所有在途 offer/join 回调（连接已交给房主流程）
   for (const k in M.pendingHostConns) delete M.pendingHostConns[k];
   M.joinerNet = null;
-  clearTimer('monitor'); clearTimer('retry'); clearTimer('ping');
+  clearTimer('monitor'); clearTimer('retry'); clearTimer('ping'); clearTimer('connect');
   closeMatchSocket();
   // 注意：这里绝不能 close nets 或 backToMenu —— P2P 连接和选图大厅已经交给现有房主流程接管
 }
@@ -737,9 +1133,11 @@ function finishMatchAndDisconnect() {
 function cancelMatchToPanel(backToMain) {
   M.wantQueue = false;
   M.phase = 'off';
-  M.startSeq++;
+  M.startSeq++; M.selSeq++;
+  M.connectingNode = false;
   closeMatchSocket();
   resetMatchSessionOnly();
+  renderDiag(false);
   if (backToMain) {
     M.phase = 'off';
     backToMenu({ silent: true, keepScene: true });   // 关闭窗口：隐藏全部面板、断开所有连接、复位状态（3D 菜单原样保留）
@@ -756,6 +1154,7 @@ function cancelMatchToPanel(backToMain) {
 
 function resetToIdlePanel() {
   M.wantQueue = false;
+  M.selSeq++; M.connectingNode = false;
   closeMatchSocket();
   resetMatchSessionOnly();
   M.phase = 'panel';
@@ -790,13 +1189,13 @@ function guardTick() {
   }
   if (myName !== M.name && M.name) setMyName(M.name);
 
-  // 2) 排队等待秒数刷新
-  if (M.phase === 'queue' && M.queuedAt) {
+  // 2) 排队等待秒数刷新（正在测速/切换节点连接时不覆盖状态文案）
+  if (M.phase === 'queue' && M.queuedAt && M.wsOpen && !M.connectingNode) {
     const sec = Math.floor((Date.now() - M.queuedAt) / 1000);
     if (M.limitInfo) {
       setStatus((M.limitInfo.reason === 'rooms' ? '托管房间满载，等待空房' : '服务器满载限流排队中') + ' · 第 ' + M.limitInfo.pos + '/' + M.limitInfo.total + ' 位 · 已等 ' + sec + ' 秒');
     } else {
-      setStatus('排队中 · ' + sec + ' 秒 · ' + (M.queueCount || 1) + '/' + (M.queueNeed || M.sel.size) + ' 人');
+      setStatus('正在排队 · 已等待 ' + sec + ' 秒 · 当前队列 ' + (M.queueCount || 1) + '/' + (M.queueNeed || M.sel.size) + (M.prefer ? ' · 优先与原成员重聚中' : '') + (M.party ? (' · 约战口令 ' + M.party) : ''));
     }
   }
 
@@ -819,7 +1218,7 @@ function guardTick() {
       const need = (M.sel.size || 2) - 1;
       if (STATE.mapFinalized && connCount >= need) {
         // 房主已全员 ready 并进入选图大厅 → 通知服务器广播 done 并断开
-        wsSend({ t: 'done' });
+        wsSend({ t: 'done', epoch: M.epoch });
         finishMatchAndDisconnect();
         return;
       }
@@ -867,6 +1266,9 @@ function openMatchPanel() {
     try { saved = localStorage.getItem('sd_mm_url') || ''; } catch (e) {}
     u.value = saved;
   }
+  loadFavs();
+  const pe = $('mmParty');
+  if (pe && !pe.value) { try { pe.value = localStorage.getItem('sd_mm_party') || ''; } catch (e) {} }
 
   // 玩法直接沿用大厅上方已选玩法（不重复选）
   M.sel.gm = gamemode || 'dogfight';
@@ -906,11 +1308,27 @@ function bindUi() {
   const url = $('mmUrl');
   if (url) {
     url.addEventListener('input', () => {
+      paintFavDatalist();
       if (activeMatchPhase()) return;
       if (M.serverOk) { M.serverOk = false; updateConfigLock(); renderProbeStatus('地址已修改，请重新检测', null); }
     });
     url.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !activeMatchPhase()) probeServer(false); });
   }
+  const favBtn = $('mmFavBtn'); if (favBtn) favBtn.onclick = () => { audio.resume(); toggleFav(); };
+  const partyInp = $('mmParty');
+  if (partyInp) {
+    partyInp.addEventListener('input', () => { partyInp.value = partyInp.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 12); });
+  }
+  const invBtn = $('mmInviteBtn');
+  if (invBtn) invBtn.onclick = async () => {
+    audio.resume();
+    if (!M.serverOk) { setStatus('请先检测连接主服务器，再生成好友邀请链接'); return; }
+    const link = buildInviteLink();
+    if (!link) { setStatus('生成邀请链接失败：请先检测主服务器'); return; }
+    const ok = await copyToClipboard(link);
+    setStatus(ok ? '邀请链接已复制：好友打开后只需填名字即可自动进入同一主服/约战口令匹配' : ('请手动复制邀请链接：' + link));
+  };
+  const diagBtn = $('mmDiagBtn'); if (diagBtn) diagBtn.onclick = () => { renderDiag(!M.diag.show); };
   const st = $('mmStartBtn'); if (st) st.onclick = startMatchFlow;
   const cc = $('mmCancelBtn'); if (cc) cc.onclick = () => cancelMatchToPanel(false);
   const bb = $('mmBackBtn'); if (bb) bb.onclick = () => cancelMatchToPanel(true);
@@ -924,19 +1342,56 @@ function bindUi() {
     num.onkeydown = (e) => { if (e.key === 'Enter') confirmHostRules(); };
   }
   const ok = $('mmKtOk'); if (ok) ok.onclick = confirmHostRules;
+  loadFavs();
+}
+
+// 好友约战邀请链接：?mm=1&srv=主服地址&gm=&size=&mt=&kt=&party=&auto=1 → 自动打开匹配页、填条件、检测主服、自动开始匹配
+async function initInviteFromUrl() {
+  let q;
+  try { q = new URLSearchParams(location.search); } catch (e) { return; }
+  if (q.get('mm') !== '1' || !q.get('srv')) return;
+  const srv = String(q.get('srv') || '').trim();
+  if (!srv) return;
+  const gm = String(q.get('gm') || '').trim();
+  const validGm = ['dogfight', 'aavs', 'heli', 'heli2', 'tank'];
+  if (validGm.includes(gm)) { try { setGamemode(gm); } catch (e) {} }
+  const u0 = $('mmUrl'); if (u0) u0.value = srv;
+  openMatchPanel();
+  const size = parseInt(q.get('size'), 10); if ([2, 6, 10].includes(size)) M.sel.size = size;
+  const mt = q.get('mt'); if (mt === 'dm' || mt === 'elim') M.sel.mt = mt;
+  const kt = parseInt(q.get('kt'), 10); if (Number.isFinite(kt)) M.lastKt = clampKt(kt);
+  const party = String(q.get('party') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+  M.party = party.length >= 2 ? party : '';
+  const pe = $('mmParty'); if (pe) pe.value = M.party;
+  paintSizeAndMt(); updateModeUi(); paintFavDatalist();
+  const ok = await probeServer(true);
+  if (!ok) return;
+  if (q.get('auto') === '1') {
+    const nm = $('mmName');
+    if (!M.name) M.name = cleanName(nm && nm.value) || '';
+    if (!M.name) { setStatus('已填入好友邀请的服务器与条件：请填写你的名字后点击「开始匹配」'); return; }
+    startMatchFlow();
+  }
 }
 
 bindUi();
+let _inviteInited = false;
+function runInviteInit() { if (_inviteInited) return; _inviteInited = true; try { initInviteFromUrl(); } catch (e) {} }
+window.addEventListener('sd-boot-done', () => setTimeout(runInviteInit, 80));
+setTimeout(runInviteInit, 3000);
 
 // 自动化自测只读接口（不影响正常游戏）
 if (typeof window !== 'undefined') {
   window.__MM_STATE__ = () => ({
     phase: M.phase, serverOk: M.serverOk, wsOpen: M.wsOpen,
     gm: M.sel.gm, size: M.sel.size, mt: M.sel.mt,
-    groupId: M.groupId, you: M.you, hostId: M.hostId, prefer: M.prefer,
+    groupId: M.groupId, you: M.you, hostId: M.hostId, prefer: M.prefer, party: M.party,
     wantQueue: M.wantQueue, mapFinalized: STATE.mapFinalized, started: STATE.started,
     mode: mode, iAmHost: iAmHost, myTeam: myTeam, matchType: STATE.matchType, killTarget: STATE.killTarget,
     status: M.statusText, serverMode: M.serverMode, rosterN: roster.length, netsN: Object.keys(nets).length,
+    epoch: M.epoch, attempt: M.attempt, maxAttempts: M.maxAttempts, failovers: M.diag.failovers, diag: M.diag.events.slice(-8),
+    hostedActive: M.hostedActive, selected: Object.assign({}, M.selected), srvList: (M.srvList || []).map((s) => ({ nodeId: s.nodeId, name: s.name, role: s.role, mode: (s.stats && s.stats.serverMode) || '' })),
+    selResults: (M.selResults || []).map((x) => ({ name: (x.server && x.server.name) || '', nodeId: (x.server && x.server.nodeId) || '', epMode: x.epMode, loss: x.loss, rtt: x.rtt, chosen: !!x.chosen })),
     ded: M.dedicatedNet ? { closed: M.dedicatedNet.closed, connected: M.dedicatedNet.connected, url: M.dedicatedNet.url, code: M.dedicatedNet.closeCode || 0, reason: M.dedicatedNet.closeReason || '' } : null,
   });
 }

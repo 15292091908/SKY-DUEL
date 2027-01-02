@@ -57,14 +57,15 @@ const { AclManager } = require('./acl.js');
 const { DdnsManager } = require('./ddns.js');
 const { ClusterManager, normalizeWsBase } = require('./cluster.js');
 const { HostRunner } = require('./host-runner.js');
+const { DataLog } = require('./datalog.js');
 // 优先引用共享模块 common.js；若旧版 updater 只更新了单文件 match-server.js 而尚未有 common.js，
 // 用内联同接口兜底实现保证服务照常启动，随后由 selfHealFiles() 按 manifest 哈希自动补齐 common.js/cli.js/admin.html。
 let C = null;
 try { C = require('./common.js'); } catch (e) { C = null; }
 if (!C) C = makeFallbackCommon();
 
-const SERVER_VERSION = '2.5.0';
-const GAME_VERSION_HINT = 'v4.6.0';
+const SERVER_VERSION = '2.6.0';
+const GAME_VERSION_HINT = 'v4.7.0';
 const PROTO = 1;
 const INIT_PORT = parseInt(process.env.PORT || '8788', 10);
 const INIT_ADMIN_PORT = parseInt(process.env.ADMIN_PORT || '8789', 10);
@@ -350,11 +351,13 @@ const cluster = new ClusterManager({
   getVersion: () => SERVER_VERSION,
   getSvcPort: () => { try { return boundSvcPort || CFG.port; } catch (e) { return CFG.port; } },
   onCtrl: (action, payload, fromNode) => handleChildCtrlRpc(action, payload, fromNode),
+  onClusterLog: (ok, msg) => { try { datalog.logEvent({ kind: 'cluster', ok: !!ok, msg, meta: { node: CFG.nodeName || CFG.serverNote || '' } }); } catch (e) {} },
 });
 const hostRunner = new HostRunner({
   getConfig: () => CFG, log,
   onRoomClosed: (roomId, reason) => onHostRoomClosed(roomId, reason),
 });
+const datalog = new DataLog({ dir: path.join(path.dirname(C.CONFIG_PATH), 'data'), getConfig: () => CFG, getGeo: (ip) => acl.lookupGeo(ip), log });
 
 // 限流队列（FIFO）与跨服辅助索引
 const limitQueue = [];              // 本机因 maxLoad 满载或托管房间数满而排队等待的玩家 c（c.state === 'limit'）
@@ -393,8 +396,39 @@ function liveSelfStats() {
     note: CFG.serverNote || '', name: CFG.nodeName || CFG.serverNote || '',
     version: SERVER_VERSION, uptimeSec: Math.floor((Date.now() - BOOT_AT) / 1000),
     bytesIn: stats.bytesIn, bytesOut: stats.bytesOut,
+    matched: stats.matched, completed: stats.completed, requeue: stats.requeue,
+    groups: groups.size, limitQueued: limitQueue.length,
   };
 }
+
+// ---------------- 集群汇总（主服 = 本机 + 所有子服最新上报数据） ----------------
+function clusterAggregate() {
+  const local = { nodeId: selfNodeId(), name: CFG.nodeName || CFG.serverNote || '主服务器', role: CFG.clusterRole || 'none', self: true, connected: true, offline: false, online: clients.size, queued: queueTotal() + limitQueue.length, limitQueued: limitQueue.length, loadNow: loadUsed(), maxLoad: CFG.maxLoad || 60, hostRooms: hostRunner.rooms.size, maxHostRooms: CFG.maxHostRooms || 4, groups: groups.size, bytesIn: stats.bytesIn, bytesOut: stats.bytesOut, matched: stats.matched, completed: stats.completed, requeue: stats.requeue, version: SERVER_VERSION, uptimeSec: Math.floor((Date.now() - BOOT_AT) / 1000) };
+  const nodes = [local];
+  if (CFG.clusterRole === 'master') {
+    for (const [nid, m] of cluster.members) {
+      if (nid === selfNodeId() || m.role === 'master') continue;
+      const st = m.stats || {}, l = cluster.links.get(nid);
+      nodes.push({ nodeId: nid, name: m.name || nid.slice(0, 8), role: 'child', self: false, connected: !!(l && !l.closed), offline: !!m.offline, online: st.online || 0, queued: st.queued || 0, limitQueued: st.limitQueued || 0, loadNow: st.loadNow || 0, maxLoad: st.maxLoad || 0, hostRooms: st.hostRooms || 0, maxHostRooms: st.maxHostRooms || 0, groups: st.groups || 0, bytesIn: st.bytesIn || 0, bytesOut: st.bytesOut || 0, matched: st.matched || 0, completed: st.completed || 0, requeue: st.requeue || 0, version: st.version || m.version || '', uptimeSec: st.uptimeSec || 0 });
+    }
+  }
+  const keys = ['online', 'queued', 'limitQueued', 'loadNow', 'maxLoad', 'hostRooms', 'maxHostRooms', 'groups', 'bytesIn', 'bytesOut', 'matched', 'completed', 'requeue'];
+  const totals = { nodes: nodes.length, onlineNodes: nodes.filter((n) => n.connected && !n.offline).length, offlineNodes: nodes.filter((n) => n.offline).length };
+  for (const k of keys) totals[k] = 0;
+  for (const n of nodes) for (const k of keys) totals[k] += Number(n[k]) || 0;
+  return { totals, nodes };
+}
+const aggHistory = [];
+let aggPrevAt = Date.now(), aggPrevIn = 0, aggPrevOut = 0;
+function sampleAggregate() {
+  const t = clusterAggregate().totals;
+  const now = Date.now(), dt = Math.max(0.1, (now - aggPrevAt) / 1000);
+  const rx = Math.max(0, (t.bytesIn - aggPrevIn) / dt), tx = Math.max(0, (t.bytesOut - aggPrevOut) / dt);
+  aggPrevAt = now; aggPrevIn = t.bytesIn; aggPrevOut = t.bytesOut;
+  aggHistory.push({ t: now, rx: Math.round(rx), tx: Math.round(tx), online: t.online, queued: t.queued });
+  if (aggHistory.length > 300) aggHistory.shift();
+}
+setInterval(sampleAggregate, 2000).unref();
 
 function externalBaseFromReq(req) {
   try {
@@ -601,11 +635,7 @@ function tryMatch(key) {
   let formed = 0;
   for (;;) {
     const list = [...q.values()].filter((c) => c.state === 'queue' && !c.groupId);
-    if (list.length < need) {
-      // 托管一体 + 空战歼灭：差 1~hostAiFillMax 人且等待超时 → 用服务器房主本地 AI 补位（名单中明确标 AI-N）
-      if (CFG.serverMode === 'host' && CFG.hostAiFill && mt === 'elim' && gm === 'dogfight' && tryHostAiFill(q, gm, size, mt)) { formed++; }
-      break;
-    }
+    if (list.length < need) break;
     const batchItems = pickBatchFromList(list.map((c) => ({ gid: c.gid || c.cid, ts: c.queuedAt || 0, prefer: c.prefer, party: c.party || '', ref: c })), need);
     if (!batchItems) break;
     const picked = batchItems.map((x) => x.ref);
@@ -637,29 +667,6 @@ function shuffleArr(arr) {
   return a;
 }
 
-function tryHostAiFill(q, gm, size, mt) {
-  if (CFG.serverMode !== 'host' || !CFG.hostAiFill) return false;
-  if (hostRunner.rooms.size >= (CFG.maxHostRooms || 4)) return false;
-  const list = [...q.values()].filter((c) => c.state === 'queue' && !c.groupId && !c.closed);
-  if (!list.length || list.length >= size) return false;
-  const maxAi = Math.max(1, CFG.hostAiFillMax || 2);
-  const aiCount = size - list.length;
-  if (aiCount > maxAi) return false;
-  const oldest = Math.min(...list.map((c) => c.queuedAt || 0));
-  const delaySec = Math.max(CFG.hostAiFillDelaySec || 20, CFG.partyWaitSec || 0);
-  if (Date.now() - oldest < delaySec * 1000) return false;
-  const picked = list.slice().sort((a, b) => (a.queuedAt - b.queuedAt) || String(a.gid).localeCompare(String(b.gid)));
-  // 约战口令：若有小组还在等好友，暂不 AI 补位（等到等待期结束再一起补）
-  if (picked.some((c) => c.party) && Date.now() - oldest < (CFG.hostAiFillDelaySec || 20) * 1000) return false;
-  const entries = picked.map((c) => ({ gid: c.gid, name: c.name, homeNode: selfNodeId(), localC: c, kt: c.kt }));
-  for (let i = 0; i < aiCount; i++) entries.push({ gid: 'ai_' + rndHex(4), aiId: 'ai' + (i + 1), name: 'AI-' + (i + 1), homeNode: selfNodeId(), localC: null, ai: true });
-  for (const c of picked) { q.delete(c.cid); c.party = ''; c.prefer = ''; }
-  const kt = picked[0].kt || 20;
-  log('[host] 托管 AI 补位：' + picked.length + ' 名真人 + ' + aiCount + ' 个 AI（' + gm + ' ' + size + '人 歼灭）');
-  createUnifiedGroup({ gm, size, mt, smode: 'host', kt, entries, aiCount });
-  return true;
-}
-
 // 纯本地「纯匹配」组（与 v2.1 行为一致；hostOrder 为房主尝试顺序，连接失败时自动换下一位）
 function createLocalMatchGroup(list) {
   const gm = list[0].key.split('|')[0], size = list[0].key.split('|')[1] | 0, mt = list[0].key.split('|')[2];
@@ -681,6 +688,7 @@ function createLocalMatchGroup(list) {
   };
   groups.set(id, group);
   stats.matched++;
+  try { datalog.logEvent({ kind: 'match', ok: true, msg: '纯匹配成组 ' + gm + ' ' + size + '人 ' + mt, meta: { gm, size, mt, smode: 'match', node: CFG.nodeName || CFG.serverNote || '' } }); } catch (e) {}
   for (const p of players.values()) {
     send(p, { t: 'matched', groupId: id, you: p.memberId, hostId, ktRequired: mt === 'dm', members: publicMembers(group), rtSec: CFG.rulesTimeoutSec });
   }
@@ -695,14 +703,13 @@ function createUnifiedGroup(opts) {
   const id = 'g' + rndHex(6);
   const kt = Math.max(1, Math.min(100, Math.round(Number(opts.kt) || 20)));
   const players = new Map(), remoteMembers = new Map(), homes = new Map();
-  const memberList = [], aiMembers = new Set();
+  const memberList = [];
 
   entries.forEach((e, i) => {
     const memberId = 'm' + (i + 1);
     e.memberId = memberId;
     homes.set(memberId, e.homeNode);
-    memberList.push({ id: memberId, name: e.name || '玩家', homeNode: e.homeNode, ai: !!e.ai });
-    if (e.ai) { aiMembers.add(memberId); return; }   // AI 补位：无客户端连接，不发给归属节点
+    memberList.push({ id: memberId, name: e.name || '玩家', homeNode: e.homeNode });
     if (e.homeNode === selfNodeId() && e.localC) {
       const c = e.localC;
       c.state = 'group'; c.groupId = id; c.memberId = memberId; c.prefer = ''; c.party = ''; c.claimGroupId = '';
@@ -711,17 +718,17 @@ function createUnifiedGroup(opts) {
       remoteMembers.set(memberId, e.homeNode);
     }
   });
-  const hostOrder = shuffleArr(memberList.filter((m) => !m.ai).map((m) => m.id));
-  const aiList = entries.filter((e) => e.ai).map((e) => ({ id: e.aiId, name: e.name }));
+  const hostOrder = shuffleArr(memberList.map((m) => m.id));
 
   const group = {
     id, gm, size, mt, smode, kt: smode === 'host' ? kt : 20, hostId: hostOrder[0], hostOrder, hostTry: 0, epoch: 0,
-    players, remoteMembers, homes, memberList, aiMembers, aiList, ownerNode: selfNodeId(),
+    players, remoteMembers, homes, memberList, ownerNode: selfNodeId(),
     isCross: remoteMembers.size > 0 || [...players.values()].some((p) => p.smode !== smode),
     state: smode === 'host' ? 'hostStarting' : (mt === 'dm' ? 'rules' : 'connecting'), timer: null, failoverCount: 0,
   };
   group.isCross = remoteMembers.size > 0 || (group.isCross === true);
   groups.set(id, group);
+  if (smode === 'host') { try { datalog.logEvent({ kind: 'match', ok: true, msg: '托管匹配成组 ' + gm + ' ' + size + '人 ' + mt, meta: { gm, size, mt, smode: 'host', node: CFG.nodeName || CFG.serverNote || '' } }); } catch (e) {} }
   stats.matched++;
 
   // 通知各远端归属节点建立镜像（把本组在该节点的玩家与全组路由映射下发）
@@ -791,7 +798,6 @@ function applyOutgoingToLocal(c, payload) {
 
 function deliverGroupMember(g, memberId, payload) {
   if (!g) return;
-  if (g.aiMembers && g.aiMembers.has(memberId)) return;   // AI 补位单位无客户端连接
   const localC = g.players && g.players.get(memberId);
   if (localC) {
     applyOutgoingToLocal(localC, payload);
@@ -933,9 +939,7 @@ function onClientGone(c) {
 async function launchHostedRoom(group) {
   group.state = 'hostStarting';
   const memberIds = allGroupIds(group);
-  const humanIds = memberIds.filter((mid) => !(group.aiMembers && group.aiMembers.has(mid)));
-  // 人类占前 H 个槽位（s1..sH），AI 补位占其余槽位；房主页只给人类槽位开游戏链路
-  const roomRes = await hostRunner.openRoom({ gm: group.gm, size: group.size, mt: group.mt, kt: group.kt, ai: group.aiList || [], humanCount: humanIds.length });
+  const roomRes = await hostRunner.openRoom({ gm: group.gm, size: group.size, mt: group.mt, kt: group.kt });
   if (group.state !== 'hostStarting') {
     // 期间组已被解散：立即回收刚开的房间
     hostRunner.closeRoom(roomRes.roomId, '组已解散', false);
@@ -1314,6 +1318,7 @@ function handleMessage(c, text) {
   if (!c.helloOk) {
     if (d.t === 'hello' && (d.proto | 0) === PROTO) {
       c.helloOk = true;
+      try { datalog.logEvent({ kind: 'conn', ip: c.ip, ok: true, msg: '玩家连接匹配服', meta: { node: CFG.nodeName || CFG.serverNote || '', mode: CFG.serverMode } }); } catch (e) {}
       send(c, { t: 'welcome', proto: PROTO, ver: SERVER_VERSION, draining: isDrainingNow(), serverMode: CFG.serverMode, maxLoad: CFG.maxLoad, note: CFG.serverNote || '', clusterRole: CFG.clusterRole || 'none' });
     } else {
       send(c, { t: 'err', code: 'proto', msg: '协议版本不一致，请升级游戏版本后重试' });
@@ -1580,7 +1585,7 @@ function selfHealFiles() {
   try {
     if (process.platform !== 'linux' || process.env.MM_NO_SELFHEAL === '1') return;
     const dir = __dirname;
-    const need = ['common.js', 'cli.js', 'admin.html', 'child-admin.html', 'domain.sh', 'wsutil.js', 'wsclient.js', 'acl.js', 'ddns.js', 'cluster.js', 'host-runner.js', 'host-setup.sh', 'game-bundle.tar.gz'].filter((f) => {
+    const need = ['common.js', 'cli.js', 'admin.html', 'child-admin.html', 'domain.sh', 'wsutil.js', 'wsclient.js', 'acl.js', 'ddns.js', 'cluster.js', 'host-runner.js', 'datalog.js', 'host-setup.sh', 'game-bundle.tar.gz'].filter((f) => {
       try { fs.accessSync(path.join(dir, f)); return false; } catch (e) { return true; }
     });
     const cliLink = '/usr/local/bin/skyduel-match';
@@ -1714,6 +1719,7 @@ async function evaluateAlerts() {
         await fetch(CFG.alertWebhook, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal }).catch(() => {});
         clearTimeout(t);
         alertState.sent++; alertState.lastAlert = Object.assign({}, body, { at: now });
+        try { datalog.logEvent({ kind: 'alert', ok: false, msg, meta: { metric: r.key, value: Math.round(r.value * 10) / 10, threshold: r.threshold } }); } catch (e) {}
         log('[alert] ' + msg);
       } catch (e) {}
     }
@@ -1767,8 +1773,8 @@ function publicConfig() {
     nodeName: CFG.nodeName, nodePublicUrl: CFG.nodePublicUrl,
     clusterSeedsText: CFG.clusterSeedsText, clusterMaxRttMs: CFG.clusterMaxRttMs, clusterMaxLossPct: CFG.clusterMaxLossPct,
     clusterMinScore: CFG.clusterMinScore, clusterUpdateStaggerSec: CFG.clusterUpdateStaggerSec, clusterRetrySec: CFG.clusterRetrySec,
+    dataLogEnabled: CFG.dataLogEnabled !== false, dataRetentionDays: CFG.dataRetentionDays, dataMaxMB: CFG.dataMaxMB,
     hostSelectStrategy: CFG.hostSelectStrategy || 'smart', partyWaitSec: CFG.partyWaitSec,
-    hostAiFill: CFG.hostAiFill, hostAiFillDelaySec: CFG.hostAiFillDelaySec, hostAiFillMax: CFG.hostAiFillMax,
     p2pFailoverSec: CFG.p2pFailoverSec, p2pMaxHostTries: CFG.p2pMaxHostTries,
     metricsEnabled: CFG.metricsEnabled !== false, alertEnabled: CFG.alertEnabled, alertWebhook: CFG.alertWebhook || '',
     alertCooldownSec: CFG.alertCooldownSec, alertCpuPct: CFG.alertCpuPct, alertMemPct: CFG.alertMemPct,
@@ -1884,7 +1890,7 @@ function dispatchAdmin(req, res, pathname) {
     });
     return res.end(body);
   }
-  const isGetAllowed = (pathname === '/admin/api/stats' || pathname === '/admin/api/audit');
+  const isGetAllowed = (pathname === '/admin/api/stats' || pathname === '/admin/api/audit' || pathname === '/admin/api/data');
   if (req.method !== 'POST' && !(isGetAllowed && req.method === 'GET')) {
     return json(res, { ok: false, msg: '方法不允许' }, 405);
   }
@@ -1926,7 +1932,7 @@ function dispatchAdmin(req, res, pathname) {
 
   // 子服务器本地仅保留：看流量、断开与主服连接、重启、关闭（其余控制统一由主服务器下发）
   if (isChildNode) {
-    const allow = (pathname === '/admin/api/stats' || pathname === '/admin/api/audit' || pathname === '/admin/api/child/action');
+    const allow = (pathname === '/admin/api/stats' || pathname === '/admin/api/audit' || pathname === '/admin/api/data' || pathname === '/admin/api/child/action');
     if (!allow) return json(res, { ok: false, msg: '子服务器的控制功能由主服务器统一管理，本地仅支持查看流量、断连、关闭、重启' }, 403);
   }
 
@@ -1941,6 +1947,7 @@ function dispatchAdmin(req, res, pathname) {
       ok: true, ver: SERVER_VERSION, appVer: GAME_VERSION_HINT, now: Date.now(), bootAt: BOOT_AT,
       uptimeSec: Math.floor((Date.now() - BOOT_AT) / 1000), draining: isDrainingNow(),
       online: clients.size, queued, groups: groups.size, queues: q, history: history,
+      aggregate: Object.assign(clusterAggregate(), { history: aggHistory }), data: datalog.stats(),
       totals: {
         bytesIn: stats.bytesIn, bytesOut: stats.bytesOut, matched: stats.matched,
         completed: stats.completed, requeue: stats.requeue, idleKicks: stats.idleKicks, failover: stats.failover,
@@ -1961,6 +1968,26 @@ function dispatchAdmin(req, res, pathname) {
     let limit = 80;
     if (req.method === 'POST') { /* 允许 POST 查询 */ }
     return json(res, { ok: true, logs: auditLog.slice(0, limit) });
+  }
+  if (pathname === '/admin/api/data') {
+    const u = new URL(req.url, 'http://localhost');
+    const q = Object.fromEntries(u.searchParams.entries());
+    if (req.method === 'POST') {
+      return readBody(req, 8192, (err, d) => {
+        try {
+          const action = String((d && d.action) || 'query');
+          if (action === 'prune') { const r = datalog.pruneAll(); return json(res, { ok: true, result: r, data: datalog.stats() }); }
+          return json(res, datalog.query(Object.assign({}, q, d || {})));
+        } catch (e) { return json(res, { ok: false, msg: e.message || '数据查询失败' }, 400); }
+      });
+    }
+    if (q.export === 'csv') {
+      const body = datalog.csv(q);
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="skyduel-data.csv"', 'cache-control': 'no-store' });
+      return res.end(body);
+    }
+    if (q.action === 'stats') return json(res, { ok: true, data: datalog.stats() });
+    try { return json(res, datalog.query(q)); } catch (e) { return json(res, { ok: false, msg: e.message || '数据查询失败' }, 400); }
   }
 
   if (pathname === '/admin/api/config') {
@@ -2237,6 +2264,8 @@ function dispatchAdmin(req, res, pathname) {
           const fromNode = String(d.fromNode || '');
           let url = String(d.url || '');
           const targetId = String(d.targetNodeId || '');
+          if ((fromNode && targetId && fromNode === targetId) || (!fromNode && targetId && targetId === selfNodeId()) || (fromNode && fromNode === selfNodeId() && !targetId && !url)) return json(res, { ok: false, msg: '不能自己测自己：请选择与发起方不同的目标节点' }, 400);
+          if (fromNode && fromNode === selfNodeId() && url && url === (cluster.selfBaseUrl && cluster.selfBaseUrl())) return json(res, { ok: false, msg: '不能自己测自己' }, 400);
           if (targetId && cluster.members && cluster.members.has(targetId) && !url) url = cluster.members.get(targetId).url || '';
           let r;
           if (fromNode && fromNode !== selfNodeId()) {
@@ -2636,13 +2665,14 @@ function handleUpgrade(req, socket, head) {
   // 黑白名单检查（IP/CIDR 即时判定；含国家/ASN 规则时异步 GeoIP 后再放行 hello）
   const qAcl = acl.quickCheck(ip);
   if (qAcl && !qAcl.allowed) {
+    try { datalog.logEvent({ kind: 'acl_deny', ip, ok: false, msg: qAcl.reason || '黑白名单拦截' }); } catch (e) {}
     setTimeout(() => { if (!c.closed) { send(c, { t: 'denied', reason: qAcl.reason }); closeConn(c, 4003, qAcl.reason); } }, 30);
   } else if (!qAcl) {
     c.aclChecking = true;
     acl.evaluateAsync(ip, true).then((r) => {
       if (c.closed) return;
       c.aclChecking = false;
-      if (!r.allowed) { send(c, { t: 'denied', reason: r.reason }); closeConn(c, 4003, r.reason); return; }
+      if (!r.allowed) { try { datalog.logEvent({ kind: 'acl_deny', ip, ok: false, msg: r.reason || '黑白名单拦截' }); } catch (e) {} send(c, { t: 'denied', reason: r.reason }); closeConn(c, 4003, r.reason); return; }
       const held = c._heldMsg; c._heldMsg = null;
       if (held) handleMessage(c, held);
     }).catch(() => { c.aclChecking = false; });
@@ -2798,7 +2828,7 @@ function handlePlayUpgrade(req, socket, head, ip) {
   // 统一 ACL 检查（本机房主直连与跨服中继都经过，地区/ASN 需异步 GeoIP）
   Promise.resolve(qAcl ? { allowed: qAcl.allowed, reason: qAcl.reason } : acl.evaluateAsync(ip, true)).then((r) => {
     if (c.closed) return;
-    if (!r.allowed) { try { c.close(4003, r.reason || "黑白名单拦截"); } catch (e) {} return; }
+    if (!r.allowed) { try { datalog.logEvent({ kind: 'acl_deny', ip, ok: false, msg: r.reason || '黑白名单拦截', meta: { path: '/play' } }); } catch (e) {} try { c.close(4003, r.reason || "黑白名单拦截"); } catch (e) {} return; }
     ipCounts.set(ip, (ipCounts.get(ip) || 0) + 1);
     const origClose = c.onClose;
     c.onClose = () => {

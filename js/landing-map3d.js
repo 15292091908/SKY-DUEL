@@ -16,7 +16,7 @@
    ========================================================================== */
 
 import * as THREE from 'three';
-import { createWorld } from './world/index.js?v=1630';
+import { createWorld } from './world/index.js?v=1631';
 
 const MAP_IDS = ['island', 'city', 'base', 'oilrig', 'farm'];
 const GRID_N = 64;          // 高度场网格（实体块 / 阶梯地层 / 等高线）
@@ -41,9 +41,9 @@ let mapsReady = null;
 function ensureMaps() {
   if (!mapsReady) {
     mapsReady = Promise.all([
-      import('./modes/air/maps.js?v=1630'),      // island / city（同时登记 base）
-      import('./modes/heli2/maps.js?v=1630'),    // oilrig
-      import('./modes/tank/maps.js?v=1630'),     // farm
+      import('./modes/air/maps.js?v=1631'),      // island / city（同时登记 base）
+      import('./modes/heli2/maps.js?v=1631'),    // oilrig
+      import('./modes/tank/maps.js?v=1631'),     // farm
     ]).catch((e) => { mapsReady = null; throw e; });
   }
   return mapsReady;

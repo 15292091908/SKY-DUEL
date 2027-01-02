@@ -63,12 +63,17 @@ const DEFAULT_CONFIG = {
   clusterUpdateStaggerSec: 30, // 主服协调集群分批更新时每台子服之间的错峰间隔（秒）
   clusterRetrySec: 30,         // 入群被拒后自动重试间隔（秒）
 
+  // —— 运行数据日志（按天分档、支持时间/地点/IP/ASN 筛选） ——
+  dataLogEnabled: true,        // 是否记录连接/匹配/拦截/集群等运行数据
+  dataRetentionDays: 30,       // 数据保留天数（1~30，最长 30 天）
+  dataMaxMB: 200,              // 数据目录最大占用（MB）；超出或磁盘不足时自动删除最旧日档
+
   // —— 跨服托管择优与约战组队 ——
+  dataLogEnabled:     { label: '记录运行数据（按天分档）', type: 'bool', aliases: ['data-log', 'datalog'] },
+  dataRetentionDays:  { label: '数据保留天数（1~30）', type: 'int', min: 1, max: 30, aliases: ['data-retention-days', 'data-days'] },
+  dataMaxMB:          { label: '数据目录最大占用（MB）', type: 'int', min: 10, max: 5000, aliases: ['data-max-mb', 'data-size-mb'] },
   hostSelectStrategy: 'smart', // smart 跨服托管自动选载荷最低的房主服 | queue 沿用原协调者
   partyWaitSec: 10,            // 约战口令同组等待凑齐时间（秒，0=不等待立即补位）
-  hostAiFill: false,           // 托管房人数不足时允许 AI 补位（默认关闭）
-  hostAiFillDelaySec: 20,      // 托管房等待多少秒后仍未凑齐才触发 AI 补位
-  hostAiFillMax: 2,            // 每局最多 AI 补位数量
 
   // —— 纯匹配 P2P 房主故障切换（兜底） ——
   p2pFailoverSec: 9,           // 单次房主连接等待秒数，超时自动更换房主重试
@@ -128,9 +133,6 @@ const CONFIG_META = {
 
   hostSelectStrategy:  { label: '跨服托管选房策略（smart 自动选最优 / queue 原协调者）', type: 'enum', values: ['smart', 'queue'], aliases: ['host-select', 'host-select-strategy'] },
   partyWaitSec:        { label: '约战口令同组等待时间（秒）', type: 'int', min: 0, max: 120, aliases: ['party-wait'] },
-  hostAiFill:          { label: '托管房允许 AI 补位', type: 'bool', aliases: ['host-ai-fill'] },
-  hostAiFillDelaySec:  { label: '托管房 AI 补位等待秒数', type: 'int', min: 5, max: 300, aliases: ['host-ai-delay'] },
-  hostAiFillMax:       { label: '单局最多 AI 补位数量', type: 'int', min: 1, max: 4, aliases: ['host-ai-max'] },
   p2pFailoverSec:      { label: '纯匹配单次房主连接等待（秒）', type: 'int', min: 4, max: 60, aliases: ['p2p-failover', 'failover-sec'] },
   p2pMaxHostTries:     { label: '纯匹配最多尝试房主数', type: 'int', min: 1, max: 5, aliases: ['p2p-max-tries'] },
 
@@ -245,11 +247,11 @@ function normalizeConfig(raw, base) {
     clusterUpdateStaggerSec: clampInt(src.clusterUpdateStaggerSec != null ? src.clusterUpdateStaggerSec : b.clusterUpdateStaggerSec, 0, 600, b.clusterUpdateStaggerSec != null ? b.clusterUpdateStaggerSec : 30),
     clusterRetrySec: clampInt(src.clusterRetrySec != null ? src.clusterRetrySec : b.clusterRetrySec, 5, 3600, b.clusterRetrySec),
 
+    dataLogEnabled: toBool(src.dataLogEnabled != null ? src.dataLogEnabled : b.dataLogEnabled, true),
+    dataRetentionDays: clampInt(src.dataRetentionDays != null ? src.dataRetentionDays : b.dataRetentionDays, 1, 30, b.dataRetentionDays != null ? b.dataRetentionDays : 30),
+    dataMaxMB: clampInt(src.dataMaxMB != null ? src.dataMaxMB : b.dataMaxMB, 10, 5000, b.dataMaxMB != null ? b.dataMaxMB : 200),
     hostSelectStrategy: normEnum(src.hostSelectStrategy != null ? src.hostSelectStrategy : b.hostSelectStrategy, ['smart', 'queue'], b.hostSelectStrategy || 'smart'),
     partyWaitSec: clampInt(src.partyWaitSec != null ? src.partyWaitSec : b.partyWaitSec, 0, 120, b.partyWaitSec != null ? b.partyWaitSec : 10),
-    hostAiFill: toBool(src.hostAiFill != null ? src.hostAiFill : b.hostAiFill, false),
-    hostAiFillDelaySec: clampInt(src.hostAiFillDelaySec != null ? src.hostAiFillDelaySec : b.hostAiFillDelaySec, 5, 300, b.hostAiFillDelaySec != null ? b.hostAiFillDelaySec : 20),
-    hostAiFillMax: clampInt(src.hostAiFillMax != null ? src.hostAiFillMax : b.hostAiFillMax, 1, 4, b.hostAiFillMax != null ? b.hostAiFillMax : 2),
     p2pFailoverSec: clampInt(src.p2pFailoverSec != null ? src.p2pFailoverSec : b.p2pFailoverSec, 4, 60, b.p2pFailoverSec != null ? b.p2pFailoverSec : 9),
     p2pMaxHostTries: clampInt(src.p2pMaxHostTries != null ? src.p2pMaxHostTries : b.p2pMaxHostTries, 1, 5, b.p2pMaxHostTries != null ? b.p2pMaxHostTries : 3),
 

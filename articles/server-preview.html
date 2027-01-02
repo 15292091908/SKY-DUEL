@@ -85,6 +85,9 @@
   .modalBox{background:#fff;border-radius:18px;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,.18);width:100%;max-width:480px;max-height:86vh;overflow:auto}
   .modalBox h3{font-size:15px;margin-bottom:14px;color:#0f172a}
   .demoNote{font-size:11.5px;color:#64748b;background:rgba(15,23,42,.04);padding:7px 11px;border-radius:9px;margin-top:12px;line-height:1.6}
+  .pnav{position:sticky;top:52px;z-index:12;display:flex;gap:6px;flex-wrap:wrap;background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);padding:8px 10px;border-radius:14px;margin-bottom:14px;border:1px solid rgba(37,99,235,.12)}
+  #fullView [data-page]{display:none}
+  #fullView [data-page].pg-on{display:block}
 </style>
 </head>
 <body>
@@ -92,7 +95,7 @@
 <div class="top">
   <h1>苍穹对决 · 服务器后台</h1>
   <span class="badge demo">交互体验 · 模拟数据</span>
-  <span class="badge">v2.4.0</span>
+  <span class="badge">v2.6.0</span>
   <span class="sp"></span>
   <div class="tabs" id="roleTabs">
     <button class="btn on" data-role="master" type="button">主服务器后台（集群统管）</button>
@@ -115,8 +118,17 @@
 <!-- ================= 完整后台（单服务器 + 主服务器共用，集群卡片仅主服显示） ================= -->
 <div id="fullView" class="wrap">
   <div class="warnBar">这是<b>静态体验页</b>：所有数据均为编造的模拟数据，按钮仅演示交互效果，不产生真实配置变更或网络请求。实际部署后请访问 <code>http://服务器IP:8789/admin</code>（真实后台与「单服务器后台 / 主服务器后台」视图一致，子服本地后台为「子服务器后台」精简视图）。</div>
+  <div class="pnav" id="pnav">
+    <button class="btn sm primary" data-pg="ov" type="button">总览与流量</button>
+    <button class="btn sm" data-pg="domain" type="button">域名与 DDNS</button>
+    <button class="btn sm" data-pg="match" type="button">匹配与载荷</button>
+    <button class="btn sm" data-pg="security" type="button">安全与账号</button>
+    <button class="btn sm" data-pg="cluster" type="button" id="navCluster">集群管理</button>
+    <button class="btn sm" data-pg="ops" type="button">运行与更新</button>
+    <button class="btn sm" data-pg="data" type="button">数据筛选</button>
+  </div>
 
-  <div class="grid g4">
+  <div class="grid g4" data-page="ov">
     <div class="card stat"><div class="k">在线连接</div><div class="v" id="stOnline">0</div></div>
     <div class="card stat"><div class="k">排队人数</div><div class="v" id="stQueued">0</div></div>
     <div class="card stat"><div class="k">服务器载荷 / 最大载荷</div><div class="v" id="stLoad">0 / 0</div><div class="s" id="stLimitSub">限流排队 0 人</div></div>
@@ -127,7 +139,7 @@
     <div class="card stat"><div class="k">运行时长</div><div class="v" id="stUptime" style="font-size:21px">-</div></div>
   </div>
 
-  <div class="grid g2" style="margin-top:16px">
+  <div class="grid g2" style="margin-top:16px" data-page="ov">
     <div class="card"><h2>实时流量</h2>
       <div class="lg"><span><i class="dot" style="background:#2563eb"></i>接收 KB/s</span><span><i class="dot" style="background:#f97316"></i>发送 KB/s</span></div>
       <canvas id="cvNet"></canvas></div>
@@ -137,7 +149,7 @@
   </div>
 
   <!-- 域名与端口：手动绑定按钮与 DDNS 共存 -->
-  <div class="card">
+  <div class="card" data-page="domain">
     <h2>域名与端口<span class="badge ok" id="domStatusBadge">已绑定</span></h2>
     <div class="kv" id="curBindInfo"></div>
     <div class="frow"><label>域名</label><input type="text" id="domName" value="match.example.com" placeholder="match.example.com"></div>
@@ -157,13 +169,13 @@
   </div>
 
   <!-- 队列分布 -->
-  <div class="card">
+  <div class="card" data-page="ov">
     <h2>队列分布<span class="badge" id="queueBadge">3 个队列</span></h2>
     <div class="twrap" id="queueTable"></div>
   </div>
 
   <!-- 运行参数 -->
-  <div class="card">
+  <div class="card" data-page="ops">
     <h2>运行参数</h2>
     <div class="frow"><label>服务器备注</label><input type="text" id="cf_serverNote" maxlength="60" value="某某玩家的公益服" placeholder="展示给玩家"></div>
     <div class="frow"><label>P2P 限时（15~120s）</label><input type="number" id="cf_connectTimeoutSec" min="15" max="120" value="35"></div>
@@ -176,8 +188,8 @@
   </div>
 
   <!-- 自动更新 -->
-  <div class="card">
-    <h2>自动更新<span class="badge ok">服务端 v2.4.0</span></h2>
+  <div class="card" data-page="ops">
+    <h2>自动更新<span class="badge ok">服务端 v2.6.0</span></h2>
     <div class="frow"><label>启用自动更新</label><input type="checkbox" id="cf_autoUpdate" checked></div>
     <div class="frow"><label>更新时间（服务器本地时区）</label><input type="time" id="cf_updateTime" value="00:00"></div>
     <div class="frow"><label>提前 5 分钟停新接入</label><input type="checkbox" id="cf_maintenanceEnabled" checked></div>
@@ -190,7 +202,7 @@
   </div>
 
   <!-- 账号安全 -->
-  <div class="card">
+  <div class="card" data-page="security">
     <h2>账号安全</h2>
     <div class="frow"><label>后台用户名</label><input type="text" id="ac_user" value="admin"></div>
     <div class="frow"><label>新密码</label><input type="password" id="ac_pass" placeholder="留空表示不修改密码"></div>
@@ -202,7 +214,7 @@
   </div>
 
   <!-- 双模式与载荷 -->
-  <div class="card">
+  <div class="card" data-page="match">
     <h2>双模式与服务器载荷</h2>
     <div class="frow"><label>服务器模式</label>
       <select id="cf_serverMode">
@@ -212,7 +224,6 @@
     </div>
     <div class="frow"><label>最大载荷（人数）</label><input type="number" id="cf_maxLoad" value="60"></div>
     <div class="frow"><label>托管最大房间数</label><input type="number" id="cf_maxHostRooms" value="4"></div>
-    <div class="frow"><label>托管 AI 补位（空战·歼灭）</label><input type="checkbox" id="cf_hostAiFill" checked></div>
     <button class="btn primary" id="btnSaveMode" type="button">保存双模式与限流（热生效）</button>
     <div style="border-top:1px solid rgba(15,23,42,.08);margin:13px 0 11px"></div>
     <div class="kv" id="hostEnvInfo"></div>
@@ -220,7 +231,7 @@
   </div>
 
   <!-- 黑白名单 -->
-  <div class="card">
+  <div class="card" data-page="security">
     <h2>黑白名单（IP / 地区 / ASN）<span class="badge" id="aclModeBadge">黑名单</span></h2>
     <div class="frow"><label>名单模式</label>
       <select id="cf_aclMode">
@@ -245,7 +256,7 @@
   </div>
 
   <!-- DDNS -->
-  <div class="card">
+  <div class="card" data-page="domain">
     <h2>DDNS 动态域名</h2>
     <div class="frow"><label>启用 DDNS</label><input type="checkbox" id="cf_ddns" checked></div>
     <div class="frow"><label>服务商</label><select id="cf_ddnsProvider"><option>Cloudflare（API Token）</option><option>DNSPod</option><option>阿里云</option><option>自定义 Webhook</option></select></div>
@@ -257,7 +268,7 @@
   </div>
 
   <!-- 告警与审计 -->
-  <div class="grid g2">
+  <div class="grid g2" data-page="ops">
     <div class="card">
       <h2>告警与撮合容错</h2>
       <div class="frow"><label>超阈值告警 Webhook</label><input type="text" value="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=****"></div>
@@ -273,7 +284,7 @@
   </div>
 
   <!-- ============ 集群专属（仅「主服务器后台」显示） ============ -->
-  <div id="clusterMasterOnly" class="hidden">
+  <div id="clusterMasterOnly" class="hidden" data-page="cluster">
     <div class="card">
       <h2>主从集群：1 主 + N 子（子服全互联）<span class="badge ok" id="clusterBadge">集群在线</span></h2>
       <div class="kv" id="clusterSummary"></div>
@@ -283,6 +294,7 @@
         <button class="btn danger" id="btnBlockNode" type="button">加入拒绝名单</button>
         <span class="hint" id="blockListInfo"></span>
       </div>
+      <div id="blockListBox" class="steps" style="margin-bottom:8px"></div>
       <pre class="cmdline" id="inviteCmd" style="display:block;white-space:pre-wrap">sudo skyduel-match cluster join wss://match.example.com 集群密钥 --name 杭州服
 # 全新安装：curl -fsSL .../install.sh | sudo bash -s -- --role child --master wss://match.example.com --cluster-key 集群密钥 --node-name 杭州服 --mode host</pre>
 
@@ -304,7 +316,7 @@
         </div>
       </div>
 
-      <div class="kv" id="versionBox"><span class="badge warn">版本不一致</span> 主服 <code>2.4.0</code>，子服 · 杭州 <code>2.3.0</code>（错峰更新可解决）</div>
+      <div class="kv" id="versionBox"><span class="badge warn">版本不一致</span> 主服 <code>2.6.0</code>，子服 · 杭州 <code>2.5.0</code>（错峰更新可解决）</div>
 
       <div class="twrap" id="memberTable"></div>
       <div class="steps" id="clusterLogs" style="margin-top:10px"></div>
@@ -315,9 +327,9 @@
       <h2>服务器互测（可指定任意子服测另一个子服）</h2>
       <div class="toolbar">
         <span class="hint">发起方</span>
-        <select id="probeFrom" class="inp" style="max-width:190px"><option value="">主服务器发起</option><option>子服 · 杭州 发起</option><option>子服 · 成都 发起</option></select>
+        <select id="probeFrom" class="inp" style="max-width:190px"><option value="">主服务器发起</option></select>
         <span class="hint">目标</span>
-        <select id="probeTarget" class="inp" style="max-width:190px"><option>子服 · 杭州</option><option>子服 · 成都</option><option value="">自定义地址</option></select>
+        <select id="probeTarget" class="inp" style="max-width:190px"><option value="">自定义地址</option></select>
         <input type="text" class="inp" id="probeUrl" value="ws://118.24.31.9:8788" placeholder="ws://IP:8788" style="max-width:220px">
         <button class="btn primary" id="btnProbe" type="button">开始测速</button>
       </div>
@@ -338,6 +350,36 @@
       </div>
       <div class="hint">各节点本机仍按每日 00:00 自动更新（23:55 停新接入）；主服「协调集群分批更新」会按错峰间隔逐台向在线子服下发更新，最后更新主服，避免全集群同时重启。版本不一致会在上方提示。</div>
     </div>
+  </div>
+
+  <!-- 运行数据筛选（演示） -->
+  <div class="card" data-page="data">
+    <h2>运行数据筛选（连接 / 匹配 / 拦截 / 集群事件）<span class="badge">保留 30 天 · 上限 200MB</span></h2>
+    <div class="kv" id="demoDataInfo"></div>
+    <div class="toolbar">
+      <button class="btn sm" data-dr="1h" type="button">近 1 小时</button>
+      <button class="btn sm" data-dr="24h" type="button">近 24 小时</button>
+      <button class="btn sm" data-dr="7d" type="button">近 7 天</button>
+      <button class="btn sm" data-dr="30d" type="button">近 30 天</button>
+      <span class="hint">从</span><input type="datetime-local" class="inp" id="dsFrom" style="max-width:190px">
+      <span class="hint">到</span><input type="datetime-local" class="inp" id="dsTo" style="max-width:190px">
+    </div>
+    <div class="toolbar">
+      <select id="dsKind" class="inp"><option value="">全部类型</option><option value="conn">conn 连接</option><option value="match">match 成组</option><option value="acl_deny">acl_deny 拦截</option><option value="cluster">cluster 集群</option><option value="alert">alert 告警</option></select>
+      <input class="inp" id="dsIp" placeholder="IP 或前缀（203.0.113.）" style="max-width:170px">
+      <input class="inp" id="dsCountry" placeholder="地点（CN/US/LOCAL）" style="max-width:160px">
+      <input class="inp" id="dsAsn" placeholder="ASN（AS4134）" style="max-width:130px">
+      <input class="inp" id="dsQ" placeholder="关键词" style="max-width:140px">
+      <button class="btn primary" id="btnDsQuery" type="button">筛选</button>
+      <button class="btn" id="btnDsExport" type="button">导出 CSV</button>
+    </div>
+    <div class="twrap" id="dsTable"><div class="hint">点击「筛选」加载演示数据</div></div>
+    <div class="toolbar" style="margin-top:8px">
+      <button class="btn sm" id="btnDsPrev" type="button">上一页</button>
+      <span class="hint" id="dsPageInfo"></span>
+      <button class="btn sm" id="btnDsNext" type="button">下一页</button>
+    </div>
+    <div class="hint" style="margin-top:8px">真实后台按天写入数据目录 JSONL：时间范围最长 30 天；超过保留天数、超过最大占用或磁盘不足时自动删除最旧日档（至少保留当天），并支持导出 CSV 与命令行筛选。</div>
   </div>
 </div>
 
@@ -417,7 +459,7 @@
     role: 'master', logged: true, domain: 'match.example.com',
     online: 46, queued: 3, maxLoad: 60, limitQueued: 2, groups: 1, matched: 1284, completed: 1261, requeue: 23,
     bytesIn: 842 * 1048576, bytesOut: 1263 * 1048576, uptime: 3 * 86400 + 7 * 3600 + 18 * 60,
-    mode: 'host', maxRooms: 4, aiFill: true, aclMode: 'blacklist', aclFailOpen: true,
+    mode: 'host', maxRooms: 4, aclMode: 'blacklist', aclFailOpen: true,
     autoUpdate: true, updateTime: '00:00', maintenance: true, staggerSec: 30,
     rules: [
       { value: '203.0.113.77/32', type: 'ip', act: 'block', note: '刷屏玩家', until: '1 小时后到期' },
@@ -451,9 +493,11 @@
     rooms: [
       { id: 'r8k2p1', gm: '空战对决', size: '2v2', mt: '歼灭', players: 4, status: '对战中', node: '主服' },
       { id: 'r5x9m3', gm: '空战对决', size: '1v1', mt: '死斗', players: 2, status: '对战中', node: '杭州服' },
-      { id: 'r2t7q8', gm: '直升机突袭', size: '2v2', mt: '歼灭', players: 3, status: 'AI 补位等待中', node: '主服' },
+      { id: 'r2t7q8', gm: '直升机突袭', size: '2v2', mt: '歼灭', players: 3, status: '等待玩家加入', node: '主服' },
     ],
     childConnected: true, childPaused: false, ctrlNode: null, pending: true,
+    blocked: [{ id: 'deadbeef', name: '作废测试节点', reason: '管理员手动加入拒绝名单' }],
+    dataRows: [], dataOffset: 0, dataLimit: 8,
     hist: [],
   };
   const now = Date.now();
@@ -478,18 +522,64 @@
     if (series[0] && series[0].times.length) { ctx.fillText(fmtTime(series[0].times[0]), padL + 24, h - 5); ctx.fillText(fmtTime(series[0].times[series[0].times.length - 1]), w - padR - 24, h - 5); }
   }
 
+  // 演示数据事件（含时间/地点/IP/ASN 特征，供筛选演示）
+  (function seedDemoData() {
+    const now = Date.now(), base = [
+      ['conn', '203.0.113.42', 'CN', 'AS4134', true, '玩家连接匹配服'],
+      ['conn', '198.51.100.23', 'CN', 'AS4837', true, '玩家连接匹配服'],
+      ['conn', '192.0.2.88', 'US', 'AS14061', true, '玩家连接匹配服'],
+      ['match', '', '', '', true, '托管匹配成组 dogfight 2人 歼灭'],
+      ['match', '', '', '', true, '纯匹配成组 dogfight 6人 死斗'],
+      ['acl_deny', '203.0.113.77', 'CN', 'AS4134', false, 'IP 在黑名单中（命中规则 203.0.113.77/32）'],
+      ['acl_deny', '198.51.100.9', 'US', 'AS14061', false, 'ASN 在黑名单中（命中规则 AS14061）'],
+      ['cluster', '121.40.88.12', 'CN', 'AS37963', true, '节点「杭州服」通过全员双向实连与评分检测，正式加入集群'],
+      ['cluster', '120.79.9.8', 'CN', 'AS37963', false, '拒绝节点「广州服」入群：与「杭州服」丢包 41% 超红线 10%'],
+      ['cluster', '118.24.31.9', 'CN', 'AS45090', false, '子服务器「成都服」失联超过 15 秒，已标记离线（未自动移除）'],
+      ['alert', '', '', '', false, '【苍穹对决】主服务器 载荷利用率 91.2% 已达告警阈值 85%'],
+      ['conn', '203.0.113.55', 'CN', 'AS4134', true, '玩家连接匹配服'],
+      ['conn', '192.0.2.14', 'JP', 'AS2516', true, '玩家连接匹配服'],
+      ['match', '', '', '', true, '托管匹配成组 aavs 2人 歼灭'],
+      ['conn', '198.51.100.66', 'DE', 'AS3320', true, '玩家连接匹配服'],
+      ['acl_deny', '192.0.2.200', 'JP', 'AS2516', false, '不在服务器 IP 白名单中'],
+    ];
+    S.dataRows = base.map((r, i) => ({ ts: now - i * 37 * 60000 - 120000, kind: r[0], ip: r[1], country: r[2], asn: r[3], ok: r[4], msg: r[5] }));
+  })();
+  let dsFiltered = [];
+  function localDt(ts) { const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+  function dsQuery() {
+    const from = $('dsFrom').value ? new Date($('dsFrom').value).getTime() : 0, to = $('dsTo').value ? new Date($('dsTo').value).getTime() : Date.now() + 60000;
+    const kind = $('dsKind').value, ip = $('dsIp').value.trim(), country = $('dsCountry').value.trim().toUpperCase(), asn = $('dsAsn').value.trim().toUpperCase(), q = $('dsQ').value.trim().toLowerCase();
+    S.dataOffset = 0;
+    dsFiltered = S.dataRows.filter((e) => e.ts >= from && e.ts <= to && (!kind || e.kind === kind) && (!ip || e.ip.startsWith(ip)) && (!country || (e.country || '').toUpperCase() === country) && (!asn || (e.asn || '').toUpperCase() === asn) && (!q || e.msg.toLowerCase().includes(q)));
+    renderDataTable();
+  }
+  function renderDataTable() {
+    const items = dsFiltered.slice(S.dataOffset, S.dataOffset + S.dataLimit);
+    $('dsTable').innerHTML = items.length
+      ? '<table><thead><tr><th>时间</th><th>类型</th><th>IP</th><th>地点</th><th>ASN</th><th>结果</th><th>内容</th></tr></thead><tbody>' + items.map((e) => '<tr><td style="white-space:nowrap">' + esc(new Date(e.ts).toLocaleString()) + '</td><td><span class="badge">' + esc(e.kind) + '</span></td><td><code class="inline">' + esc(e.ip || '-') + '</code></td><td>' + esc(e.country || '-') + '</td><td>' + esc(e.asn || '-') + '</td><td>' + (e.ok ? '<span class="badge ok">成功</span>' : '<span class="badge red">失败</span>') + '</td><td>' + esc(e.msg) + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="hint">没有符合条件的数据（演示时间范围最长 30 天）</div>';
+    $('dsPageInfo').textContent = '共 ' + dsFiltered.length + ' 条' + (dsFiltered.length ? ' · 当前第 ' + (S.dataOffset + 1) + '-' + Math.min(dsFiltered.length, S.dataOffset + items.length) + ' 条' : '');
+    $('btnDsPrev').disabled = S.dataOffset <= 0; $('btnDsNext').disabled = S.dataOffset + items.length >= dsFiltered.length;
+    $('demoDataInfo').innerHTML = '<span>保留 <b>30</b> 天（最长 30 天）</span><span>目录上限 <b>200 MB</b></span><span>磁盘不足或超限自动删最旧日档</span><span>演示数据 <b>' + S.dataRows.length + '</b> 条</span>';
+  }
+
   function renderFull() {
-    $('stOnline').textContent = S.online; $('stQueued').textContent = S.queued;
-    $('stLoad').textContent = S.online + ' / ' + S.maxLoad; $('stLimitSub').textContent = '限流排队 ' + S.limitQueued + ' 人';
-    $('stGroups').textContent = S.groups; $('stDone').textContent = S.completed; $('stMatchedSub').textContent = '累计匹配 ' + S.matched;
-    $('stRequeue').textContent = S.requeue; $('stBytes').textContent = fmtBytes(S.bytesIn) + ' / ' + fmtBytes(S.bytesOut);
-    $('stKickedSub').textContent = '心跳踢出 ' + (S.requeue * 3) + ' · 换房主 ' + 17 + ' 次'; $('stUptime').textContent = fmtUptime(S.uptime);
+    const children = S.role === 'master' ? S.nodes.filter((n) => !n.my && n.state === '在线') : [];
+    const cOnline = children.reduce((a, n) => a + (parseInt(String(n.load).split('/')[0], 10) || 0) + 14, 0);
+    $('stOnline').textContent = S.online + cOnline; $('stQueued').textContent = S.queued + (children.length ? 2 : 0);
+    $('stLoad').textContent = (S.online + cOnline) + ' / ' + (S.maxLoad + children.length * S.maxLoad);
+    $('stLimitSub').textContent = S.role === 'master' ? ('本机 ' + S.online + ' 人 · 子服合计 ' + cOnline + ' 人 · 限流排队 ' + S.limitQueued + ' 人') : ('限流排队 ' + S.limitQueued + ' 人');
+    $('stGroups').textContent = S.groups + (children.length ? 2 : 0); $('stDone').textContent = S.completed + (children.length ? 318 : 0);
+    $('stMatchedSub').textContent = S.role === 'master' ? ('全集群成组 ' + (S.matched + 318) + ' 次 · 含子服 ' + children.length + ' 台') : ('累计匹配 ' + S.matched);
+    $('stRequeue').textContent = S.requeue; $('stBytes').textContent = fmtBytes(S.bytesIn * (1 + children.length * 0.4)) + ' / ' + fmtBytes(S.bytesOut * (1 + children.length * 0.4));
+    $('stKickedSub').textContent = S.role === 'master' ? ('集群汇总：主服 + ' + children.length + ' 台子服 · 在线节点 ' + (1 + children.length)) : ('心跳踢出 ' + (S.requeue * 3) + ' · 换房主 ' + 17 + ' 次');
+    $('stUptime').textContent = fmtUptime(S.uptime);
     const times = S.hist.map((x) => x.t);
     drawChart($('cvNet'), [{ values: S.hist.map((x) => x.rx / 1024), times, color: '#2563eb' }, { values: S.hist.map((x) => x.tx / 1024), times, color: '#f97316' }], { minMax: 20 });
     drawChart($('cvConn'), [{ values: S.hist.map((x) => x.online), times, color: '#0f172a' }, { values: S.hist.map((x) => x.queued), times, color: '#0ea5e9' }], { minMax: 10, intOnly: true });
 
     // 域名与端口
-    $('domName').value = S.domain;
+    if (document.activeElement !== $('domName')) $('domName').value = S.domain;
     $('domStatusBadge').textContent = S.domain ? '已绑定' : '未绑定'; $('domStatusBadge').className = 'badge ' + (S.domain ? 'ok' : 'warn');
     $('btnDomUnbind').classList.toggle('hidden', !S.domain);
     $('curBindInfo').innerHTML = S.domain ? '<span class="badge ok">已绑定</span> 玩家填写：<code>' + esc(S.domain) + '</code> · 后台：<code>https://' + esc(S.domain) + '/admin</code>'
@@ -501,7 +591,7 @@
     $('auditLogs').innerHTML = S.audit.slice(0, 8).map((x) => '<div class="stepLine">' + esc(x) + '</div>').join('');
 
     $('cf_serverMode').value = S.mode; $('cf_maxLoad').value = S.maxLoad; $('cf_maxHostRooms').value = S.maxRooms;
-    $('cf_hostAiFill').checked = S.aiFill; $('cf_aclMode').value = S.aclMode; $('cf_aclFailOpen').checked = S.aclFailOpen;
+    $('cf_aclMode').value = S.aclMode; $('cf_aclFailOpen').checked = S.aclFailOpen;
     $('aclModeBadge').textContent = { off: '关闭', blacklist: '黑名单', whitelist: '白名单' }[S.aclMode];
     $('aclTable').innerHTML = '<table><thead><tr><th>动作</th><th>类型</th><th>规则</th><th>备注</th><th>有效期</th></tr></thead><tbody>'
       + S.rules.map((r) => '<tr><td><span class="badge ' + (r.act === 'block' ? 'red' : 'ok') + '">' + (r.act === 'block' ? '拒绝' : '放行') + '</span></td><td>' + esc(r.type) + '</td><td><code class="inline">' + esc(r.value) + '</code></td><td>' + esc(r.note) + '</td><td>' + esc(r.until) + '</td></tr>').join('') + '</tbody></table>';
@@ -519,6 +609,9 @@
     $('clusterSummary').innerHTML = '<span class="badge ok">集群互联正常</span><span>成员 <b>' + members.length + '</b> 台（1 主 + ' + (members.length - 1) + ' 子）</span>'
       + '<span>评分准入 ≥ <b>75%</b>（丢包 60% &gt; 抖动 28% &gt; 延迟 12%）</span><span>延迟 ≤ 120ms / 丢包 ≤ 10%</span>';
     $('pendingBox').classList.toggle('hidden', !S.pending);
+    $('blockListInfo').textContent = S.blocked.length ? ('当前永久拒绝名单 ' + S.blocked.length + ' 台（可随时撤回）：') : '当前永久拒绝名单为空';
+    $('blockListBox').innerHTML = S.blocked.map((b) => '<div class="stepLine fail" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>拒绝节点 <b>' + esc(b.name) + '</b>（<code>' + esc(b.id.slice(0, 8)) + '</code>）· ' + esc(b.reason || '') + '</span><button class="btn sm primary" data-revoke="' + esc(b.id) + '" type="button">撤回拒绝</button></div>').join('');
+    syncProbeTargets();
     $('offlineBox').classList.toggle('hidden', !S.nodes.some((n) => n.offline));
     $('memberTable').innerHTML = '<table><thead><tr><th>节点</th><th>集群地址</th><th>直连状态</th><th>评分</th><th>抖动</th><th>RTT</th><th>丢包</th><th>版本</th><th>载荷 / 房间</th><th>操作</th></tr></thead><tbody>'
       + S.nodes.map((n) => '<tr><td><b>' + esc(n.name) + '</b>' + (n.my ? ' <span class="badge">主服</span>' : '') + '</td>'
@@ -556,6 +649,15 @@
     $('childView').classList.toggle('hidden', S.role !== 'child' || !S.logged);
     $('loginView').classList.toggle('hidden', S.logged);
     $('clusterMasterOnly').classList.toggle('hidden', S.role !== 'master');
+    if ($('navCluster')) $('navCluster').classList.toggle('hidden', S.role !== 'master');
+    const pg = S.page || 'ov';
+    if (pg === 'cluster' && S.role !== 'master') S.page = 'ov';
+    const cur = S.page || 'ov';
+    document.querySelectorAll('#fullView [data-page]').forEach((el) => {
+      const isCluster = el.id === 'clusterMasterOnly';
+      el.classList.toggle('pg-on', el.getAttribute('data-page') === cur && (!isCluster || S.role === 'master'));
+    });
+    document.querySelectorAll('#pnav button').forEach((b) => b.classList.toggle('primary', b.dataset.pg === cur));
     for (const b of $('roleTabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.role === S.role);
     if (S.logged) (S.role === 'child' ? renderChild : renderFull)();
   }
@@ -571,9 +673,32 @@
   setInterval(tick, 2000);
 
   // ---------------- 交互 ----------------
+  $('pnav').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-pg]'); if (!b) return;
+    S.page = b.dataset.pg; render();
+  });
+  document.querySelectorAll('[data-dr]').forEach((b) => {
+    b.onclick = () => {
+      const now = Date.now(), span = { '1h': 3600000, '24h': 86400000, '7d': 7 * 86400000, '30d': 30 * 86400000 }[b.dataset.dr] || 86400000;
+      $('dsTo').value = localDt(now); $('dsFrom').value = localDt(now - span);
+      $('dsKind').value = ''; $('dsIp').value = ''; $('dsCountry').value = ''; $('dsAsn').value = ''; $('dsQ').value = '';
+      dsQuery(); toast('已按时间范围筛选演示数据');
+    };
+  });
+  if ($('btnDsQuery')) {
+    $('btnDsQuery').onclick = dsQuery;
+    $('btnDsPrev').onclick = () => { S.dataOffset = Math.max(0, S.dataOffset - S.dataLimit); renderDataTable(); };
+    $('btnDsNext').onclick = () => { S.dataOffset += S.dataLimit; renderDataTable(); };
+    $('btnDsExport').onclick = () => {
+      const rows = ['time,kind,ip,country,asn,ok,msg'].concat(dsFiltered.map((e) => [new Date(e.ts).toISOString(), e.kind, e.ip, e.country, e.asn, e.ok ? 1 : 0, '"' + e.msg.replace(/"/g, '""') + '"'].join(','))).join('\r\n');
+      try { const blob = new Blob(['\ufeff' + rows], { type: 'text/csv' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'skyduel-data-demo.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); } catch (err) {}
+      toast('已导出当前筛选结果 CSV（演示数据）');
+    };
+    $('btnDsQuery').click();
+  }
   $('roleTabs').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-role]'); if (!b) return;
-    S.role = b.dataset.role; render();
+    S.role = b.dataset.role; S.page = 'ov'; render();
     toast('已切换到' + (S.role === 'master' ? '主服务器后台（完整功能 + 集群统管）' : (S.role === 'solo' ? '单服务器后台（完整功能）' : '子服务器后台（精简）')));
   });
   $('lgBtn').onclick = () => { S.logged = true; render(); toast('已登录（演示模式）'); };
@@ -596,13 +721,13 @@
   });
   $('btnSaveRun').onclick = () => { audit('config · 运行参数已保存'); toast('运行参数已热生效（模拟）'); };
   $('btnSaveUpd').onclick = () => { S.autoUpdate = $('cf_autoUpdate').checked; S.updateTime = $('cf_updateTime').value; S.maintenance = $('cf_maintenanceEnabled').checked; audit('config · 自动更新 ' + (S.autoUpdate ? '开' : '关') + ' 时间 ' + S.updateTime); toast('自动更新配置已保存（模拟）'); };
-  $('btnCheckUpdate').onclick = () => toast('当前已是服务端 v2.4.0（模拟检查）');
+  $('btnCheckUpdate').onclick = () => toast('当前已是服务端 v2.6.0（模拟检查）');
   $('btnRestart').onclick = () => { audit('restart'); toast('服务器重启中，约数秒后恢复（模拟）'); };
   $('btnSaveAccount').onclick = () => { audit('set-admin ' + $('ac_user').value + ' / set-password'); $('ac_pass').value = ''; toast('账号安全已保存，其它登录会话已失效（模拟）'); };
 
   $('btnSaveMode').onclick = () => {
     S.mode = $('cf_serverMode').value; S.maxLoad = Math.max(2, Number($('cf_maxLoad').value) || 60);
-    S.maxRooms = Math.max(1, Number($('cf_maxHostRooms').value) || 4); S.aiFill = $('cf_hostAiFill').checked;
+    S.maxRooms = Math.max(1, Number($('cf_maxHostRooms').value) || 4);
     audit('config · 模式=' + S.mode + ' 最大载荷=' + S.maxLoad); toast('已热生效：后续接入按新模式和载荷执行');
   };
   function ipToInt(ip) { const p = String(ip).split('.').map(Number); if (p.length !== 4 || p.some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return null; return (((p[0] * 256 + p[1]) * 256 + p[2]) * 256 + p[3]) >>> 0; }
@@ -628,7 +753,18 @@
   $('btnAdmissionReject').onclick = () => { S.pending = false; audit('cluster.rejectAdmission · 手动拒绝本次入群'); toast('已手动拒绝本次入群申请（模拟）'); };
   $('btnAdmissionBan').onclick = () => { S.pending = false; audit('cluster.block · 拒绝并永久禁止 c9d0e1f2 加入'); toast('已拒绝并永久禁止该节点再加入（模拟）'); };
   $('btnAdmissionAccept').onclick = () => toast('同意后仍须全员双向实连与评分达标才会放行（模拟）');
-  $('btnBlockNode').onclick = () => { const id = $('blockNodeId').value.trim(); if (!id) return toast('请填写节点 ID'); $('blockNodeId').value = ''; audit('cluster.block · ' + id); toast('已把 ' + id.slice(0, 8) + ' 加入永久拒绝名单（模拟）'); };
+  $('btnBlockNode').onclick = () => {
+    const id = $('blockNodeId').value.trim(); if (!id) return toast('请填写节点 ID');
+    S.blocked.unshift({ id, name: '节点 ' + id.slice(0, 8), reason: '管理员手动加入拒绝名单' });
+    $('blockNodeId').value = ''; audit('cluster.block · ' + id); render(); toast('已把 ' + id.slice(0, 8) + ' 加入永久拒绝名单，可在下方名单中撤回（模拟）');
+  };
+  $('blockListBox').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-revoke]'); if (!b) return;
+    const id = b.dataset.revoke, n = S.blocked.find((x) => x.id === id);
+    S.blocked = S.blocked.filter((x) => x.id !== id);
+    audit('cluster.unblock · 撤回对 ' + ((n && n.name) || id) + ' 的拒绝'); render();
+    toast('已撤回对「' + ((n && n.name) || id) + '」的永久拒绝，对方可重新申请入群（模拟）');
+  });
   $('btnCopyInvite').onclick = () => { if (navigator.clipboard) navigator.clipboard.writeText($('inviteCmd').textContent).catch(() => {}); audit('cluster.invite · 复制子服加入命令'); toast('已复制子服加入命令（真实使用时替换主服地址与集群密钥）', 5000); };
   $('btnSaveCluster').onclick = () => { audit('config · 评分下限=' + $('cf_clusterMinScore').value + ' 错峰=' + $('cf_clusterUpdateStaggerSec').value + 's'); toast('集群阈值已保存（模拟）'); };
   $('btnRollingUpdate').onclick = () => {
@@ -636,17 +772,33 @@
     audit('cluster.rollingUpdate · 子服逐台错峰 ' + $('cf_clusterUpdateStaggerSec').value + 's → 主服');
     toast('已触发集群分批更新：子服 1 台（成功 1）+ 主服（模拟）', 5000);
   };
+  function syncProbeTargets() {
+    const fromSel = $('probeFrom'), tgtSel = $('probeTarget');
+    if (!fromSel || !tgtSel) return;
+    const curFrom = fromSel.value;
+    fromSel.innerHTML = '<option value="">主服务器发起</option>' + S.nodes.filter((n) => !n.my && n.state === '在线').map((n) => '<option value="' + esc(n.id) + '">' + esc(n.name) + ' 发起</option>').join('');
+    if ([...fromSel.options].some((o) => o.value === curFrom)) fromSel.value = curFrom;
+    const from = fromSel.value, curT = tgtSel.value;
+    tgtSel.innerHTML = '<option value="">自定义地址</option>' + S.nodes.filter((n) => !n.my && n.id !== from).map((n) => '<option value="' + esc(n.id) + '">' + esc(n.name) + (n.offline ? '（离线）' : '') + '</option>').join('');
+    if ([...tgtSel.options].some((o) => o.value === curT)) tgtSel.value = curT;
+  }
+  if ($('probeFrom')) $('probeFrom').addEventListener('change', syncProbeTargets);
+  if ($('probeTarget')) $('probeTarget').addEventListener('change', () => { const t = $('probeTarget'); const m = S.nodes.find((n) => n.id === t.value); if (m && m.url) $('probeUrl').value = m.url; });
   $('btnProbe').onclick = () => {
     const from = $('probeFrom').value, tid = $('probeTarget').value, url = $('probeUrl').value.trim();
+    if (from && tid && from === tid) return toast('不能自己测自己：请选择与发起方不同的目标节点');
+    if (!tid && from) { const fm = S.nodes.find((n) => n.id === from); if (fm && url === fm.url) return toast('不能自己测自己：目标地址就是发起方自己'); }
     const loss = Number((rnd(0, 3)).toFixed(1)), jitter = Number((rnd(1, 9)).toFixed(1)), rtt = Number((rnd(20, 70)).toFixed(1));
     const sc = netScore({ loss, jitter, rtt }), ok = sc >= 75 && loss <= 10 && rtt <= 120;
-    const targetName = tid || url;
-    $('probeResult').innerHTML = (from ? esc(from) : '主服务器') + ' → <b>' + esc(targetName) + '</b> · <span class="badge ' + (ok ? 'ok' : 'red') + '">' + (ok ? '达标' : '不达标') + '</span> 评分 <b>' + sc + '%</b> · 丢包 ' + loss + '% · 抖动 ' + jitter + 'ms · 延迟 ' + rtt + 'ms';
+    const tm = S.nodes.find((n) => n.id === tid);
+    const targetName = tm ? tm.name : (url || '目标节点');
+    const fromName = from ? ((S.nodes.find((n) => n.id === from) || {}).name || '子服') : '主服务器';
+    $('probeResult').innerHTML = esc(fromName) + ' → <b>' + esc(targetName) + '</b> · <span class="badge ' + (ok ? 'ok' : 'red') + '">' + (ok ? '达标' : '不达标') + '</span> 评分 <b>' + sc + '%</b> · 丢包 ' + loss + '% · 抖动 ' + jitter + 'ms · 延迟 ' + rtt + 'ms';
     if (!ok) {
-      $('probeWarn').innerHTML = '目标节点本次互测未达标；<b>不会自动删除该节点</b>，是否手动移出？ <button class="btn sm danger" id="btnProbeRemove" type="button">是否手动移出？</button>';
+      $('probeWarn').innerHTML = '目标节点本次互测未达标；<b>不会自动删除该节点</b>，是否手动移出？ <button class="btn sm danger" id="btnProbeRemove" data-name="' + esc(targetName) + '" data-id="' + esc(tid) + '" type="button">是否手动移出？</button>';
       $('probeWarn').classList.remove('hidden');
     } else $('probeWarn').classList.add('hidden');
-    audit('cluster.probe · ' + (from || '主服') + ' → ' + targetName + ' 评分 ' + sc + '%');
+    audit('cluster.probe · ' + fromName + ' → ' + targetName + ' 评分 ' + sc + '%');
   };
   function askRemove(name, nodeId) {
     if (!confirm('确定把「' + name + '」从集群中移出？\n取消则只保留离线/未达标提示，不自动删除。')) return;
@@ -661,7 +813,8 @@
     const rm = e.target.closest('[data-askremove]'); if (rm) askRemove(rm.dataset.name, rm.dataset.askremove);
   });
   $('probeWarn').addEventListener('click', (e) => {
-    if (e.target.closest('#btnProbeRemove')) askRemove($('probeTarget').selectedOptions[0] ? $('probeTarget').selectedOptions[0].textContent : '目标节点', '');
+    const b = e.target.closest('#btnProbeRemove');
+    if (b) askRemove(b.dataset.name || '目标节点', b.dataset.id || '');
   });
 
   function openCtrl(id) {

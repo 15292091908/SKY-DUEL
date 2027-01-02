@@ -173,6 +173,7 @@ class ClusterManager {
     this.joinLog.unshift({ ts: Date.now(), ok: !!ok, msg: String(msg || '').slice(0, 240) });
     if (this.joinLog.length > 40) this.joinLog.length = 40;
     this.ctx.log('[cluster]', msg);
+    if (this.ctx.onClusterLog) { try { this.ctx.onClusterLog(ok, msg); } catch (e) {} }
   }
 
   updateSelfStats(stats) {

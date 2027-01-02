@@ -31,6 +31,10 @@ sudo skyduel-match host-setup              # 手动安装 / 修复 Chrome 与游
 - **严格全员准入（A/B/C 规则 + 双向实连 + 加权评分 + 主服拒绝权）**：新子服 C 申请入群时，主服协调 C 与「主服自己 + 所有现有子服」逐一直连：既有 C→现有成员测速，也让每个现有成员主动反向实连 C 的 `nodePublicUrl`（连续 3 次失败即否决）。评分公式与客户端一致（丢包 60% > 抖动 28% > 延迟 12%），须满足 `score ≥ cluster-min-score`（默认 75%）且丢包/延迟未超红线（默认 10% / 120ms）；**任一现有成员不通过，主服整体拒绝 C** 并通知所有成员中止候选关系。主服后台「待处理入群申请」也可**手动拒绝本次加入**或**拒绝并永久禁止**，另有按节点 ID 的永久拒绝名单（`cluster reject-admission / reject / unblock`）。
 - **失联/复测不过不自动删除**：已入群子服失联超过 15 秒只标记离线（玩家名单隐藏、受影响跨服对局兜底），不会自动从集群成员名单移除，后台与日志提示「是否手动移出？」；恢复连接后自动清除离线标记。主服互测区可指定任意在线子服实测另一台子服的评分/丢包/抖动/延迟，未达标同样只提示不自动删（`cluster probe <节点或地址> --from <发起子服ID>`）。
 - **集群版本与分批更新**：各节点本机每日 00:00 自动更新（23:55 停新接入）；主服汇总各成员版本号并在不一致时提示，可「协调集群分批更新」按 `cluster-update-stagger`（默认 30 秒）逐台错峰下发更新最后更新主服（`cluster rolling-update`）。
+- **主服汇总全部子服**：主服 `/admin/api/stats` 的 `aggregate` 汇总本机与所有子服最新上报（在线、排队、载荷、房间、收发流量、匹配/完成/重排次数、节点列表），后台顶部统计卡与流量/连接曲线按汇总显示并注明本机/子服拆分。
+- **运行数据筛选**：`dataLogEnabled`（默认开）、`dataRetentionDays`（1~30，默认 30）、`dataMaxMB`（默认 200）写入 `数据目录/data/events-YYYY-MM-DD.jsonl`，记录 conn（连接）、match（成组）、acl_deny（拦截）、cluster（节点事件）、alert（告警）等；IP 的归属国家/ASN 异步补齐并缓存 24h。超保留天数、超总容量或磁盘剩余不足时自动删除最旧日档（至少保留当天）。后台「数据筛选」页/CLI `data query` 支持按时间范围（最长 30 天）、地点/国家码、IP 或前缀、ASN、类型、关键词筛选，并可导出 CSV；`data prune` 手动清理，`data stats` 查看占用。
+- **后台按功能分页**：总览与流量 / 域名与 DDNS（同一页）/ 匹配与载荷 / 安全与账号 / 集群管理 / 运行与更新 / 数据筛选；永久拒绝名单在集群页逐条列出并可点「撤回拒绝」。
+- **互测禁止自测**：后台互测选择发起方后，目标下拉自动排除发起方自己；后端与 CLI 同样拒绝「发起方=目标」的请求。
 - **无域名子服与浏览器混合内容**：HTTPS 游戏页不会直接连接子服明文 `ws://`，而是自动走主服 `wss://` 的 `/edge/<节点ID>/…` 转发（附集群密钥签名的真实玩家 IP 供 ACL/限流判断），因此子服免域名、免证书不会被浏览器拒绝。
 - **控制与统计同步**：子服每 1.5 秒向主服上报模式/载荷/房间/流量；主服汇总后同步给全部节点，供 `/servers` 名单、跨服托管选房与后台展示使用。
 
@@ -44,8 +48,13 @@ sudo skyduel-match set node-public-url "wss://match.example.com"   # 或 ws://�
 sudo skyduel-match cluster invite          # 打印含密钥的子服加入命令
 sudo skyduel-match cluster reject-admission [--permanent]   # 手动拒绝当前入群申请
 sudo skyduel-match cluster reject <节点ID> / unblock <节点ID> # 永久拒绝 / 解除
-sudo skyduel-match cluster probe <地址或节点ID> [--from <子服ID>] # 指定发起方互测评分
+sudo skyduel-match cluster probe <地址或节点ID> [--from <子服ID>] # 指定发起方互测评分（不能选自己）
 sudo skyduel-match cluster rolling-update  # 错峰分批更新整群
+sudo skyduel-match data stats              # 运行数据目录占用 / 保留天数 / 每日条数
+sudo skyduel-match data query --from 2027-01-01 --to 2027-01-02 --country CN --asn AS4134 --kind conn --ip 203.0.113. --q 关键词
+sudo skyduel-match data prune              # 手动清理超期/超容量旧数据
+sudo skyduel-match set data-retention-days 30   # 保留天数（1~30）
+sudo skyduel-match set data-max-mb 200          # 数据目录最大占用（MB）
 
 # 子服（已有服务器切换为子服）：
 sudo skyduel-match cluster join ws://1.1.1.1:8788 <集群密钥> --name 杭州服
@@ -111,12 +120,11 @@ sudo skyduel-match update [--force] / restart / logs / uninstall
 ### 5.3 黑白名单（IP / 地区 / ASN，支持限时）
 `off / blacklist / whitelist` 三种模式，优先级 `block > allow > 模式`。规则支持 IPv4/IPv6 CIDR、国家/地区码（含 `LOCAL` 内网）、ASN。**限时规则**：CLI `acl add 1.2.3.4 block "临时封禁" --for 2h`（支持 `s/m/h/d`），后台添加规则可选永久 / 1 小时 / 1 天 / 7 天，到期自动失效并清理。被拒玩家收到 `denied` 与 close code `4003`，客户端不自动重连。
 
-### 5.4 跨服撮合、托管选房、约战口令与 AI 补位
+### 5.4 跨服撮合、托管选房与约战口令
 - 队列按 `玩法|人数|歼灭死斗|服务模式|约战口令` 合并，纯匹配只配纯匹配、托管只配托管；原子预约锁防止一人进两局。
 - **纯匹配跨服**：通过 Mesh 直连转发 SDP 做防伪造校验，玩家建立真实 WebRTC P2P 后 `done` 跨服同步并断开各自本地匹配服。
 - **托管跨服**：跨服托管按各候选归属服的实时载荷/房间占用**自动选最优房主服**（`host-select-strategy smart`，也可设 `queue` 沿用原协调者）；玩家连自己归属服的 `/play`，由归属服经集群直连管道桥到房主服；房主服宕机时归属服以 4100 `hostLost` 关闭玩家连接，客户端自动回匹配队列并重选在线节点。
 - **约战口令**：匹配面板可填 2~12 位口令或点「复制邀请链接」发给好友（链接含主服地址/玩法/人数/规则/口令，好友打开填名字自动进入）。同口令玩家在 `party-wait` 秒内优先凑齐并整组进同一批次，不被野排拆散。
-- **托管 AI 补位**（`host-ai-fill on`，默认关）：托管一体 + **空战对决 · 歼灭** 队列差 1~2 人（`host-ai-fill-max`，默认 2）且等待超过 `host-ai-fill-delay`（默认 20 秒）时，服务器在裁判房主本地生成 `AI-1`/`AI-2` 补位开局（名单/HUD 明确标注 AI，机炮对战；其它玩法与死斗暂不支持 AI 补位，仍需真人满员）。
 - **纯匹配房主故障切换**：当前房主 `p2p-failover` 秒（默认 9）内未能让全组建立 P2P，或玩家上报 P2P 失败，服务器自动换下一位房主重试（最多 `p2p-max-tries`，默认 3 位）；全失败整组重新匹配并优先重聚。客户端匹配页提供「连接诊断」面板，记录选服/连接/换房主事件与原因，多次失败建议改用托管一体服。
 
 ### 5.5 监控告警与操作审计
@@ -142,7 +150,8 @@ sudo skyduel-match update [--force] / restart / logs / uninstall
 | `child-admin.html` | 子服本地后台：仅流量图、连接状态、断开/重启/关闭 |
 | `acl.js` | IP/CIDR（v4/v6）、国家/地区、ASN 规则与限时规则、GeoIP 缓存 |
 | `ddns.js` | Cloudflare / DNSPod / 阿里云 / Webhook DDNS |
-| `host-runner.js` | 托管房主运行器：无头 Chrome 池、预热、回环桥、玩家/隧道管道、AI 补位槽位配置 |
+| `host-runner.js` | 托管房主运行器：无头 Chrome 池、预热、回环桥、玩家/隧道管道 |
+| `datalog.js` | 运行数据日志：按天 JSONL、30 天保留、超容/磁盘不足自动删旧档、多维筛选与 CSV |
 | `wsutil.js` / `wsclient.js` | 零依赖 RFC6455 服务端封装与客户端（ws/wss） |
 | `domain.sh` / `host-setup.sh` | 域名测试绑定/恢复；托管环境安装 |
 | `game-bundle.tar.gz` | 托管房主页面游戏静态包（`gen-manifest.js` 确定性生成） |

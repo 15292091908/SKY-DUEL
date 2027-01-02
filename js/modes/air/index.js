@@ -12,9 +12,9 @@
 //   net.js     联机契约（组队/地面载具/同步字段）
 //   maps.js + maps/  本模式的地图目录与地形文件
 //   lobby.css  本模式的大厅皮肤（切到本模式时动态注入）
-import { AirBot } from './ai.js?v=1630';
-import { partDamageAir } from '../../damage.js?v=1630';   // 全游戏部位倍率表（v3.32.9 合表）
-import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1630';   // v3.44 练习编成零件
+import { AirBot } from './ai.js?v=1631';
+import { partDamageAir } from '../../damage.js?v=1631';   // 全游戏部位倍率表（v3.32.9 合表）
+import { addBotPlane, nextBotId, nameBot } from '../../practice-units.js?v=1631';   // v3.44 练习编成零件
 
 export const MODE = {
 
@@ -75,13 +75,3 @@ export function spawnPractice(ctx) {
     }
   }
 }
-
-// 托管 AI 补位（仅服务器裁判房主本地调用）：按服务端分配的 id/队伍/槽位创建受 AirBot 控制的飞机并登记进 planes
-export function spawnAiUnit(ctx, p) {
-  const fp = ctx.buildAir(ctx.color);
-  ctx.scene.add(fp.group);
-  const b = new AirBot(fp); b.id = p.id;
-  return addBotPlane(p.id, fp, p.team, p.slot, b);
-}
-MODE.spawnAiUnit = spawnAiUnit;
-

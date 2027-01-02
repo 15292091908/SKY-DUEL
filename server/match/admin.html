@@ -71,6 +71,9 @@
   pre.log{background:#0f172a;color:#dbeafe;border-radius:12px;padding:12px;font-size:12px;line-height:1.6;max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-all}
   code.inline{font-family:Consolas,monospace;font-size:12px;color:#1d4ed8;word-break:break-all}
   .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .pnav{position:sticky;top:52px;z-index:9;display:flex;gap:6px;flex-wrap:wrap;background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);padding:8px 10px;border-radius:14px;margin-bottom:14px;border:1px solid rgba(37,99,235,.12)}
+  #dashView [data-page]{display:none}
+  #dashView [data-page].pg-on{display:block}
 </style>
 </head>
 <body>
@@ -99,8 +102,17 @@
 
   <div class="wrap">
     <div id="noticeBanner" class="errBanner hidden"></div>
+    <div class="pnav" id="pnav">
+      <button class="btn sm primary" data-pg="ov" type="button">总览与流量</button>
+      <button class="btn sm" data-pg="domain" type="button">域名与 DDNS</button>
+      <button class="btn sm" data-pg="match" type="button">匹配与载荷</button>
+      <button class="btn sm" data-pg="security" type="button">安全与账号</button>
+      <button class="btn sm" data-pg="cluster" type="button">集群管理</button>
+      <button class="btn sm" data-pg="ops" type="button">运行与更新</button>
+      <button class="btn sm" data-pg="data" type="button">数据筛选</button>
+    </div>
 
-    <div class="grid g4">
+    <div class="grid g4" data-page="ov">
       <div class="card stat"><div class="k">在线连接</div><div class="v" id="stOnline">0</div></div>
       <div class="card stat"><div class="k">排队人数</div><div class="v" id="stQueued">0</div></div>
       <div class="card stat"><div class="k">服务器载荷 / 最大载荷</div><div class="v" id="stLoad">0 / 0</div><div class="s" id="stLimitSub">限流排队 0 人</div></div>
@@ -111,7 +123,7 @@
       <div class="card stat"><div class="k">运行时长</div><div class="v" id="stUptime" style="font-size:21px">-</div></div>
     </div>
 
-    <div class="grid g2" style="margin-top:18px">
+    <div class="grid g2" style="margin-top:18px" data-page="ov">
       <div class="card">
         <h2>实时流量</h2>
         <div class="lg"><span><i class="dot" style="background:#2563eb"></i>接收 KB/s</span><span><i class="dot" style="background:#f97316"></i>发送 KB/s</span></div>
@@ -124,7 +136,7 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="match">
       <h2>双模式与服务器载荷</h2>
       <div class="frow"><label>服务器模式</label>
         <select id="cf_serverMode">
@@ -145,7 +157,7 @@
       <div id="hostRoomList" style="margin-top:10px"></div>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="security">
       <h2>黑白名单（IP / 地区 / ASN）</h2>
       <div class="frow"><label>名单模式</label>
         <select id="cf_aclMode">
@@ -185,7 +197,7 @@
       <div id="aclDenyList" style="margin-top:10px"></div>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="domain">
       <h2>DDNS 动态域名</h2>
       <div class="frow"><label>启用 DDNS 自动更新</label><input type="checkbox" id="cf_ddnsEnabled"></div>
       <div class="frow"><label>DDNS 服务商</label>
@@ -208,7 +220,7 @@
       <div class="steps" id="ddnsLogs"></div>
     </div>
 
-    <div class="card" id="clusterCard">
+    <div class="card" id="clusterCard" data-page="cluster">
       <h2>多服务器集群（主服务器 + 子服务器）<span class="badge" id="clusterBadge">未开启</span></h2>
       <div id="clusterRejectBox" class="errBanner hidden"></div>
       <div class="kv" id="clusterSummary"></div>
@@ -314,10 +326,11 @@
         <button class="btn danger" id="btnClusterBlock" type="button">加入拒绝名单</button>
         <span class="hint" id="blockListInfo"></span>
       </div>
+      <div id="blockListBox" class="steps" style="margin-top:4px"></div>
       <div class="steps" id="clusterLogs"></div>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="ops">
       <h2>告警与撮合容错</h2>
       <div class="grid g2">
         <div>
@@ -335,9 +348,6 @@
         <div>
           <div class="frow"><label>跨服托管选房</label><select id="cf_hostSelectStrategy"><option value="smart">smart 自动选载荷最低的房主服</option><option value="queue">queue 沿用原协调者</option></select></div>
           <div class="frow"><label>约战等待（秒）</label><input type="number" id="cf_partyWaitSec" min="0" max="120"></div>
-          <div class="frow"><label>托管 AI 补位</label><input type="checkbox" id="cf_hostAiFill"></div>
-          <div class="frow"><label>AI 补位等待（秒）</label><input type="number" id="cf_hostAiFillDelaySec" min="5" max="300"></div>
-          <div class="frow"><label>单局最多 AI 数</label><input type="number" id="cf_hostAiFillMax" min="1" max="4"></div>
           <div class="frow"><label>单次房主等待（秒）</label><input type="number" id="cf_p2pFailoverSec" min="4" max="60"></div>
           <div class="frow"><label>最多尝试房主数</label><input type="number" id="cf_p2pMaxHostTries" min="1" max="5"></div>
           <div class="toolbar"><button class="btn primary" id="btnSaveMatchOpts">保存撮合容错配置</button></div>
@@ -346,13 +356,13 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="ops">
       <h2>操作审计（最近 25 条）</h2>
       <div class="steps" id="auditList"><div class="hint">暂无记录</div></div>
       <div class="hint" style="margin-top:8px" id="auditFilePath"></div>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="domain">
       <h2>域名与端口</h2>
       <div class="kv" id="curBindInfo"></div>
       <div class="frow"><label>域名</label><input type="text" id="domName" placeholder="match.example.com"></div>
@@ -369,12 +379,12 @@
       <button class="btn primary" id="btnSavePorts">保存端口</button>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="ov">
       <h2>队列分布</h2>
       <div id="queueTable"><div class="hint">暂无排队</div></div>
     </div>
 
-    <div class="grid g2">
+    <div class="grid g2" data-page="ops">
       <div class="card">
         <h2>运行参数</h2>
         <div class="frow"><label>服务器备注</label><input type="text" id="cf_serverNote" maxlength="60" placeholder="展示给玩家"></div>
@@ -397,7 +407,42 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" data-page="data">
+      <h2>运行数据筛选（连接 / 匹配 / 拦截 / 集群事件）<span class="badge" id="dataRetainBadge">保留 30 天</span></h2>
+      <div class="kv" id="dataStatsInfo"></div>
+      <div class="toolbar">
+        <button class="btn sm" data-dr="1h" type="button">近 1 小时</button>
+        <button class="btn sm" data-dr="24h" type="button">近 24 小时</button>
+        <button class="btn sm" data-dr="7d" type="button">近 7 天</button>
+        <button class="btn sm" data-dr="30d" type="button">近 30 天</button>
+        <span class="hint">从</span><input type="datetime-local" class="inp" id="dfFrom" style="max-width:190px">
+        <span class="hint">到</span><input type="datetime-local" class="inp" id="dfTo" style="max-width:190px">
+      </div>
+      <div class="toolbar">
+        <select id="dfKind" class="inp"><option value="">全部类型</option><option value="conn">conn 连接</option><option value="match">match 成组</option><option value="acl_deny">acl_deny 拦截</option><option value="cluster">cluster 集群</option><option value="alert">alert 告警</option></select>
+        <input class="inp" id="dfIp" placeholder="IP 或前缀（203.0.113.）" style="max-width:170px">
+        <input class="inp" id="dfCountry" placeholder="地点/国家码（CN/US/LOCAL）" style="max-width:160px">
+        <input class="inp" id="dfAsn" placeholder="ASN（AS4134）" style="max-width:130px">
+        <input class="inp" id="dfQ" placeholder="关键词（消息/备注）" style="max-width:150px">
+        <button class="btn primary" id="btnDataQuery" type="button">筛选</button>
+        <button class="btn" id="btnDataExport" type="button">导出 CSV</button>
+        <button class="btn danger" id="btnDataPrune" type="button">立即清理旧数据</button>
+      </div>
+      <div class="twrap" id="dataTable"><div class="hint">点击「筛选」加载数据</div></div>
+      <div class="toolbar" style="margin-top:8px">
+        <button class="btn sm" id="btnDataPrev" type="button">上一页</button>
+        <span class="hint" id="dataPageInfo"></span>
+        <button class="btn sm" id="btnDataNext" type="button">下一页</button>
+      </div>
+      <div style="border-top:1px solid rgba(15,23,42,.08);margin:12px 0 10px"></div>
+      <div class="frow"><label>记录运行数据</label><input type="checkbox" id="cf_dataLogEnabled"></div>
+      <div class="frow"><label>保留天数（1~30）</label><input type="number" id="cf_dataRetentionDays" min="1" max="30"></div>
+      <div class="frow"><label>数据目录最大占用（MB）</label><input type="number" id="cf_dataMaxMB" min="10" max="5000"></div>
+      <button class="btn primary" id="btnSaveDataCfg" type="button">保存数据设置</button>
+      <div class="hint" style="margin-top:6px">事件按天写入数据目录 JSONL；超过保留天数、超过最大占用或磁盘剩余不足时自动删除最旧日档（至少保留当天）。筛选时间范围最长 30 天。</div>
+    </div>
+
+    <div class="card" data-page="security">
       <h2>账号安全</h2>
       <div class="frow"><label>用户名</label><input type="text" id="ac_user" maxlength="32"></div>
       <div class="frow"><label>新密码（留空不改）</label><input type="password" id="ac_newPass" placeholder="至少 6 位" autocomplete="new-password"></div>
@@ -498,9 +543,6 @@
 
     setValIfNotFocus('cf_hostSelectStrategy', c.hostSelectStrategy || 'smart');
     setValIfNotFocus('cf_partyWaitSec', c.partyWaitSec != null ? c.partyWaitSec : 10);
-    setChkIfNotFocus('cf_hostAiFill', c.hostAiFill);
-    setValIfNotFocus('cf_hostAiFillDelaySec', c.hostAiFillDelaySec || 20);
-    setValIfNotFocus('cf_hostAiFillMax', c.hostAiFillMax || 2);
     setValIfNotFocus('cf_p2pFailoverSec', c.p2pFailoverSec || 9);
     setValIfNotFocus('cf_p2pMaxHostTries', c.p2pMaxHostTries || 3);
 
@@ -683,18 +725,10 @@
       $('clusterVersionBox').classList.remove('hidden');
     } else $('clusterVersionBox').classList.add('hidden');
 
-    $('blockListInfo').textContent = (cl.blockedList && cl.blockedList.length) ? ('当前拒绝名单 ' + cl.blockedList.length + ' 台：' + cl.blockedList.map((b) => b.name).join('、')) : '';
-    const fromSel = $('probeFrom'), targetSel = $('probeTarget');
-    if (fromSel) {
-      const cur = fromSel.value;
-      fromSel.innerHTML = '<option value="">主服务器发起</option>' + mems.filter((m) => !m.self && m.connected && !m.offline).map((m) => '<option value="' + esc(m.nodeId) + '">' + esc(m.name) + ' 发起</option>').join('');
-      fromSel.value = cur;
-    }
-    if (targetSel) {
-      const cur = targetSel.value;
-      targetSel.innerHTML = '<option value="">自定义地址</option>' + mems.filter((m) => !m.self).map((m) => '<option value="' + esc(m.nodeId) + '">' + esc(m.name) + '</option>').join('');
-      targetSel.value = cur;
-    }
+    const blist = cl.blockedList || [];
+    $('blockListInfo').textContent = blist.length ? ('当前永久拒绝名单 ' + blist.length + ' 台（可随时撤回）：') : '当前永久拒绝名单为空';
+    $('blockListBox').innerHTML = blist.map((b) => '<div class="stepLine fail" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>拒绝节点 <b>' + esc(b.name || '') + '</b> (<code>' + esc(String(b.nodeId || '').slice(0, 8)) + '</code>) · ' + esc(b.reason || '') + '</span><button class="btn sm primary" data-cl-unblock="' + esc(b.nodeId) + '" type="button">撤回拒绝</button></div>').join('');
+    renderProbeSelects(mems);
 
     $('clusterMembersTable').innerHTML = mems.length
       ? '<table><thead><tr><th>名称</th><th>角色</th><th>节点ID</th><th>互联地址</th><th>版本</th><th>状态</th><th>模式</th><th>载荷</th><th>托管房</th><th>评分 / 抖动</th><th>RTT</th><th>操作</th></tr></thead><tbody>'
@@ -792,6 +826,91 @@
     } catch (e) { toast(e.message || '操作失败', 6000); }
   }
 
+  let curPage = 'ov';
+  function showPage(pg) {
+    curPage = pg;
+    document.querySelectorAll('#dashView [data-page]').forEach((el) => el.classList.toggle('pg-on', el.getAttribute('data-page') === pg));
+    document.querySelectorAll('#pnav button').forEach((b) => { b.classList.toggle('primary', b.dataset.pg === pg); });
+    if (pg === 'ov' && lastData) renderOverviewCharts(lastData);
+    if (pg === 'data' && lastData) { try { loadDataStats(); } catch (e) {} }
+  }
+  function renderOverviewCharts(d) {
+    if (curPage !== 'ov' || !d) return;
+    const useAgg = d.clusterRole === 'master' && d.aggregate && Array.isArray(d.aggregate.history) && d.aggregate.history.length;
+    const hist = useAgg ? d.aggregate.history : (d.history || []);
+    drawChart($('cvNet'), [
+      { values: hist.map(x => x.rx / 1024), times: hist.map(x => x.t), color: '#2563eb' },
+      { values: hist.map(x => x.tx / 1024), times: hist.map(x => x.t), color: '#f97316' },
+    ], { minMax: 2 });
+    drawChart($('cvConn'), [
+      { values: hist.map(x => x.online), times: hist.map(x => x.t), color: '#0f172a' },
+      { values: hist.map(x => x.queued), times: hist.map(x => x.t), color: '#0ea5e9' },
+    ], { minMax: 4, intOnly: true });
+  }
+  function renderProbeSelects(mems) {
+    const fromSel = $('probeFrom'), targetSel = $('probeTarget');
+    if (fromSel) {
+      const cur = fromSel.value;
+      fromSel.innerHTML = '<option value="">主服务器发起</option>' + mems.filter((m) => !m.self && m.connected && !m.offline).map((m) => '<option value="' + esc(m.nodeId) + '">' + esc(m.name) + ' 发起</option>').join('');
+      if ([...fromSel.options].some((o) => o.value === cur)) fromSel.value = cur;
+    }
+    fillProbeTargets(mems);
+  }
+  function fillProbeTargets(mems) {
+    const fromSel = $('probeFrom'), targetSel = $('probeTarget');
+    if (!targetSel) return;
+    const from = fromSel ? fromSel.value : '';
+    const cur = targetSel.value;
+    const list = (mems || ((lastData && lastData.cluster && lastData.cluster.members) || [])).filter((m) => !(from && m.nodeId === from));
+    targetSel.innerHTML = '<option value="">自定义地址</option>' + list.map((m) => '<option value="' + esc(m.nodeId) + '">' + esc(m.name) + (m.offline ? '（离线）' : '') + '</option>').join('');
+    if ([...targetSel.options].some((o) => o.value === cur)) targetSel.value = cur;
+  }
+
+  // ---- 数据筛选页 ----
+  let dataOffset = 0, dataTotal = 0, dataLimit = 50;
+  function localDt(ts) { const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+  function setDataRange(kind) {
+    const now = Date.now(); const span = { '1h': 3600000, '24h': 86400000, '7d': 7 * 86400000, '30d': 30 * 86400000 }[kind] || 86400000;
+    $('dfTo').value = localDt(now); $('dfFrom').value = localDt(now - span);
+    dataOffset = 0; queryData();
+  }
+  function dataParams(extra) {
+    const o = { from: $('dfFrom').value ? new Date($('dfFrom').value).getTime() : '', to: $('dfTo').value ? new Date($('dfTo').value).getTime() : '', kind: $('dfKind').value, ip: $('dfIp').value.trim(), country: $('dfCountry').value.trim(), asn: $('dfAsn').value.trim(), q: $('dfQ').value.trim(), limit: dataLimit, offset: dataOffset };
+    if (extra) Object.assign(o, extra);
+    return Object.keys(o).filter((k) => o[k] !== '' && o[k] != null).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
+  }
+  async function loadDataStats() {
+    try {
+      const r = await api('/admin/api/data?action=stats');
+      const st = r.data || {};
+      $('dataRetainBadge').textContent = '保留 ' + st.retentionDays + ' 天 · 上限 ' + st.maxMB + ' MB';
+      $('dataStatsInfo').innerHTML = '<span>文件 <b>' + st.fileCount + '</b> 个</span><span>共 <b>' + (st.totalBytes / 1048576).toFixed(2) + ' MB</b> / <b>' + st.totalLines + '</b> 条</span><span>保留 <b>' + st.retentionDays + '</b> 天（最长 30 天）</span><span>目录上限 <b>' + st.maxMB + ' MB</b></span>' + (st.diskFreeMB != null ? '<span>磁盘剩余 <b>' + st.diskFreeMB + ' MB</b></span>' : '') + (st.prunedFiles ? '<span>已自动清理旧档 <b>' + st.prunedFiles + '</b> 个</span>' : '');
+      $('cf_dataLogEnabled').checked = !!(lastData && lastData.config && lastData.config.dataLogEnabled !== false);
+      $('cf_dataRetentionDays').value = st.retentionDays || 30;
+      $('cf_dataMaxMB').value = st.maxMB || 200;
+    } catch (e) {}
+  }
+  async function queryData() {
+    try {
+      const r = await api('/admin/api/data?' + dataParams());
+      dataTotal = r.total || 0;
+      const items = r.items || [];
+      if (!items.length) $('dataTable').innerHTML = '<div class="hint">没有符合条件的数据（时间范围最长 30 天' + (r.truncated ? '，数据量过大已截断' : '') + '）</div>';
+      else {
+        $('dataTable').innerHTML = '<table><thead><tr><th>时间</th><th>类型</th><th>IP</th><th>地点</th><th>ASN</th><th>结果</th><th>内容</th></tr></thead><tbody>'
+          + items.map((e) => '<tr><td style="white-space:nowrap">' + esc(new Date(e.ts).toLocaleString()) + '</td><td><span class="badge">' + esc(e.kind || '') + '</span></td><td><code class="inline">' + esc(e.ip || '-') + '</code></td><td>' + esc(e.country || '-') + '</td><td>' + esc(e.asn || '-') + '</td><td>' + (e.ok == null ? '-' : (e.ok ? '<span class="badge ok">成功</span>' : '<span class="badge red">失败</span>')) + '</td><td>' + esc(e.msg || '') + (e.meta ? ' <span class="hint">' + esc(JSON.stringify(e.meta)) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table>';
+      }
+      const fromNo = dataTotal ? dataOffset + 1 : 0, toNo = Math.min(dataTotal, dataOffset + items.length);
+      $('dataPageInfo').textContent = '共 ' + dataTotal + ' 条' + (dataTotal ? (' · 当前第 ' + fromNo + '-' + toNo + ' 条') : '') + (r.truncated ? ' · 已截断' : '');
+      $('btnDataPrev').disabled = dataOffset <= 0;
+      $('btnDataNext').disabled = dataOffset + items.length >= dataTotal;
+      loadDataStats();
+      if (r.retention && r.retention.days && r.retention.days.length) {
+        $('dataStatsInfo').innerHTML += '<span style="width:100%;display:block">' + r.retention.days.slice(-7).map((d) => d.day + '：' + d.lines + ' 条 / ' + (d.bytes / 1024).toFixed(1) + 'KB').join('　') + '</span>';
+      }
+    } catch (e) { $('dataTable').innerHTML = '<div class="hint">' + esc(e.message || '查询失败') + '</div>'; }
+  }
+
   async function loadStats(fillForm) {
     try {
       const d = await api('/admin/api/stats');
@@ -803,29 +922,31 @@
       mbMode.className = 'badge ' + (d.config.serverMode === 'host' ? 'ok' : '');
       const mb = $('maintBadge');
       if (d.draining) { mb.textContent = '维护窗口'; mb.className = 'badge warn'; } else { mb.textContent = '正常接单'; mb.className = 'badge'; }
-      $('stOnline').textContent = d.online;
-      $('stQueued').textContent = d.queued;
-      $('stLoad').textContent = (d.loadNow || 0) + ' / ' + d.maxLoad;
-      $('stLimitSub').textContent = '限流排队 ' + (d.limitQueued || 0) + ' 人';
-      $('stGroups').textContent = d.groups;
-      $('stDone').textContent = d.totals.completed;
-      $('stMatchedSub').textContent = '成组 ' + d.totals.matched + ' 次';
-      $('stRequeue').textContent = d.totals.requeue;
-      $('stKickedSub').textContent = '心跳踢出 ' + d.totals.idleKicks;
-      $('stBytes').textContent = fmtBytes(d.totals.bytesIn) + ' / ' + fmtBytes(d.totals.bytesOut);
+      const isAgg = d.clusterRole === 'master' && d.aggregate && d.aggregate.totals;
+      const ag = isAgg ? d.aggregate.totals : null;
+      const childOnline = isAgg ? (d.aggregate.nodes || []).filter((n) => !n.self).reduce((a, n) => a + (Number(n.online) || 0), 0) : 0;
+      const childQueued = isAgg ? (d.aggregate.nodes || []).filter((n) => !n.self).reduce((a, n) => a + (Number(n.queued) || 0), 0) : 0;
+      const childLoad = isAgg ? (d.aggregate.nodes || []).filter((n) => !n.self).reduce((a, n) => a + (Number(n.loadNow) || 0), 0) : 0;
+      const childBytesIn = isAgg ? (d.aggregate.nodes || []).filter((n) => !n.self).reduce((a, n) => a + (Number(n.bytesIn) || 0), 0) : 0;
+      const childBytesOut = isAgg ? (d.aggregate.nodes || []).filter((n) => !n.self).reduce((a, n) => a + (Number(n.bytesOut) || 0), 0) : 0;
+      const childDone = isAgg ? (d.aggregate.nodes || []).filter((n) => !n.self).reduce((a, n) => a + (Number(n.completed) || 0), 0) : 0;
+      $('stOnline').textContent = isAgg ? ag.online : d.online;
+      $('stQueued').textContent = isAgg ? ag.queued : d.queued;
+      $('stLoad').textContent = (isAgg ? ag.loadNow : (d.loadNow || 0)) + ' / ' + (isAgg ? ag.maxLoad : d.maxLoad);
+      $('stLimitSub').textContent = isAgg ? ('本机 ' + d.online + ' 人 · 子服合计 ' + childOnline + ' 人 · 限流排队 ' + (ag.limitQueued || 0) + ' 人') : ('限流排队 ' + (d.limitQueued || 0) + ' 人');
+      $('stGroups').textContent = isAgg ? ag.groups : d.groups;
+      $('stDone').textContent = isAgg ? ag.completed : d.totals.completed;
+      $('stMatchedSub').textContent = isAgg ? ('全集群成组 ' + ag.matched + ' 次 · 本机完成 ' + d.totals.completed + ' · 子服完成 ' + childDone) : ('成组 ' + d.totals.matched + ' 次');
+      $('stRequeue').textContent = isAgg ? ag.requeue : d.totals.requeue;
+      $('stKickedSub').textContent = isAgg ? ('本机 ' + d.online + ' 人在线 · 子服 ' + childOnline + ' 人在线 · 节点 ' + ag.onlineNodes + '/' + ag.nodes) : ('心跳踢出 ' + d.totals.idleKicks);
+      $('stBytes').textContent = isAgg ? (fmtBytes(ag.bytesIn) + ' / ' + fmtBytes(ag.bytesOut)) : (fmtBytes(d.totals.bytesIn) + ' / ' + fmtBytes(d.totals.bytesOut));
+      if (isAgg) $('stBytes').nextElementSibling && ($('stKickedSub').textContent += ' · 子服流量 ' + fmtBytes(childBytesIn) + ' / ' + fmtBytes(childBytesOut));
       $('stUptime').textContent = fmtUptime(d.uptimeSec);
 
       const nb = $('noticeBanner');
       if (d.runtimeNotice) { nb.textContent = d.runtimeNotice; nb.classList.remove('hidden'); } else nb.classList.add('hidden');
 
-      drawChart($('cvNet'), [
-        { values: d.history.map(x => x.rx / 1024), times: d.history.map(x => x.t), color: '#2563eb' },
-        { values: d.history.map(x => x.tx / 1024), times: d.history.map(x => x.t), color: '#f97316' },
-      ], { minMax: 2 });
-      drawChart($('cvConn'), [
-        { values: d.history.map(x => x.online), times: d.history.map(x => x.t), color: '#0f172a' },
-        { values: d.history.map(x => x.queued), times: d.history.map(x => x.t), color: '#0ea5e9' },
-      ], { minMax: 4, intOnly: true });
+      renderOverviewCharts(d);
 
       const qkeys = Object.keys(d.queues || {});
       if (qkeys.length) {
@@ -842,9 +963,21 @@
       fillPortsAndDomain(d.config);
       renderSubsystems(d);
       if (d.lastUpdateLog) { $('updLogBox').classList.remove('hidden'); $('updLog').textContent = d.lastUpdateLog; }
+      if (!window.__pgInit) { window.__pgInit = true; showPage(curPage); }
+      if (curPage === 'data') loadDataStats();
     } catch (e) {}
   }
 
+  $('pnav').addEventListener('click', (e) => { const b = e.target.closest('button[data-pg]'); if (b) showPage(b.dataset.pg); });
+  $('probeFrom').addEventListener('change', () => fillProbeTargets(lastData && lastData.cluster ? lastData.cluster.members : null));
+  $('probeTarget').addEventListener('change', () => { const t = $('probeTarget'); if (t.value) { const m = ((lastData && lastData.cluster && lastData.cluster.members) || []).find((x) => x.nodeId === t.value); if (m && m.url) $('probeUrl').value = m.url; } });
+  document.querySelectorAll('[data-dr]').forEach((b) => { b.onclick = () => setDataRange(b.dataset.dr); });
+  $('btnDataQuery').onclick = () => { dataOffset = 0; queryData(); };
+  $('btnDataPrev').onclick = () => { dataOffset = Math.max(0, dataOffset - dataLimit); queryData(); };
+  $('btnDataNext').onclick = () => { dataOffset += dataLimit; queryData(); };
+  $('btnDataExport').onclick = () => { window.open('/admin/api/data?export=csv&' + dataParams({ limit: 500, offset: 0 }), '_blank'); };
+  $('btnDataPrune').onclick = async () => { if (!confirm('立即清理超过保留天数/容量上限的旧数据文件？')) return; try { const r = await api('/admin/api/data', 'POST', { action: 'prune' }); toast('已清理 ' + ((r.result && r.result.removed) || 0) + ' 个旧日档'); queryData(); } catch (e) { toast(e.message); } };
+  $('btnSaveDataCfg').onclick = async () => { try { await api('/admin/api/config', 'POST', { dataLogEnabled: $('cf_dataLogEnabled').checked, dataRetentionDays: Number($('cf_dataRetentionDays').value), dataMaxMB: Number($('cf_dataMaxMB').value) }); toast('数据设置已保存'); loadStats(false); } catch (e) { toast(e.message); } };
   $('lgBtn').onclick = doLogin;
   $('lgPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
   $('btnLogout').onclick = async () => { try { await api('/admin/api/logout', 'POST', {}); } catch (e) {} showLogin(); };
@@ -1070,6 +1203,12 @@
       loadStats(false);
     } catch (e) { toast(e.message, 5000); }
   };
+  $('blockListBox').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-cl-unblock]'); if (!b) return;
+    const nid = b.getAttribute('data-cl-unblock');
+    if (!confirm('确定撤回对该节点的永久拒绝？撤回后对方重启即可重新申请入群（仍需全员评分达标）。')) return;
+    try { await api('/admin/api/children', 'POST', { action: 'op', nodeId: nid, op: 'unblock' }); toast('已撤回拒绝'); loadStats(false); } catch (err) { toast(err.message); }
+  });
   $('clusterMembersTable').addEventListener('click', async (e) => {
     const t = e.target && e.target.getAttribute ? e.target : null; if (!t) return;
     if (t.getAttribute('data-cl-askremove')) { await askRemoveClick(e); return; }
@@ -1142,7 +1281,6 @@
     try {
       const d = await api('/admin/api/config', 'POST', {
         hostSelectStrategy: $('cf_hostSelectStrategy').value, partyWaitSec: Number($('cf_partyWaitSec').value),
-        hostAiFill: $('cf_hostAiFill').checked, hostAiFillDelaySec: Number($('cf_hostAiFillDelaySec').value), hostAiFillMax: Number($('cf_hostAiFillMax').value),
         p2pFailoverSec: Number($('cf_p2pFailoverSec').value), p2pMaxHostTries: Number($('cf_p2pMaxHostTries').value),
       });
       fillForms(d.config); toast('撮合与容错配置已保存并生效'); loadStats(false);

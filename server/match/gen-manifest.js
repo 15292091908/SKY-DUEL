@@ -11,7 +11,7 @@ const ROOT = path.resolve(DIR, '..', '..');
 const FILES = [
   'match-server.js', 'common.js', 'cli.js', 'admin.html', 'child-admin.html',
   'updater.sh', 'uninstall.sh', 'domain.sh', 'host-setup.sh',
-  'wsutil.js', 'wsclient.js', 'acl.js', 'ddns.js', 'cluster.js', 'host-runner.js',
+  'wsutil.js', 'wsclient.js', 'acl.js', 'ddns.js', 'cluster.js', 'host-runner.js', 'datalog.js',
 ];
 
 for (const f of FILES) {

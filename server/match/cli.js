@@ -125,6 +125,13 @@ function printHelp() {
   out('  cluster unblock <节点ID>          主服务器：从拒绝名单解除');
   out('  cluster probe <地址或节点ID> [--from <发起子服ID>]  测试评分/丢包/抖动/延迟（可指定子服发起互测）');
   out('  cluster rolling-update            主服务器：按错峰顺序逐台更新在线子服，最后更新主服');
+  out('');
+  out('【运行数据（连接/匹配/拦截/集群事件，按天分档）】');
+  out('  data stats                        查看数据目录占用、保留天数与每日条数');
+  out('  data query [--from 日期] [--to 日期] [--kind 类型] [--ip IP] [--country CN] [--asn AS4134] [--q 关键词]   按时间/地点/IP/ASN 筛选');
+  out('  data prune                        立即清理超期或超容量的旧数据');
+  out('  set data-retention-days <1~30>    数据保留天数（最长 30 天）');
+  out('  set data-max-mb <MB>              数据目录最大占用（超出或磁盘不足自动删最旧日档）');
   out('  set node-name <名称>              本节点名称/地域（如 黑龙江-哈尔滨）');
   out('  set node-public-url <地址>        本节点对外集群地址（子服可填 ws://子服公网IP:8788，可不绑域名）');
   out('  set cluster-min-score <%>         入群综合评分下限（默认 75%，丢包权重最大、抖动其次、延迟最小）');
@@ -443,6 +450,7 @@ async function doCluster(argv) {
     const target = (argv[1] || '').trim(); if (!target) die('用法：skyduel-match cluster probe <地址或节点ID> [--from <发起子服ID>]');
     const fi = argv.indexOf('--from');
     const from = fi >= 0 ? (argv[fi + 1] || '') : '';
+    if (target === String(cfgNow.nodeId || 'local') || (from && from === target)) die('不能自己测自己：请指定另一台节点作为目标');
     const body = { action: 'probe', fromNode: from };
     if (/^wss?:\/\//i.test(target)) body.url = target; else body.targetNodeId = target;
     const d = await adminClusterPost(body);
@@ -461,6 +469,34 @@ async function doCluster(argv) {
     return;
   }
   die('用法：skyduel-match cluster [status|key|invite|join|leave|reject-admission|reject|unblock|probe|rolling-update]');
+}
+
+function doData(argv) {
+  const { DataLog } = require('./datalog.js');
+  const cfg = loadCfg();
+  const dl = new DataLog({ dir: path.join(path.dirname(C.CONFIG_PATH), 'data'), getConfig: () => cfg });
+  const sub = argv[0] || 'stats';
+  const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? String(argv[i + 1] || '') : ''; };
+  if (sub === 'stats') {
+    const st = dl.stats();
+    out('数据目录：' + st.dir + '   保留天数：' + st.retentionDays + ' 天   最大占用：' + st.maxMB + ' MB');
+    out('文件 ' + st.fileCount + ' 个，共 ' + (st.totalBytes / 1048576).toFixed(2) + ' MB / ' + st.totalLines + ' 条' + (st.diskFreeMB != null ? '   磁盘剩余 ' + st.diskFreeMB + ' MB' : ''));
+    for (const d of st.days.slice(-10)) out('  ' + d.day + '  ' + (d.bytes / 1024).toFixed(1) + ' KB  ' + d.lines + ' 条');
+    return;
+  }
+  if (sub === 'prune') { const r = dl.pruneAll(); out('已清理 ' + r.removed + ' 个旧日档；当前保留 ' + r.retention.fileCount + ' 个文件 / ' + r.retention.totalLines + ' 条'); return; }
+  if (sub === 'query') {
+    const parseTime = (v) => { if (!v) return 0; const t = /^d{4}-d{2}-d{2}$/.test(v) ? new Date(v + 'T00:00:00').getTime() : new Date(v).getTime(); return Number.isFinite(t) ? t : 0; };
+    let to = parseTime(flag('--to')); if (/^d{4}-d{2}-d{2}$/.test(flag('--to'))) to += 24 * 3600 * 1000 - 1; if (!to) to = Date.now();
+    let from = parseTime(flag('--from')); if (!from) from = to - 24 * 3600 * 1000;
+    const r = dl.query({ from, to, kind: flag('--kind'), ip: flag('--ip'), country: flag('--country'), asn: flag('--asn'), q: flag('--q'), limit: parseInt(flag('--limit'), 10) || 30, offset: 0 });
+    out('命中 ' + r.total + ' 条（扫描 ' + r.scanned + ' 条）' + (r.truncated ? '（数据量过大已截断）' : ''));
+    for (const e of r.items.slice().reverse()) {
+      out(new Date(e.ts).toLocaleString() + '  [' + (e.kind || '') + ']' + (e.ip ? ' ' + e.ip : '') + (e.country ? ' ' + e.country : '') + (e.asn ? ' ' + e.asn : '') + '  ' + (e.msg || ''));
+    }
+    return;
+  }
+  die('用法：skyduel-match data [stats|query ...|prune]');
 }
 
 function showAudit(n) {
@@ -584,6 +620,7 @@ function main() {
     case 'acl': doAcl(process.argv.slice(3)).catch((e) => die(e.message)); break;
     case 'ddns': doDdns(process.argv.slice(3)).catch((e) => die(e.message)); break;
     case 'cluster': doCluster(process.argv.slice(3)).catch((e) => die(e.message)); break;
+    case 'data': doData(process.argv.slice(3)); break;
     case 'host-setup': {
       const script = path.join(__dirname, 'host-setup.sh');
       const s2 = fs.existsSync(script) ? script : path.join(APP_DIR, 'host-setup.sh');

@@ -1577,7 +1577,7 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
           <div class="sv-step"><b class="num">04</b><span>玩家只需填 <code>主服域名</code>：测丢包/抖动/延迟后按加权评分选最优节点，无需记住各子服</span></div>
         </div>
         <div class="sv-links">
-          <a href="/articles/server-preview.html" target="_blank" rel="noopener">打开后台体验页（单服 / 主服 / 子服三视图） ↗</a>
+          <a href="/articles/server-preview.html" target="_blank" rel="noopener">打开后台体验页（单服 / 主服 / 子服三视图 · 分页） ↗</a>
           <a href="/articles/self-host-match/">部署与排错教程 →</a>
           <a href="/articles/server-cluster/">双模式与主从集群原理 →</a>
         </div>
@@ -1613,9 +1613,9 @@ html.js .sheet.open .sheet-list li{animation:stIn .5s var(--spring) both;animati
               <tr><td><b>黑白名单</b></td><td><code>acl add 1.2.3.0/24</code> / <code>acl add CN</code> / <code>acl add AS4134</code>，支持 <code>--for 2h</code> 限时自动失效</td></tr>
               <tr><td><b>告警与审计</b></td><td><code>/metrics</code>（Prometheus）+ 超阈值 Webhook 告警 + 后台/CLI 关键操作审计 <code>audit.jsonl</code></td></tr>
               <tr><td><b>约战口令</b></td><td>匹配面板填 2~12 位口令或复制邀请链接，好友同口令优先同批同局，不被野排拆散；可收藏主服地址</td></tr>
-              <tr><td><b>托管 AI 补位</b></td><td><code>set host-ai-fill on</code> — 空战对决·歼灭差 1~2 人等待超时后，服务器本地 AI 补位并明确标注 AI（默认关闭）</td></tr>
               <tr><td><b>连接诊断</b></td><td>匹配页一键查看选服/连接/换房主记录与失败原因，多次 P2P 失败时建议改用托管服</td></tr>
-              <tr><td><b>集群运维</b></td><td>主服可指定任意子服互测另一子服（评分/丢包/抖动/延迟），失联不自动删只提示手动移出；支持主服协调错峰分批更新与版本一致性提示（<code>cluster rolling-update</code>）</td></tr>
+              <tr><td><b>集群运维</b></td><td>主服可指定任意子服互测另一子服（不能自测；评分/丢包/抖动/延迟），失联不自动删只提示手动移出；永久拒绝名单可随时撤回；支持主服协调错峰分批更新与版本一致性提示（<code>cluster rolling-update</code>）</td></tr>
+              <tr><td><b>数据与汇总</b></td><td>主服统计卡与曲线汇总本机 + 全部子服数据；连接/匹配/拦截/集群事件按天留存（最长 30 天、超容自动删旧档），后台「数据筛选」可按时间、地点、IP、ASN、类型筛选并导出 CSV（<code>data query</code>）</td></tr>
             </tbody>
           </table>
           <p class="sv-foot">控制面板与命令行读写同一份配置、热生效：<code>sudo skyduel-match status / config / help / audit</code>。子服本地仅保留流量查看与断连/重启/关闭；其余全部由主服统一控制。</p>
